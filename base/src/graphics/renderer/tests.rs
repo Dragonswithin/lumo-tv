@@ -129,12 +129,12 @@ fn graphics_ready_and_flip_can_arrive_in_either_order() {
         };
         let (output, reports) = sync_channel(1);
         let sender = self::output(output);
-        let task = thread::spawn(move || present(&mut wire, &mut flips, &sender, true));
+        let task = thread::spawn(move || present(&mut wire, &mut flips, &sender, true, None));
         if early {
             peer.write_all(b"K").unwrap();
         }
         adapter.write_all(&[2]).unwrap();
-        let Report::Offer(slot, last, receipt) = reports.recv_timeout(LIMIT).unwrap() else {
+        let Report::Offer(slot, last, receipt, None) = reports.recv_timeout(LIMIT).unwrap() else {
             panic!("missing slot")
         };
         assert!(last && slot == Slot::new(2).unwrap());
@@ -253,7 +253,8 @@ fn an_idle_renderer_disconnect_ends_the_worker_without_another_job() {
         let (jobs, input) = sync_channel(1);
         let (output, reports) = sync_channel(1);
         peer.write_all(b"R").unwrap();
-        let task = thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output)));
+        let task =
+            thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output), false));
         // The other half of the protocol stays open. A paused movie
         // might never send another job to expose the lost connection.
         if lost_adapter {
@@ -287,7 +288,8 @@ fn decoded_frames_keep_their_matrix_range_planes_and_aspect_on_the_wire() {
     let (output, reports) = sync_channel(1);
     let mut previous = Frame::read(MAGIC.as_slice().chain(io::repeat(0))).unwrap();
     peer.write_all(b"R").unwrap();
-    let task = thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output)));
+    let task =
+        thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output), false));
     // The same samples have different meanings in each range and matrix.
     // All eight luma samples precede two Cb and then two Cr samples.
     let planes = [16, 40, 80, 100, 120, 160, 200, 235, 17, 128, 96, 240];
@@ -322,7 +324,7 @@ fn decoded_frames_keep_their_matrix_range_planes_and_aspect_on_the_wire() {
         peer.read_exact(&mut pixels).unwrap();
         assert_eq!(pixels, planes);
         adapter.write_all(&[index]).unwrap();
-        let Report::Offer(slot, true, reply) = reports.recv_timeout(LIMIT).unwrap() else {
+        let Report::Offer(slot, true, reply, None) = reports.recv_timeout(LIMIT).unwrap() else {
             panic!("expected one complete video frame")
         };
         assert_eq!(Some(slot), Slot::new(index));
@@ -352,14 +354,16 @@ fn advance_waits_for_the_draw_reply_and_only_the_new_job_reports_done() {
         let (jobs, input) = sync_channel(1);
         let (output, reports) = sync_channel(1);
         peer.write_all(b"R").unwrap();
-        let task = thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output)));
+        let task =
+            thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output), false));
         let offer = |peer: &mut UnixStream, adapter: &mut UnixStream, frame: &Frame, index| {
             command(peer, header(7, (420, 0, 1080, 1080), (2, 2)));
             let mut planes = [0; 6];
             peer.read_exact(&mut planes).unwrap();
             assert_eq!(planes, frame.video().unwrap().planes.as_ref());
             adapter.write_all(&[index]).unwrap();
-            let Report::Offer(slot, true, grant) = reports.recv_timeout(LIMIT).unwrap() else {
+            let Report::Offer(slot, true, grant, None) = reports.recv_timeout(LIMIT).unwrap()
+            else {
                 panic!("old completion retired the reserved job")
             };
             assert_eq!(Some(slot), Slot::new(index));
@@ -396,6 +400,138 @@ fn advance_waits_for_the_draw_reply_and_only_the_new_job_reports_done() {
         peer.read_to_end(&mut extra).unwrap();
         assert!(extra.is_empty());
     }
+}
+
+#[test]
+fn a_program_says_that_it_can_turn_pictures_before_it_gets_one() {
+    for knows in [true, false] {
+        let (mut wire, mut peer) = channels();
+        let (socket, _adapter) = channels();
+        let mut flips = Flips {
+            socket,
+            previous: None,
+        };
+        let (jobs, input) = sync_channel(1);
+        let (output, reports) = sync_channel(1);
+        peer.write_all(b"R").unwrap();
+        let task =
+            thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output), true));
+        command(&mut peer, header(10, EMPTY, (2, 0)));
+        if knows {
+            peer.write_all(b"K").unwrap();
+            assert!(matches!(reports.recv_timeout(LIMIT), Ok(Report::Turns)));
+        } else {
+            // An older one ends here.
+            drop(peer);
+            assert!(reports.recv_timeout(LIMIT).is_err());
+        }
+        drop(jobs);
+        assert_eq!(task.join().unwrap().is_ok(), knows);
+    }
+}
+
+#[test]
+fn moving_the_pointer_leaves_the_native_control_strip_in_place() {
+    let (mut wire, mut peer) = channels();
+    let mut set = Controls::default();
+    let before = set.clone();
+    let part = |y| {
+        Arc::new(crate::graphics::Overlay {
+            area: (100, y, 1, 1),
+            pixels: vec![0x80ffc000],
+        })
+    };
+    set.0[2] = Some(part(900));
+    set.0[3] = Some(part(200));
+    peer.write_all(b"KK").unwrap();
+    overlays(&mut wire, &before, &set).unwrap();
+    let read = |peer: &mut UnixStream, i, y| {
+        command(peer, header(10, (100, y, 1, 1), (i, 0)));
+        let mut bytes = [0; 4];
+        peer.read_exact(&mut bytes).unwrap();
+        assert_eq!(bytes, [0, 192, 255, 128]);
+    };
+    read(&mut peer, 2, 900);
+    read(&mut peer, 3, 200);
+    let mut moved = set.clone();
+    moved.0[3] = Some(part(300));
+    peer.write_all(b"K").unwrap();
+    overlays(&mut wire, &set, &moved).unwrap();
+    read(&mut peer, 3, 300);
+    peer.write_all(b"KK").unwrap();
+    overlays(&mut wire, &moved, &before).unwrap();
+    command(&mut peer, header(10, EMPTY, (2, 0)));
+    command(&mut peer, header(10, EMPTY, (3, 0)));
+}
+
+#[test]
+fn local_draw_owns_its_matrix_fit_and_turn_and_redraw_reuses_the_same_texture() {
+    let (mut wire, mut peer) = channels();
+    let (socket, mut adapter) = channels();
+    let mut flips = Flips {
+        socket,
+        previous: None,
+    };
+    let (jobs, input) = sync_channel(1);
+    let (output, reports) = sync_channel(1);
+    peer.write_all(b"R").unwrap();
+    let task =
+        thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output), false));
+    let mut index = 0;
+    for angle in [0, 90, 180, 270] {
+        for (format, full_range, sd) in [
+            (0, false, true),
+            (1, false, false),
+            (2, true, true),
+            (3, true, false),
+        ] {
+            let frame = crate::graphics::PlainFrame {
+                serial: 55,
+                width: 4,
+                height: 2,
+                visible: (1920, 1080),
+                clockwise: angle,
+                full_range,
+                sd,
+                pixels: (0..12).collect(),
+            }
+            .into_frame(None)
+            .unwrap();
+            let op = 16 + i32::from(angle / 90) * 4 + format;
+            let area = if angle % 180 == 0 {
+                FULL
+            } else {
+                (656, 0, 608, 1080)
+            };
+            for repeat in [false, true] {
+                jobs.try_send(plain(&frame)).unwrap();
+                if repeat {
+                    command(&mut peer, header(11, EMPTY, (0, 0)));
+                } else {
+                    command(&mut peer, header(op, area, (4, 2)));
+                    let mut data = [0; 12];
+                    peer.read_exact(&mut data).unwrap();
+                    assert_eq!(&data, frame.video().unwrap().planes.as_ref());
+                    peer.write_all(b"U").unwrap();
+                }
+                adapter.write_all(&[index]).unwrap();
+                let Report::Offer(slot, true, grant, Some(timing)) =
+                    reports.recv_timeout(LIMIT).unwrap()
+                else {
+                    panic!("missing timed local video draw");
+                };
+                assert_eq!(Some(slot), Slot::new(index));
+                assert_eq!(timing.upload.is_some(), !repeat);
+                grant.send(Release::Shown).unwrap();
+                assert_eq!(byte(&mut adapter).unwrap(), 0);
+                peer.write_all(b"K").unwrap();
+                assert!(matches!(reports.recv_timeout(LIMIT), Ok(Report::Done)));
+                index = (index + 1) % 3;
+            }
+        }
+    }
+    drop(jobs);
+    task.join().unwrap().unwrap();
 }
 
 fn plain(target: &Frame) -> Job {
@@ -437,7 +573,8 @@ fn a_fade_cannot_advance_even_on_its_final_frame() {
     let (output, reports) = sync_channel(1);
     let page = Frame::read(MAGIC.as_slice().chain(io::repeat(0))).unwrap();
     peer.write_all(b"R").unwrap();
-    let task = thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output)));
+    let task =
+        thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output), false));
     jobs.try_send(plain(&page)).unwrap();
     command(&mut peer, header(1, FULL, (0, 0)));
     let n = (WIDTH * HEIGHT * 4) as u64;
@@ -458,7 +595,7 @@ fn a_fade_cannot_advance_even_on_its_final_frame() {
     peer.write_all(b"K").unwrap();
     command(&mut peer, header(4, EMPTY, (ONE, 0)));
     adapter.write_all(&[1]).unwrap();
-    let Report::Offer(_, true, grant) = reports.recv_timeout(LIMIT).unwrap() else {
+    let Report::Offer(_, true, grant, None) = reports.recv_timeout(LIMIT).unwrap() else {
         panic!("missing fade endpoint")
     };
     grant.send(Release::Advance).unwrap();
@@ -488,7 +625,8 @@ fn player_bands_stage_once_across_repeats_declined_flips_and_movie_changes() {
     let (output, reports) = sync_channel(1);
     let page = Frame::read(MAGIC.as_slice().chain(io::repeat(0))).unwrap();
     peer.write_all(b"R").unwrap();
-    let task = thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output)));
+    let task =
+        thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output), false));
     // The trusted volume overlay overlaps the bottom band. It has its
     // own command and keeps its straight alpha when app controls change.
     let area = (30, 1079, 1, 1);
@@ -507,7 +645,7 @@ fn player_bands_stage_once_across_repeats_declined_flips_and_movie_changes() {
         let start = Instant::now();
         jobs.try_send(Job {
             target: target.clone(),
-            controls: Controls([None, target.video().map(|_| volume.clone())]),
+            controls: Controls([None, target.video().map(|_| volume.clone()), None, None]),
             motion: None,
             cancel: Arc::new(std::sync::atomic::AtomicBool::new(cancelled)),
             start,
@@ -540,7 +678,7 @@ fn player_bands_stage_once_across_repeats_declined_flips_and_movie_changes() {
             assert_eq!(&planes, &source[10..]);
         }
         adapter.write_all(&[index]).unwrap();
-        let Report::Offer(slot, true, reply) = reports.recv_timeout(LIMIT).unwrap() else {
+        let Report::Offer(slot, true, reply, None) = reports.recv_timeout(LIMIT).unwrap() else {
             panic!("missing video flip")
         };
         assert_eq!(Some(slot), Slot::new(index));
@@ -672,7 +810,8 @@ fn a_scroll_and_fade_keep_the_entire_shelf_and_only_update_changed_exterior_pixe
     let (jobs, input) = sync_channel(1);
     let (output, reports) = sync_channel(1);
     peer.write_all(b"R").unwrap();
-    let task = thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output)));
+    let task =
+        thread::spawn(move || serve(&mut wire, &mut flips, input, self::output(output), false));
     let done = || assert!(matches!(reports.recv_timeout(LIMIT), Ok(Report::Done)));
     let texture = |peer: &mut UnixStream, op, area: Bounds, dx| {
         command(peer, header(op, area, (dx, 0)));

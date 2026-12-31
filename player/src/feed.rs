@@ -216,16 +216,19 @@ impl Stream {
         }
         let from = i64::try_from(from.as_micros()).map_err(|_| bad())?;
         let video = video::Video::new(&movie.tracks().video, movie.can_seek())?;
+        let code = match movie {
+            Movie::Mp4(file) if file.rotation() != 0 => {
+                Message::of_rotated(number, first, video.code, file.rotation())
+            }
+            _ => Message::of_code_since(number, first, video.code),
+        };
         let sound = movie
             .tracks()
             .sound
             .as_ref()
             .map(sound::Sound::new)
             .transpose()?;
-        let ready = VecDeque::from([
-            Message::new(number, Kind::Start, from),
-            Message::of_code_since(number, first, video.code),
-        ]);
+        let ready = VecDeque::from([Message::new(number, Kind::Start, from), code]);
         let mut stream = Self {
             number,
             first,

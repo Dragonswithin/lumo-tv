@@ -87,7 +87,14 @@ pub(super) fn item(data: &Value) -> Option<Item> {
     })
 }
 
-fn picture(data: &Value) -> Option<Picture> {
+/// Whether the pictures lie on their side. Only the file itself says so, and another container would
+/// lose it.
+pub(super) fn turned(data: &Value) -> bool {
+    data["Rotation"].as_i64().is_some_and(|n| n % 360 != 0)
+}
+
+/// `indexed` is for an MP4 file, whose quarter turns the TV can do itself if the film is H.264.
+fn picture_in(data: &Value, indexed: bool) -> Option<Picture> {
     let width = number(&data["Width"])?;
     let height = number(&data["Height"])?;
     if width == 0 || height == 0 {
@@ -151,12 +158,14 @@ fn picture(data: &Value) -> Option<Picture> {
             rate
         })
     });
-    // Jellyfin describes the coded dimensions separately from a
-    // phone's display rotation. The hardware path draws those pixels
-    // unchanged, even when a remux discards the display matrix.
     let rotation = &data["Rotation"];
+    let step = if indexed && code == Some(Code::H264) {
+        90
+    } else {
+        360
+    };
     let is_original = (rotation.is_null()
-        || rotation.as_i64().is_some_and(|degrees| degrees % 360 == 0))
+        || rotation.as_i64().is_some_and(|degrees| degrees % step == 0))
         && data["IsInterlaced"] != true
         && data["IsAnamorphic"] != true
         && data["PixelFormat"].as_str().is_none_or(|p| {
@@ -251,7 +260,10 @@ fn details(
                 return None;
             }
             let video = video_stream(streams)?;
-            let mut info = picture(video)?;
+            let indexed = source["Container"]
+                .as_str()
+                .is_some_and(|s| s.split(',').any(|c| matches!(c, "mp4" | "mov")));
+            let mut info = picture_in(video, indexed)?;
             if video["Codec"] == "vp9"
                 && !matches!(source["Container"].as_str(), Some("mkv" | "webm"))
             {
@@ -687,6 +699,10 @@ impl Active {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn picture(data: &Value) -> Option<Picture> {
+        picture_in(data, false)
+    }
+
     #[test]
     fn picture_limits_follow_the_shared_modes() {
         let mut v = json!({"Codec":"hevc","Width":3840,"Height":2160,"AverageFrameRate":59.94,"BitDepth":10});
@@ -947,13 +963,19 @@ mod tests {
     }
 
     #[test]
-    fn rotated_tracks_need_new_pixels_even_at_a_supported_size() {
+    fn only_an_indexed_avc_file_can_keep_a_quarter_turn() {
         let mut v =
             json!({"Codec":"h264","Width":640,"Height":360,"AverageFrameRate":24,"BitDepth":8});
         for angle in [0, 360, -360, 90, 270, -90, 180, 45] {
             v["Rotation"] = angle.into();
             assert_eq!(picture(&v).unwrap().is_original, angle % 360 == 0);
+            assert_eq!(picture_in(&v, true).unwrap().is_original, angle % 90 == 0);
+            assert_eq!(turned(&v), angle % 360 != 0);
         }
+        v["Rotation"] = 90.into();
+        v["Codec"] = "hevc".into();
+        assert!(!picture_in(&v, true).unwrap().is_original);
+        v["Codec"] = "h264".into();
         v["Rotation"] = "unexpected".into();
         assert!(!picture(&v).unwrap().is_original);
         v["Rotation"] = Value::Null;

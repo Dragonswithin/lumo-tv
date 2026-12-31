@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The worker reads its own calibration pixels, then closes the read-only
 //! file. The verified renderer owns EGL. Only the TV loop can switch layers.
-use super::{Controls, Job, Release, Report, Wake};
+use super::{Controls, Draw, Job, Release, Report, Wake};
 use lumo_line::graphics::Slot;
 use lumo_line::web::{AppControls, Bounds, Frame, HEIGHT, PROGRAM, PictureFormat, WIDTH};
 use std::fs::File;
@@ -14,7 +14,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, OnceLock, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(crate) mod panel;
 #[cfg(test)]
@@ -80,9 +80,12 @@ pub(super) fn run(
     reports: SyncSender<Report>,
     wake: Wake,
     interrupt: Weak<Interrupt>,
+    turns: bool,
 ) -> Result<()> {
     let output = Output { reports, wake };
-    launch(interrupt, |wire, flips| serve(wire, flips, input, output))
+    launch(interrupt, |wire, flips| {
+        serve(wire, flips, input, output, turns)
+    })
 }
 
 fn launch(
@@ -325,10 +328,19 @@ fn present(
     flips: &mut Flips,
     output: &Output,
     last: bool,
+    timing: Option<(Instant, Option<Duration>)>,
 ) -> Result<Release> {
     let slot = flips.next()?;
     let (reply, receipt) = sync_channel(1);
-    output.send(Report::Offer(slot, last, reply))?;
+    let timing = timing.map(|(start, upload)| {
+        let ready = Instant::now();
+        Draw {
+            upload,
+            draw: ready.duration_since(start),
+            ready,
+        }
+    });
+    output.send(Report::Offer(slot, last, reply, timing))?;
     let release = receipt
         .recv_timeout(LIMIT)
         .map_err(|_| Error::other("no presentation"))?;
@@ -419,8 +431,16 @@ fn serve(
     flips: &mut Flips,
     input: Receiver<Job>,
     output: Output,
+    turns: bool,
 ) -> Result<()> {
     expect(wire, b'R')?;
+    if turns {
+        // Take away a control that is not there. A program that knows only the two of web apps ends
+        // at this, before it could get a picture that it does not understand.
+        wire.write_all(&header(10, EMPTY, (2, 0)))?;
+        expect(wire, b'K')?;
+        output.send(Report::Turns)?;
+    }
     let mut page: Option<Frame> = None;
     // Track staged textures even if the TV declines a flip. Weak
     // identities let the old CPU-side planes and bands go immediately.
@@ -448,6 +468,8 @@ fn serve(
                 controls = job.controls;
                 app_controls(wire, &mut app, frame.app_controls())?;
                 let sample = Arc::downgrade(video);
+                let plain = frame.plain();
+                let mut timing = plain.map(|_| (Instant::now(), None));
                 if movie.ptr_eq(&sample) {
                     wire.write_all(&header(11, EMPTY, (0, 0)))?;
                 } else {
@@ -458,11 +480,24 @@ fn serve(
                         PictureFormat::Full709 => 9,
                     };
                     let size = (video.width as i32, video.height as i32);
-                    wire.write_all(&header(op, video.fit(), size))?;
+                    // Commands 16 to 31 are the same four kinds of color, once
+                    // for each quarter turn. Web apps and Cast cannot ask for them.
+                    let (op, area) = match plain {
+                        Some((area, angle)) => (16 + 4 * i32::from(angle / 90) + (op - 6), area),
+                        None => (op, video.fit()),
+                    };
+                    wire.write_all(&header(op, area, size))?;
                     wire.write_all(&video.planes)?;
+                    if let Some((start, _)) = timing {
+                        // Texture uploads returned. Swap can now proceed
+                        // asynchronously on the separate flip socket.
+                        expect(wire, b'U')?;
+                        let draw = Instant::now();
+                        timing = Some((draw, Some(draw.duration_since(start))));
+                    }
                     movie = sample;
                 }
-                if present(wire, flips, &output, true)? == Release::Advance {
+                if present(wire, flips, &output, true, timing)? == Release::Advance {
                     // The TV already replaced its busy job. A Done for
                     // the previous sample would retire the new one.
                     continue;
@@ -495,7 +530,7 @@ fn serve(
                     let at = (job.start.elapsed() + refresh).max(earliest);
                     let p = progress(at);
                     wire.write_all(&header(4, EMPTY, (p, 0)))?;
-                    match present(wire, flips, &output, p == ONE)? {
+                    match present(wire, flips, &output, p == ONE, None)? {
                         Release::Advance => {
                             return Err(Error::other("cannot advance a transition"));
                         }

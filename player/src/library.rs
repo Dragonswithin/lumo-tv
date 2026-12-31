@@ -491,9 +491,10 @@ pub trait Library: Send {
     fn alternate_picture(&mut self, _wish: &Wish) -> Result<Option<Data>> {
         Ok(None)
     }
-    /// One retry after the real codec headers ruled out direct playback.
+    /// One retry with other pictures, after the file's own headers or the TV ruled out direct
+    /// playback. A drive or Immich has only the file itself.
     fn convert(&mut self, _wish: &Wish) -> Result<Data> {
-        Err("This server cannot convert the picture.")
+        Err("This TV cannot show this video. Use another copy of it.")
     }
     /// The song or the chapter with this name. Its file begins at this place, which is not before
     /// the chapter. The one before may still play.

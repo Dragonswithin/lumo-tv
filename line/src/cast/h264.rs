@@ -7,7 +7,7 @@
 //! tells the decoder how much storage a stream needs.
 
 mod sequence;
-pub use sequence::{Sequence, headers, sequences};
+pub use sequence::{Colors, Sequence, headers, presentations, sequences};
 
 /// The units that carry a part of a picture of the usual kind, and of one that needs no other.
 const SLICE: u8 = 1;

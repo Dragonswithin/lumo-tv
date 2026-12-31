@@ -22,7 +22,7 @@ pub(super) struct Cursor {
 }
 
 impl Cursor {
-    fn bounds((x, y): (i32, i32)) -> Area {
+    pub(super) fn bounds((x, y): (i32, i32)) -> Area {
         Area::new(x - 4, y - 4, 42, 50)
     }
 

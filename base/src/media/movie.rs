@@ -19,11 +19,12 @@
 //! that and shows nothing of it. The movie before leaves it the decoder, see `Movie::leave`.
 //!
 //! `protected` has what is different for a movie with encrypted pictures, and `protected_sound` the same
-//! for its sound.
+//! for its sound. `turned` has it for a film from Player that a phone has filmed upright.
 #[cfg(feature = "avc-timestamps")]
 mod presentations;
 mod protected;
 mod protected_sound;
+mod turned;
 
 use super::audio::{self, Audio};
 use super::backlog::{Backlog, Pulse};
@@ -119,6 +120,10 @@ pub(super) struct Movie {
     clock: Option<Clock>,
     audio: Option<Audio>,
     video: Option<Video>,
+    /// The way of a film's pictures to the screen if they have to be turned.
+    turned: Option<Box<super::plain::Stream>>,
+    /// Since when the end of such a film waits for its last picture.
+    show_until: Option<Instant>,
     #[cfg(test)]
     output: Option<tests::TestOutput>,
     unheard: Unheard,
@@ -346,6 +351,8 @@ impl Movie {
             clock: None,
             audio: None,
             video: None,
+            turned: None,
+            show_until: None,
             #[cfg(test)]
             output: None,
             unheard: Unheard::default(),
@@ -498,6 +505,7 @@ impl Movie {
     pub fn leave(mut self, decoder: &mut Decoder) {
         // The clock stops first, as always.
         self.clock = None;
+        self.turned = None;
         self.drop_sound(decoder);
         match self.backlog.left_out() {
             0 => {}
@@ -1280,6 +1288,9 @@ impl Movie {
 
     /// The log names only the first `WAITS` one by one. This is for the end of the movie.
     pub fn sum_up(&self) {
+        if let Some(turned) = &self.turned {
+            turned.sum_up();
+        }
         if self.waits != 0 {
             let (waits, waited) = (self.waits, self.waited);
             let bytes = self.audio.as_ref().map_or(0, Audio::waiting);
@@ -1658,6 +1669,7 @@ impl Movie {
             }
             link.send(&Message::new(self.number, Kind::VideoReady, 0))?;
         }
+        self.copy_shown(decoder, now)?;
         // Keep the receiver informed even when a different input owns the
         // outputs. Mark a held position explicitly so the player can stop
         // interpolating immediately, even before another reading arrives.
@@ -1685,9 +1697,13 @@ impl Movie {
             let kind = if held { Kind::Held } else { Kind::Clock };
             link.send(&Message::new(self.number, kind, self.position))?;
             if let Some(losses) = &mut self.losses
-                && let Some(report) = losses.report(self.number, self.backlog.left_out(), || {
-                    self.video.as_ref().map_or(0, |v| v.shown()[0])
-                })
+                && let Some(report) = losses.report(
+                    self.number,
+                    self.backlog
+                        .left_out()
+                        .saturating_add(self.turned.as_ref().map_or(0, |s| s.omitted())),
+                    || self.video.as_ref().map_or(0, |v| v.shown()[0]),
+                )
             {
                 link.send(&report)?;
             }
@@ -1701,6 +1717,7 @@ impl Movie {
                     video.end_counts(),
                     Sound::picture_delay(sound.as_deref()),
                 )?
+                && self.displayed(now)
             {
                 self.end = None;
                 link.send(&Message::new(self.number, Kind::VideoDrained, 0))?;

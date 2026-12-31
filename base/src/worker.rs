@@ -30,7 +30,7 @@ use crate::format::{Formats, Heard};
 use crate::input::Input;
 use crate::look::Looks;
 use crate::media::Player;
-pub use crate::media::{MovieSource, report_media_delay};
+pub use crate::media::{Display, MovieSource, report_media_delay};
 use crate::note;
 use crate::picture::{Picture, Sockets};
 use crate::pulse::Pulse;
@@ -64,6 +64,8 @@ pub enum Job {
     /// Only the Cast receiver can have protected movies, and with them
     /// the way to have their pictures opened.
     Media(MovieSource, Link, Option<Opener>),
+    /// A private Player connection gets a fresh path to the menu layer.
+    Local(Link, Display),
     /// Show an input, and how its picture has to look.
     Show(Input, Looks),
     /// Other picture settings for the same input.
@@ -124,7 +126,7 @@ pub enum News {
 /// What the chips have to do next.
 #[derive(Debug, Default)]
 struct Waiting {
-    media: Vec<(MovieSource, Link, Option<Opener>)>,
+    media: Vec<(MovieSource, Link, Option<Opener>, Option<Display>)>,
     show: Option<Input>,
     looks: Option<Looks>,
     tone: Option<Tone>,
@@ -153,7 +155,11 @@ impl Waiting {
 
     fn add(&mut self, job: Job) {
         match job {
-            Job::Media(source, link, opener) => self.media.push((source, link, opener)),
+            Job::Media(source, link, opener) => self.media.push((source, link, opener, None)),
+            Job::Local(link, display) => {
+                self.media
+                    .push((MovieSource::Player, link, None, Some(display)))
+            }
             Job::Show(input, looks) => {
                 (self.show, self.looks, self.rest) = (Some(input), Some(looks), false);
             }
@@ -176,8 +182,11 @@ impl Waiting {
         player: &mut Player,
         news: &impl Fn(News) -> bool,
     ) {
-        for (source, link, opener) in self.media {
+        for (source, link, opener, display) in self.media {
             player.connect(source, link, opener, sound.as_deref_mut());
+            if source != MovieSource::Cast {
+                player.display = display;
+            }
         }
         if self.rest || self.off.is_some() || self.show.is_some() {
             player.select(self.show, sound.as_deref_mut());

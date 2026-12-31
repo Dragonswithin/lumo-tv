@@ -359,18 +359,18 @@ fn only_a_checked_moving_picture_can_request_a_turn() {
     assert!(direct(example()).unwrap().is_some());
     let plus = 1 << 16;
     let minus = (-65536i32) as u32;
-    for values in [
-        [0, minus, plus, 0],
-        [0, plus, minus, 0],
-        [minus, 0, 0, minus],
+    for (values, clockwise) in [
+        ([0, minus, plus, 0], 270),
+        ([0, plus, minus, 0], 90),
+        ([minus, 0, 0, minus], 180),
     ] {
         let mut file = example();
         for (i, n) in [10, 11, 13, 14].into_iter().zip(values) {
             set(&mut file, b"tkhd", i, n);
         }
         set(&mut file, b"tkhd", 16, 320 << 16);
-        assert!(direct(file.clone()).unwrap().is_none());
-        assert!(open(file.clone()).is_err());
+        assert_eq!(direct(file.clone()).unwrap().unwrap().rotation(), clockwise);
+        assert_eq!(open(file.clone()).unwrap().rotation(), clockwise);
         let mut unusual = file.clone();
         set(&mut unusual, b"stsd", 1, 2);
         assert_eq!(
@@ -398,7 +398,7 @@ fn only_a_checked_moving_picture_can_request_a_turn() {
     for (i, n) in [(10, 0), (11, plus), (13, minus), (14, 0), (16, 320 << 16)] {
         set(&mut file, b"tkhd", i, n);
     }
-    assert!(first(file).unwrap().is_none());
+    assert_eq!(first(file).unwrap().unwrap().rotation(), 90);
     let mut perspective = example();
     set(&mut perspective, b"tkhd", 12, 1);
     assert_eq!(
@@ -675,7 +675,7 @@ fn the_video_preview_can_offer_a_soundless_copy_only_for_unsupported_audio() {
     for (i, n) in [(10, 0), (11, 1 << 16), (13, (-65536i32) as u32), (14, 0)] {
         set(&mut rotated, b"tkhd", i, n);
     }
-    assert_eq!(preview(rotated).unwrap(), None);
+    assert_eq!(preview(rotated).unwrap(), Some((good.0, true, good.2)));
 }
 
 #[test]

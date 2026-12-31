@@ -449,6 +449,51 @@ class ReceiverBaseline(unittest.TestCase):
 
 
 class Refresh(unittest.TestCase):
+    def test_window_refresh_checks_the_kept_driver_and_only_replaces_renderer(self):
+        from gpu import refresh
+        with TemporaryDirectory() as root:
+            old, gpu, new = [Path(root) / name for name in ("old", "gpu", "new")]
+            old.mkdir()
+            gpu.mkdir()
+            members = {FILMS: b"same", "gpu/boot": b"boot", "gpu/libMali.so": b"owner",
+                       "gpu/liblumo_window.so": b"adapter", "gpu/renderer": b"old",
+                       "launch": b"kept"}
+            data = b"".join(members.values())
+            rows = [[k, len(v), k in ("gpu/boot", "gpu/renderer", "launch"), digest(v)]
+                    for k, v in members.items()]
+            index = dict(format=1, engine="2.54.6", viewer=3, sha256=digest(data), files=rows)
+            (old / "engine.json").write_text(json.dumps(index))
+            (old / "engine.bin").write_bytes(data)
+            (gpu / "renderer").write_bytes(b"updated")
+            (gpu / "libMali.so").write_bytes(b"different")
+            with patch.object(refresh.verify, "check"):
+                with self.assertRaisesRegex(ValueError, "different graphics driver"):
+                    refresh.stage(old, gpu, new, Path(root))
+            self.assertFalse(new.exists())
+            (gpu / "libMali.so").write_bytes(b"owner")
+            with patch.object(refresh.verify, "check", side_effect=[None, ValueError("adapter")]):
+                with self.assertRaisesRegex(ValueError, "adapter"):
+                    refresh.stage(old, gpu, new, Path(root))
+            self.assertFalse(new.exists())
+
+            def verify(mode, folder, lib):
+                self.assertEqual((mode, lib), ("window", Path(root)))
+                if folder != gpu:
+                    self.assertEqual((folder / "liblumo_window.so").read_bytes(), b"adapter")
+                    self.assertEqual((folder / "renderer").read_bytes(), b"updated")
+
+            with patch.object(refresh.verify, "check", side_effect=verify) as checks:
+                refresh.stage(old, gpu, new, Path(root))
+                self.assertEqual(checks.call_count, 2)
+                with self.assertRaisesRegex(ValueError, "new engine folder"):
+                    refresh.stage(old, gpu, new, Path(root))
+            self.assertEqual((old / "engine.bin").read_bytes(), data)
+            before, after, _ = refresh.upgrade_pair(old, new)
+            delta = BytesIO()
+            with (new / "engine.bin").open("rb") as payload:
+                self.assertEqual(changed_files(before, after, payload, delta), "4")
+            self.assertEqual(delta.read(), b"updated")
+
     def test_only_changed_ranges_in_release_order(self):
         def receipt(parts):
             return {"sha256": digest(b"".join(parts)),

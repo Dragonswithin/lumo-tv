@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The renderer accepts bounded geometry, pixels and row fills.
 //! No GL calls, media URLs, layers or display memory locations cross here.
-use super::{Bounds, HEIGHT, WIDTH};
+use super::{BAND, BLACK, Band, Bounds, Frame, HEIGHT, Picture, Playback, WIDTH};
 use std::io::{Error, Read, Result};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Motion {
@@ -58,7 +59,87 @@ pub struct Video {
     pub planes: Box<[u8]>,
 }
 
-impl super::Frame {
+/// One picture of a clear film that has to be turned, as Base has copied it from the decoder. The
+/// visible size is the one before the turn and before Base has left out rows. No web app can send
+/// one: `Message` has no words for it.
+pub struct PlainFrame {
+    pub serial: u32,
+    pub width: usize,
+    pub height: usize,
+    pub visible: (usize, usize),
+    pub clockwise: u16,
+    pub full_range: bool,
+    pub sd: bool,
+    pub pixels: Vec<u8>,
+}
+
+impl PlainFrame {
+    /// Pass None at the start of playback and after a seek. Only a previous
+    /// local sample of this segment can share its pending flips.
+    pub fn into_frame(self, previous: Option<&Frame>) -> Result<Frame> {
+        let (w, h) = (self.width, self.height);
+        let (mut x, mut y) = self.visible;
+        // Nothing is larger than a picture of the decoder.
+        if w < 2
+            || h < 2
+            || (w | h) & 1 != 0
+            || w > WIDTH
+            || h > 1088
+            || self.pixels.len() != w * h * 3 / 2
+            || !(1..=4096).contains(&x)
+            || !(1..=4096).contains(&y)
+            || !matches!(self.clockwise, 0 | 90 | 180 | 270)
+        {
+            return Err(Error::other("invalid local I420 sample"));
+        }
+        if matches!(self.clockwise, 90 | 270) {
+            (x, y) = (y, x);
+        }
+        let format = match (self.full_range, self.sd) {
+            (false, true) => PictureFormat::Limited601,
+            (false, false) => PictureFormat::Limited709,
+            (true, true) => PictureFormat::Full601,
+            (true, false) => PictureFormat::Full709,
+        };
+        let last = previous.filter(|f| f.plain().is_some());
+        let playback = Playback {
+            clip: last
+                .and_then(|p| p.0.video.as_ref())
+                .map(|v| v.clip.clone())
+                .unwrap_or_default(),
+            sample: Arc::new(Video {
+                format,
+                width: w,
+                height: h,
+                planes: self.pixels.into_boxed_slice(),
+            }),
+            plain: Some((fit(x, y), self.clockwise)),
+            controls: None,
+        };
+        let frame = if let Some(page) = last {
+            page.with_video(Some(playback))
+        } else {
+            // Reuse one black band throughout. There is no Web page to
+            // paint while waiting for the first complete video exchange.
+            let black = Arc::new(Band::new(vec![BLACK; WIDTH * BAND]));
+            Frame::unnumbered(Picture {
+                bands: vec![black; HEIGHT.div_ceil(BAND)],
+                changed: None,
+                motion: None,
+                fade: None,
+                video: Some(playback),
+            })
+        };
+        Ok(frame.numbered(self.serial))
+    }
+}
+
+impl Frame {
+    /// Destination of a local sample and its clockwise rotation in degrees.
+    pub fn plain(&self) -> Option<(Bounds, u16)> {
+        self.0.video.as_ref()?.plain
+    }
+
     /// Mark a freshly decoded picture as the first of a new playback
     /// segment. A seek may keep the player controls and underlying
     /// page, but a pending draw from before the seek must expire.
@@ -174,16 +255,17 @@ impl Video {
 
     /// Square source pixels. Keep both edges visible and center any bars.
     pub fn fit(&self) -> Bounds {
-        let (w, h) = if self.width * HEIGHT >= WIDTH * self.height {
-            (WIDTH, (WIDTH * self.height + self.width / 2) / self.width)
-        } else {
-            (
-                (HEIGHT * self.width + self.height / 2) / self.height,
-                HEIGHT,
-            )
-        };
-        ((WIDTH - w) / 2, (HEIGHT - h) / 2, w, h)
+        fit(self.width, self.height)
     }
+}
+
+fn fit(width: usize, height: usize) -> Bounds {
+    let (w, h) = if width * HEIGHT >= WIDTH * height {
+        (WIDTH, ((WIDTH * height + width / 2) / width).max(1))
+    } else {
+        (((HEIGHT * width + height / 2) / height).max(1), HEIGHT)
+    };
+    ((WIDTH - w) / 2, (HEIGHT - h) / 2, w, h)
 }
 
 #[cfg(test)]
@@ -194,6 +276,98 @@ mod tests {
     use std::sync::Arc;
 
     const SCREEN: Bounds = (0, 0, WIDTH, HEIGHT);
+
+    fn local(width: usize, height: usize, clockwise: u16) -> PlainFrame {
+        PlainFrame {
+            serial: 74,
+            width,
+            height,
+            visible: (1920, 1080),
+            clockwise,
+            full_range: true,
+            sd: false,
+            pixels: vec![9; width * height * 3 / 2],
+        }
+    }
+
+    #[test]
+    fn local_video_fits_the_visible_picture_after_turning_without_reordering_samples() {
+        let mut first = local(1920, 1088, 90);
+        first.pixels[0] = 17;
+        let original = first.pixels.as_ptr();
+        let frame = first.into_frame(None).unwrap();
+        assert_eq!(frame.serial(), 74);
+        let video = frame.video().unwrap();
+        assert_eq!(video.planes.as_ptr(), original);
+        assert_eq!(video.planes[0], 17);
+        assert_eq!(video.format, PictureFormat::Full709);
+        assert_eq!(frame.plain(), Some(((656, 0, 608, 1080), 90)));
+        assert_eq!(frame.row(WIDTH - 1, HEIGHT - 1, 1), &[BLACK]);
+        let upright = PlainFrame {
+            visible: (720, 1280),
+            ..local(720, 540, 0)
+        };
+        let other = upright.into_frame(Some(&frame)).unwrap();
+        assert!(frame.same_clip(&other) && frame.same_page(&other));
+        assert_eq!(other.plain(), Some(((656, 0, 608, 1080), 0)));
+        let mut sampled = local(1920, 540, 270).into_frame(Some(&other)).unwrap();
+        assert_eq!(sampled.plain(), Some(((656, 0, 608, 1080), 270)));
+        sampled.begin_segment().unwrap();
+        assert!(!frame.same_clip(&sampled));
+        let flipped = local(1920, 540, 180).into_frame(None).unwrap();
+        assert_eq!(flipped.plain(), Some((SCREEN, 180)));
+        assert!(!sampled.same_clip(&flipped));
+    }
+
+    #[test]
+    fn local_limits_are_closed_to_invalid_samples_and_the_web_wire() {
+        for bad in [
+            PlainFrame {
+                width: usize::MAX,
+                ..local(2, 2, 0)
+            },
+            PlainFrame {
+                visible: (0, 720),
+                ..local(2, 2, 0)
+            },
+            PlainFrame {
+                pixels: vec![0; 5],
+                ..local(2, 2, 0)
+            },
+            PlainFrame {
+                pixels: vec![0; 7],
+                ..local(2, 2, 0)
+            },
+            local(2, 2, 360),
+            local(3, 2, 0),
+            local(2, 0, 0),
+            local(2226, 1088, 0),
+        ] {
+            assert!(bad.into_frame(None).is_err());
+        }
+        let first = local(2, 2, 0).into_frame(None).unwrap();
+        let web = picture(
+            &first,
+            video_header(2, 2, 1, 0).as_slice().chain(io::repeat(0)),
+        );
+        assert!(web.plain().is_none());
+        assert!(!web.same_clip(&first));
+        assert!(
+            !local(2, 2, 90)
+                .into_frame(Some(&web))
+                .unwrap()
+                .same_clip(&web)
+        );
+        assert!(
+            Message::following(
+                video_header(2224, 1088, 0, 0)
+                    .as_slice()
+                    .chain(io::repeat(0)),
+                Some(&web)
+            )
+            .is_err()
+        );
+    }
 
     fn message(tag: &[u8; 4], fields: &[i16]) -> Vec<u8> {
         let mut bytes = tag.to_vec();

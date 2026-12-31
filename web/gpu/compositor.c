@@ -2,6 +2,7 @@
 // The renderer keeps one opaque page and a temporary rectangle on the GPU.
 // WebKit paints the endpoints once. Intermediate motion costs only quads.
 // Video has independent luma and chroma textures and no CPU RGB conversion.
+// The window build also turns films of Player by quarter turns (local_movie).
 #ifdef LUMO_CAST_WINDOW
 #include "../../cast/gpu/reader.h"
 #endif
@@ -19,6 +20,32 @@ static const char vertex[] =
     "attribute vec2 corner; uniform vec4 region; varying mediump vec2 uv;"
     "void main(){uv=region.xy+corner*region.zw;"
     "gl_Position=vec4(2.0*corner.x-1.0,1.0-2.0*corner.y,0.0,1.0);}";
+#if !defined(LUMO_CAST_WINDOW) && !defined(LUMO_OFFSCREEN)
+#define LUMO_LOCAL_VIDEO
+// Commands 16 to 31 are four quarter turns, clockwise, times the four kinds of
+// color. The vertices say for each corner of the screen which corner of the
+// picture belongs there, so the turn costs nothing.
+enum { LOCAL_FIRST = 16, LOCAL_LAST = 31 };
+static const char local_vertex[] =
+    "attribute vec2 corner; uniform vec4 region; varying mediump vec2 uv;"
+    // The place in the picture, across and down, is x or y of the corner or 1 minus that.
+    "uniform vec3 across, down;"
+    "void main(){vec3 at=vec3(corner,1.0);"
+    "uv=region.xy+vec2(dot(across,at),dot(down,at))*region.zw;"
+    "gl_Position=vec4(2.0*corner.x-1.0,1.0-2.0*corner.y,0.0,1.0);}";
+static GLint across, down;
+// For no turn and one, two and three quarter turns.
+static const GLfloat turns[4][2][3] = {
+    {{1, 0, 0}, {0, 1, 0}},
+    {{0, 1, 0}, {-1, 0, 1}},
+    {{-1, 0, 1}, {0, -1, 1}},
+    {{0, -1, 1}, {1, 0, 0}},
+};
+
+static bool local_movie(struct command c) {
+    return c.op >= LOCAL_FIRST && c.op <= LOCAL_LAST;
+}
+#endif
 static const char ui[] =
     "precision mediump float; varying vec2 uv; uniform sampler2D image;"
     // Preserve alpha for both the player and the TV's own controls.
@@ -52,10 +79,15 @@ static struct command last_movie;
 // share one texture and can only cover the outer half of the screen.
 static struct texture player, menu;
 static int title_rows, transport_rows;
+#ifdef LUMO_LOCAL_VIDEO
+enum { CONTROL_COUNT = 4 };
+#else
+enum { CONTROL_COUNT = 2 };
+#endif
 static struct {
     struct texture t;
     struct rect area;
-} controls[2];
+} controls[CONTROL_COUNT];
 static bool loaded;
 
 static GLuint shader(GLenum kind, const char *source) {
@@ -74,7 +106,12 @@ static GLuint shader(GLenum kind, const char *source) {
 }
 
 static bool link_program(struct program *p, const char *fragment) {
-    GLuint vs = shader(GL_VERTEX_SHADER, vertex);
+    const char *geometry = vertex;
+#ifdef LUMO_LOCAL_VIDEO
+    if (p == &video)
+        geometry = local_vertex;
+#endif
+    GLuint vs = shader(GL_VERTEX_SHADER, geometry);
     GLuint fs = shader(GL_FRAGMENT_SHADER, fragment);
     if (!vs || !fs || !(p->id = glCreateProgram()))
         return false;
@@ -137,6 +174,12 @@ static bool programs(void) {
     glUniform1i(glGetUniformLocation(video.id, "cr"), 2);
     matrix = glGetUniformLocation(video.id, "rgb");
     zero = glGetUniformLocation(video.id, "zero");
+#ifdef LUMO_LOCAL_VIDEO
+    across = glGetUniformLocation(video.id, "across");
+    down = glGetUniformLocation(video.id, "down");
+    if (across < 0 || down < 0)
+        return false;
+#endif
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, corners);
     glEnableVertexAttribArray(0);
     glDisable(GL_DITHER);
@@ -339,6 +382,14 @@ static bool intermediate(int w, int h) {
 
 static void colors(struct command c) {
     glUseProgram(video.id);
+#ifdef LUMO_LOCAL_VIDEO
+    // The retained command also carries the turn for paused redraws.
+    const int quarters = local_movie(c) ? (c.op - LOCAL_FIRST) / 4 : 0;
+    glUniform3fv(across, 1, turns[quarters][0]);
+    glUniform3fv(down, 1, turns[quarters][1]);
+    if (local_movie(c))
+        c.op = I420_601 + (c.op - LOCAL_FIRST) % 4;
+#endif
     // SDR Y'CbCr. Derive the inverse matrix from the specified luma
     // coefficients. Limited range has 219 luma steps and 224 chroma steps.
     bool hd = c.op == I420_709 || c.op == I420_FULL_709;
@@ -380,7 +431,13 @@ static void player_controls(void) {
 // continues to supply the same packed planes immediately before drawing.
 static void stage_movie(struct command c, const uint8_t *data) {
     const int w = c.a, h = c.b, n = w * h;
-    scaled = 2 * w <= c.area.w && 2 * h <= c.area.h && intermediate(w, h);
+    scaled = 2 * w <= c.area.w && 2 * h <= c.area.h &&
+#ifdef LUMO_LOCAL_VIDEO
+             // One draw for local samples. The upload marker precedes
+             // every draw, including on small or unturned samples.
+             !local_movie(c) &&
+#endif
+             intermediate(w, h);
     upload(&planes[0], 0, w, h, GL_LUMINANCE, data);
     upload(&planes[1], 1, w / 2, h / 2, GL_LUMINANCE, data + n);
     upload(&planes[2], 2, w / 2, h / 2, GL_LUMINANCE, data + n + n / 4);
@@ -395,6 +452,20 @@ static void stage_movie(struct command c, const uint8_t *data) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
     }
 }
+
+#ifdef LUMO_LOCAL_VIDEO
+// Straight alpha, like TV notices. These overlays are already in screen
+// coordinates. Only the film has a turn or a letterbox.
+static void local_control(struct command c, int index) {
+    struct rect r = controls[index].area;
+    if (!r.w || !local_movie(c))
+        return;
+    glActiveTexture(GL_TEXTURE0);
+    glEnable(GL_BLEND);
+    tile(controls[index].t, (struct rect){0, 0, r.w, r.h}, r);
+    glDisable(GL_BLEND);
+}
+#endif
 
 static void movie(struct command c, bool repeat) {
     if (!repeat) {
@@ -422,6 +493,9 @@ static void movie(struct command c, bool repeat) {
 #ifdef LUMO_CAST_WINDOW
     cast_blend();
 #endif
+#ifdef LUMO_LOCAL_VIDEO
+    local_control(c, 2); // Player's controls and subtitles, below TV notices.
+#endif
     if (controls[0].area.w || controls[1].area.w) {
         glActiveTexture(GL_TEXTURE0);
         glEnable(GL_BLEND);
@@ -432,6 +506,9 @@ static void movie(struct command c, bool repeat) {
         }
         glDisable(GL_BLEND);
     }
+#ifdef LUMO_LOCAL_VIDEO
+    local_control(c, 3); // Cursor, above everything else.
+#endif
 }
 
 static bool inside(struct rect r) {
@@ -499,6 +576,22 @@ static bool take_rows(int rows) {
 static bool dispatch(struct command c) {
     struct rect r = c.area;
     bool empty = !r.x && !r.y && !r.w && !r.h;
+#ifdef LUMO_LOCAL_VIDEO
+    if (local_movie(c)) {
+        // The largest picture of the TV's decoder, as in Base.
+        if (motion.op || !inside(r) || c.a <= 0 || c.b <= 0 || c.a > WIDTH || c.b > 1088 ||
+            ((c.a | c.b) & 1) ||
+            take(pixels, c.a * c.b * 3 / 2) != 1)
+            return false;
+        stage_movie(c, pixels);
+        // Mark upload completion without waiting for GPU execution.
+        // The flip socket separately marks the finished draw.
+        if (glGetError() != GL_NO_ERROR || write(0, "U", 1) != 1)
+            return false;
+        movie(c, true);
+        return glGetError() == GL_NO_ERROR && present();
+    }
+#endif
     switch (c.op) {
     case UPLOAD:
     case SCROLL:
@@ -594,7 +687,9 @@ static bool dispatch(struct command c) {
         break;
 #endif
     case CONTROL:
-        if (motion.op || c.a < 0 || c.a >= 2 || c.b || (!empty && !inside(r)))
+        if (motion.op || c.a < 0 || c.a >= CONTROL_COUNT || c.b || (!empty && !inside(r)))
+            return false;
+        if ((c.a == 2 && r.h > HEIGHT / 2) || (c.a == 3 && (r.w > 64 || r.h > 64)))
             return false;
         controls[c.a].area = r;
         if (!empty) {

@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The hardware picture is behind the layer. Leave it untouched
-//! except for the captions and, briefly, the position, the controls and what OK jumps over.
+//! The picture of a film is behind the layer, or on it below these parts if the TV has to turn the
+//! film. Leave it untouched except for the captions and, briefly, the position, the controls and
+//! what OK jumps over.
 //! Music has no picture. `song` draws its screen.
 use super::{Area, Canvas, INK, MINT, SAFE, SOFT, WHITE, song};
+use crate::graphics::{Controls, Overlay};
 use crate::language;
 use crate::text::{BODY, LABEL, SMALL};
 use crate::tv::PlayerPicture;
 use crate::view::style::{GLASS, QUIET, THICK_GLASS};
 use lumo_line::player::{Film, State, skip::Part};
+use std::sync::Arc;
 use std::time::Duration;
 
 const BAR: Area = Area::new(SAFE.x, SAFE.bottom() - 196, SAFE.width, 196);
@@ -75,6 +78,72 @@ pub(super) fn changes(before: &PlayerPicture, now: &PlayerPicture) -> Option<Are
         changed = changed.around(offer(before)).around(offer(now));
     }
     (!changed.is_empty()).then_some(changed)
+}
+
+/// A GPU movie occupies the whole layer. Paint the same controls in
+/// screen coordinates, never in the rotated video's texture coordinates.
+impl Controls {
+    /// Set the two extra slots only for a visible local movie. Compare
+    /// the Player picture before the Hub takes the new scene. Moving the
+    /// pointer alone must not upload all the captions or progress again.
+    pub fn plain(
+        &mut self,
+        picture: Option<&PlayerPicture>,
+        changed: bool,
+        cursor: Option<Area>,
+        draw_cursor: impl FnOnce(&mut Canvas),
+    ) {
+        let Some(picture) =
+            picture.filter(|p| p.visible && p.bar.as_ref().is_none_or(Film::has_pictures))
+        else {
+            self.0[2..].fill(None);
+            return;
+        };
+        let bar = if picture.bar.is_some() {
+            BAR
+        } else {
+            Area::default()
+        };
+        let strip = bar.around(captions(picture)).around(offer(picture));
+        paint(&mut self.0[2], strip, changed, |c| draw(c, picture, false));
+
+        // The arrow includes a dark edge that may cross a screen edge.
+        let cursor = cursor.filter(|r| r.width <= 64 && r.height <= 64);
+        paint(
+            &mut self.0[3],
+            cursor.unwrap_or_default(),
+            false,
+            draw_cursor,
+        );
+    }
+}
+
+fn paint(
+    slot: &mut Option<Arc<Overlay>>,
+    bounds: Area,
+    changed: bool,
+    draw: impl FnOnce(&mut Canvas),
+) {
+    let area = bounds.common(Area::SCREEN);
+    if area.is_empty() {
+        *slot = None;
+        return;
+    }
+    let rect = (
+        area.x as usize,
+        area.y as usize,
+        area.width as usize,
+        area.height as usize,
+    );
+    if !changed && slot.as_ref().is_some_and(|old| old.area == rect) {
+        return;
+    }
+    let mut canvas = Canvas::sized(area);
+    canvas.moved(-area.x, -area.y, draw);
+    *slot = Some(Arc::new(Overlay {
+        area: rect,
+        pixels: canvas.pixels(),
+    }));
 }
 
 fn clock(time: Duration) -> String {
@@ -152,14 +221,14 @@ fn invite(canvas: &mut Canvas, place: Area, part: Part) {
     canvas.text(&BODY, x + INSIDE + key + gap, baseline, WHITE, words);
 }
 
-pub(super) fn draw(canvas: &mut Canvas, picture: &PlayerPicture) {
+pub(super) fn draw(canvas: &mut Canvas, picture: &PlayerPicture, opaque: bool) {
     if let Some(film) = picture.bar.as_ref().filter(|film| !film.has_pictures()) {
         return song::draw(canvas, film, picture.art.as_deref(), clock);
     }
-    if picture.visible {
+    if picture.visible && !opaque {
         canvas.clear(Area::SCREEN);
     } else {
-        // A seek has not produced its own first picture yet.
+        // Hide pre-seek frames and the unturned decoder picture.
         canvas.rounded(Area::SCREEN, 0, INK);
     }
     if let Some(film) = &picture.bar {
@@ -201,6 +270,67 @@ pub(super) fn draw(canvas: &mut Canvas, picture: &PlayerPicture) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_strip_matches_the_tv_controls_and_cursor_updates_independently() {
+        use lumo_line::player::{Content, skip::Skip};
+        let mut controls = Controls::default();
+        let mut p = PlayerPicture {
+            visible: true,
+            first: false,
+            words: vec!["A short line.".into()],
+            art: None,
+            skip: Some(Skip {
+                part: Part::Intro,
+                from: Duration::ZERO,
+                to: Duration::from_secs(27),
+            }),
+            bar: Some(Film {
+                state: State::Paused,
+                title: "At the beach".into(),
+                about: String::new(),
+                position: Duration::from_secs(12),
+                length: Some(Duration::from_secs(48)),
+                taken: 1,
+                item: 1,
+                video: true,
+                seekable: true,
+                captions: Some(true),
+                kind: Content::Film,
+                next: None,
+                art: String::new(),
+                skips: vec![],
+            }),
+        };
+        let tip = Area::new(1918, 1079, 42, 50);
+        controls.plain(Some(&p), true, Some(tip), |c| c.rounded(tip, 0, WHITE));
+        let strip = controls.0[2].as_ref().unwrap();
+        let (x, y, w, h) = strip.area;
+        assert!(h <= 540 && h > BAR.height as usize);
+        let mut full = Canvas::new();
+        draw(&mut full, &p, false);
+        let reference = full.pixels();
+        for (i, row) in strip.pixels.chunks_exact(w).enumerate() {
+            let start = (i + y) * crate::WIDTH + x;
+            assert_eq!(row, &reference[start..start + w]);
+        }
+        assert!(strip.pixels.contains(&0));
+        let arrow = controls.0[3].as_ref().unwrap();
+        assert_eq!(arrow.area, (1918, 1079, 2, 1));
+        assert_eq!(arrow.pixels, [WHITE; 2]);
+        let first = controls.clone();
+        controls.plain(Some(&p), false, Some(tip), |_| panic!("unchanged cursor"));
+        assert!(controls == first);
+        controls.plain(Some(&p), false, None, |_| panic!("hidden cursor"));
+        assert!(Arc::ptr_eq(
+            first.0[2].as_ref().unwrap(),
+            controls.0[2].as_ref().unwrap()
+        ));
+        assert!(controls.0[3].is_none());
+        p.visible = false;
+        controls.plain(Some(&p), true, Some(tip), |_| panic!("hidden movie"));
+        assert!(controls == Controls::default());
+    }
 
     #[test]
     fn player_controls_fit_in_all_languages() {

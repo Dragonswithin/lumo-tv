@@ -182,8 +182,8 @@ pub fn check() {
     plays(&mut library, film, [640, 360], true, 25);
     // The server has turned it. Its copy has one key picture in ten seconds.
     plays(&mut library, hevc, [360, 640], false, 75);
-    let turn = "This video needs a rotated copy from Immich to play upright.";
-    assert_eq!(library.title(&h264.id), Err(turn));
+    // The TV turns this one, so it comes on its side and can jump.
+    plays(&mut library, h264, [640, 360], true, 25);
     // A non-MP4 with the sound first should be seekable in both modes.
     plays(&mut library, other, [640, 360], true, 25);
 
@@ -229,6 +229,6 @@ pub fn check() {
     // Another photo than those that are still here. The key is worth nothing any more.
     assert!(old.picture(&small(&harbor[3])).is_none());
     println!(
-        "Player signed in to Immich, found every list, showed five photos upright and played three videos, and its key ended with the sign-out."
+        "Player signed in to Immich, found every list, showed five photos upright and played four videos, and its key ended with the sign-out."
     );
 }

@@ -47,6 +47,18 @@ pub fn sequences(picture: &[u8]) -> impl Iterator<Item = Sequence> {
 
 /// Retain parse failures when checking a candidate for direct play.
 pub fn headers(picture: &[u8]) -> impl Iterator<Item = Option<Sequence>> {
+    presentations(picture).map(|header| Some(header?.0))
+}
+
+/// Presentation hints for a renderer reading ordinary YUV, separate
+/// from the decoder's storage and timing constraints.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct Colors {
+    pub full_range: bool,
+    pub matrix: Option<u8>,
+}
+
+pub fn presentations(picture: &[u8]) -> impl Iterator<Item = Option<(Sequence, Colors)>> {
     headers::sequences(picture, |unit| match unit.first().map(|head| head & 31) {
         Some(7) => Unit::Sequence,
         Some(1..=5) => Unit::Slice,
@@ -55,7 +67,7 @@ pub fn headers(picture: &[u8]) -> impl Iterator<Item = Option<Sequence>> {
     .map(parse)
 }
 
-fn parse(set: &[u8]) -> Option<Sequence> {
+fn parse(set: &[u8]) -> Option<(Sequence, Colors)> {
     let mut b = Bits::of_unit(&set[1..]);
     let profile = b.read(8)?;
     b.read(16)?; // constraint flags and level
@@ -123,31 +135,37 @@ fn parse(set: &[u8]) -> Option<Sequence> {
     }
     // Keep a complete picture size usable even when the optional
     // presentation data ends early.
+    let mut colors = Colors::default();
     let (pixel, timed) = if b.flag() == Some(true) {
         let pixel = b.aspect();
-        (pixel, clock(&mut b).unwrap_or(false))
+        (pixel, clock(&mut b, &mut colors).unwrap_or(false))
     } else {
         (None, false)
     };
-    Some(Sequence {
-        coded,
-        visible,
-        pixel,
-        references,
-        timed,
-    })
+    Some((
+        Sequence {
+            coded,
+            visible,
+            pixel,
+            references,
+            timed,
+        },
+        colors,
+    ))
 }
 
 /// AVC VUI after the aspect ratio (H.264 Annex E). A variable frame
 /// interval still has a clock. Leave it to the decoder in either case.
-fn clock(b: &mut Bits<'_>) -> Option<bool> {
+fn clock(b: &mut Bits<'_>, colors: &mut Colors) -> Option<bool> {
     if b.flag()? {
         b.bit()?; // overscan
     }
     if b.flag()? {
-        b.skip(4)?; // video format and full range
+        b.skip(3)?; // video format
+        colors.full_range = b.flag()?;
         if b.flag()? {
-            b.skip(24)?; // colour description
+            b.skip(16)?; // primaries and transfer
+            colors.matrix = Some(b.read(8)? as u8);
         }
     }
     if b.flag()? {
@@ -191,6 +209,20 @@ mod tests {
     const SIXTEEN: &[u8] = &[
         0, 0, 0, 1, 103, 100, 0, 51, 172, 76, 34, 3, 192, 17, 63, 46, 2,
     ];
+
+    #[test]
+    fn small_avc_may_be_full_range_or_use_the_hd_matrix() {
+        // After aspect and overscan, describe the signal with an unspecified
+        // format (5), range, primaries and transfer (both 2), then matrix.
+        // Each of those three bytes starts one bit before a byte boundary.
+        for (full, matrix) in [(false, 1u8), (true, 6)] {
+            let flags = 0b0110_1010 | (u8::from(full) << 2);
+            let input = [flags, 2 << 1, 2 << 1, matrix << 1, 0];
+            let mut colors = Colors::default();
+            assert_eq!(clock(&mut Bits::of_unit(&input), &mut colors), Some(false));
+            assert_eq!((colors.full_range, colors.matrix), (full, Some(matrix)));
+        }
+    }
 
     #[test]
     fn read_the_clock_after_overscan_colours_and_chroma_location() {

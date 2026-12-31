@@ -4,12 +4,12 @@
 **Installed and kept** `2bed783b341e` with Web Engine `564b79e5e363`, December 30, 2026, 15:32 PST.
 The release before it is `0eedca2cfeaf`. The fixed fallback remains `2f4561eaaa97`. HDMI-1 came back
 at 4K60. Built from `729cd16` and the exception of `6b5c32c`. Only for the reference TV, because it has
-Set Up a Phone. The first pairing with the owner there is the next step. The Library Access question
+Set Up a Phone. The first pairing with the owner's phone worked at 15:51, with Wi-Fi off on the phone. The Library Access question
 and page still need a look on the panel. New since `9ac5c264bc1b`, whose trial a full restart had ended:
 
 - An update keeps itself after ten minutes with two of picture.
 - A device that sends no picture gets its cards again, and the input stays over a restart.
-- Set Up a Phone over Bluetooth, for the first pairing with the owner there.
+- Set Up a Phone over Bluetooth.
 - The rules of `lumo-net` for the desktop's users, and the Network page without a drop counter.
 - The desktop's card and page, out of sight without a desktop.
 
@@ -42,8 +42,8 @@ Everything else is byte for byte as installed. Built with
   `339cff2b…` byte for byte from an empty folder. The one in `564b79e5e363` is `39709566…`,
   which adds the [Dolby Vision limit](../web/movie/webkit-vision.patch) for profile 5 and the
   [start change](../web/gpu/tests/wpe-build/webkit-network.patch) that the desktop browser needs.
-- Bluetooth QR pairing — the whole way passed with the app in the virtual setup. On the TV it is
-  still open.
+- Bluetooth QR pairing — works on the TV with the owner's phone since December 30, 2026, 15:51: code at 1150 s after
+  the start, question at 1193 s, allowed at 1205 s. Then 696 requests got 696 replies over Bluetooth (4 unsupported), the slowest in 218 ms.
 
 **Reference TV.** Check the current owner instructions and the
 [board procedure](board.md#when-a-change-is-allowed) before any

@@ -619,7 +619,9 @@ fn stay(
                 None
             }
             Ok(Event::Web(event)) => {
-                accept_movie(jobs, MovieSource::Web, event.apply(&mut tv, Instant::now()));
+                accept_movie(jobs, event.apply(&mut tv, Instant::now()), |link| {
+                    Job::Media(MovieSource::Web, link, None)
+                });
                 None
             }
             Ok(Event::Desktop(event)) => {
@@ -629,11 +631,13 @@ fn stay(
                 None
             }
             Ok(Event::Player(event)) => {
-                accept_movie(
-                    jobs,
-                    MovieSource::Player,
-                    event.apply(&mut tv, Instant::now()),
-                );
+                if let Some(film) = event.apply(&mut tv, Instant::now()) {
+                    let display = tv.player_visit().and_then(|visit| screen.local(visit));
+                    accept_movie(jobs, Some(film), |link| match display {
+                        Some(display) => Job::Local(link, display),
+                        None => Job::Media(MovieSource::Player, link, None),
+                    });
+                }
                 None
             }
             Ok(Event::Graphics | Event::News(News::Alive)) | Err(RecvTimeoutError::Timeout) => None,
@@ -753,12 +757,12 @@ fn wake_for(place: Place, tv: &mut Tv) -> Option<Order> {
 
 fn accept_movie(
     jobs: &Sender<Job>,
-    source: MovieSource,
     film: Option<std::os::unix::net::UnixStream>,
+    job: impl FnOnce(Link) -> Job,
 ) {
     if let Some(film) = film {
         match Link::new(film) {
-            Ok(link) => drop(jobs.send(Job::Media(source, link, None))),
+            Ok(link) => drop(jobs.send(job(link))),
             Err(e) => note!("no connection for a film: {e}"),
         }
     }

@@ -95,6 +95,31 @@ all four isolated points in that slot. The fourth pass reuses the first
 slot. After the fourth grant the renderer sends `R` and begins normal
 commands. The offscreen fixtures start at `R` with no flip socket.
 
+## A renderer change for an existing viewer 3 engine
+
+Use the exact previous engine with its film plugin, the locked libraries
+and the same private driver as before. In the prepared SDK directory in
+scratch, stage a new engine in an unused directory.
+
+```sh
+bash "$repo/web/gpu/build.sh" window
+python3 -BI "$repo/web/gpu/refresh.py" "$PREVIOUS_ENGINE_FOLDER" "$PWD/gpu" "$TMPDIR/updated"
+```
+
+This checks the new renderer against the installed adapter and driver.
+Only `gpu/renderer` changes. The resulting `engine.json` and `engine.bin`
+still need the matched controller and normal verified engine upgrade.
+Set `WEB_RECEIPT=$TMPDIR/updated/engine.json`,
+`LUMO_WEB_PREVIOUS_RECEIPT=$PREVIOUS_ENGINE_FOLDER/engine.json` and
+`WEB_SCOPE=runtime` for `tools/base.sh build-web-support` on a checked
+`HUB_BASE`. Keep the finished bundle private.
+
+The TV presenter alone can supply tightly packed unprotected I420 at
+its original or sampled dimensions. The destination keeps the original
+aspect ratio after a clockwise turn. One byte `U` marks return from the
+texture uploads. The flip socket marks the completed drawing, separately
+from the TV's layer exchange. No movie pixels are read from the GPU.
+
 ## Private development payload
 
 For a local staging check in the same SDK directory, use a fresh tree

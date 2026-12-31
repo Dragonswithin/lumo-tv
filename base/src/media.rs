@@ -27,6 +27,8 @@
 //! - `backlog` holds the pictures that a slow decoder is not ready for, and knows which ones to leave
 //!   out for it.
 //! - `video` is the decoder, and `audio` the sound player.
+//! - `planes` copies pictures out of the decoder, and `plain` brings them to the screen's thread. Only a
+//!   film from Player that lies on its side takes this way, see `movie::turned`.
 //! - `unheard` is what the sound player still has to play, for a visit to another input.
 //! - `filler` keeps the decoder of AAC from waiting for more than has come.
 //! - `feed` is the queue from which the decoder reads. It has three forms: `pictures`, the same with
@@ -60,6 +62,9 @@ mod pace;
 mod packets;
 mod pictures;
 mod place;
+mod plain;
+mod planes;
+pub use plain::Display;
 mod ring;
 mod sealed;
 mod shapes;
@@ -169,6 +174,8 @@ pub(crate) struct Player {
     /// The connection to an app of Lumo Hub and the one to the Cast receiver.
     app: Option<Link>,
     app_source: MovieSource,
+    /// The way of turned pictures from Player to the menu's layer.
+    pub display: Option<Display>,
     cast: Option<Link>,
     cast_event: Option<bool>,
     movie: Option<Movie>,
@@ -206,6 +213,7 @@ impl Player {
             input: None,
             app: None,
             app_source: MovieSource::Web,
+            display: None,
             cast: None,
             cast_event: None,
             movie: None,
@@ -269,6 +277,7 @@ impl Player {
             MovieSource::Cast => Input::CAST,
             MovieSource::Web | MovieSource::Player => {
                 self.app_source = source;
+                self.display = None;
                 Input::APP
             }
         };
@@ -593,8 +602,9 @@ impl Player {
             self.late.write(kind, way, used, is_over);
             let is_partly_there =
                 || kind == Kind::Picture && self.movie.as_ref().is_some_and(Movie::is_writing);
-            // That has a limit of its own.
+            // These two have limits of their own.
             let waits_for_key = || self.movie.as_ref().is_some_and(Movie::waits_for_key);
+            let waits_for_turn = || self.movie.as_ref().is_some_and(Movie::waits_for_turn);
             match result {
                 Ok(true) => bytes += length,
                 Ok(false) if is_partly_there() => {
@@ -604,7 +614,9 @@ impl Player {
                 }
                 // Only the time between the looks counts, and not what this one has done.
                 Ok(false)
-                    if begun.saturating_duration_since(next.since) < STALLED || waits_for_key() =>
+                    if begun.saturating_duration_since(next.since) < STALLED
+                        || waits_for_key()
+                        || waits_for_turn() =>
                 {
                     next.since += begun.elapsed();
                     self.lanes.put_back(next, false);
@@ -667,10 +679,17 @@ impl Player {
     ) -> Result<()> {
         note!("media: {error}");
         self.outcome(sender, false);
+        // Before its first picture, a server can still turn the film, so Player hears the same as
+        // about a code that the decoder does not know.
+        let movie = self.movie.as_ref().filter(|m| m.number == number);
+        let kind = match movie.is_some_and(Movie::could_be_turned_elsewhere) {
+            true => Kind::VideoRefused,
+            false => Kind::Failed,
+        };
         if self.has(sender) {
             self.stop(sound);
         }
-        link.send(&Message::new(number, Kind::Failed, 0)).map(drop)
+        link.send(&Message::new(number, kind, 0)).map(drop)
     }
 
     /// Controls count at once. Pictures and sound only get in line.
@@ -784,6 +803,14 @@ impl Player {
     fn put(&mut self, m: &mut Message, sound: Option<&mut Sound>, turn: Turn) -> Result<bool> {
         let movie = self.movie.as_mut().ok_or(ErrorKind::InvalidData)?;
         match m.kind {
+            Kind::VideoShape if m.turned().is_some() => {
+                if self.sender != Input::APP || self.app_source != MovieSource::Player {
+                    return Err(ErrorKind::PermissionDenied.into());
+                }
+                let display = self.display.as_ref().ok_or(ErrorKind::NotConnected)?;
+                movie.turn(display, m, &mut self.decoder)?;
+            }
+            Kind::VideoShape if movie.is_turned() => movie.turned_shape(m)?,
             Kind::VideoShape => match m.code() {
                 Some(code) => {
                     movie.expect_pictures(code, m.first(), &mut self.decoder);
@@ -799,8 +826,18 @@ impl Player {
                     None => return Err(ErrorKind::InvalidData.into()),
                 },
             },
-            // The line is ready if the decoder is.
-            Kind::Picture if movie.announce() && !self.decoder.is_open() => return Ok(false),
+            Kind::VideoReady if movie.is_turned() => return Err(ErrorKind::InvalidData.into()),
+            Kind::Picture if !movie.can_turn()? => return Ok(false),
+            Kind::Picture => {
+                if movie.is_turned() && !movie.is_writing() {
+                    movie.check_turned(m)?;
+                }
+                // The line is ready if the decoder is.
+                if movie.announce() && !self.decoder.is_open() {
+                    return Ok(false);
+                }
+                return movie.put(m, &mut self.decoder, sound, turn);
+            }
             _ => return movie.put(m, &mut self.decoder, sound, turn),
         }
         Ok(true)
@@ -1077,6 +1114,65 @@ mod tests {
         let all = std::iter::from_fn(|| link.take().unwrap());
         let all = all.filter(|m| !matches!(m.kind, Kind::Held | Kind::Clock));
         all.map(|m| (m.number, m.kind)).collect()
+    }
+
+    #[test]
+    fn only_player_with_a_way_to_the_screen_may_send_a_turned_film() {
+        for (input, source, allow) in [
+            (Input::CAST, MovieSource::Player, false),
+            (Input::APP, MovieSource::Web, false),
+            (Input::APP, MovieSource::Player, true),
+        ] {
+            let mut player = Player::new(None);
+            player.sender = input;
+            player.app_source = source;
+            player.movie = Some(Movie::new(3, 0, false));
+            let turned = |code| Message::of_rotated(3, 3, code, 90);
+            let put = |player: &mut Player, mut m| player.put(&mut m, None, Turn::start());
+            assert!(put(&mut player, turned(Code::H264)).is_err());
+            player.display = Some(Display::new(Arc::new(|| {})));
+            assert!(put(&mut player, turned(Code::H264).sealed()).is_err());
+            assert!(put(&mut player, turned(Code::Hevc)).is_err());
+            assert_eq!(put(&mut player, turned(Code::H264)).is_ok(), allow);
+            if allow {
+                assert!(put(&mut player, Message::of_code(3, Code::H264)).is_err());
+                assert!(put(&mut player, Message::new(3, Kind::VideoReady, 0)).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn a_film_that_cannot_be_turned_here_is_refused_so_that_a_server_can_do_it() -> Result<()> {
+        let (a, b) = UnixStream::pair()?;
+        let (link, mut feed) = (Link::new(a)?, Link::new(b)?);
+        let display = Display::new(Arc::new(|| {}));
+        let mut player = Player::new(None);
+        let here = Some(Input::APP);
+        player.select(here, None);
+        player.connect(MovieSource::Player, link, None, None);
+        player.display = Some(display.clone());
+        let mut picture = Message::new(1, Kind::Picture, 0);
+        picture.data = vec![0, 0, 1, 103];
+        for m in [
+            Message::new(1, Kind::Start, 0),
+            Message::of_rotated(1, 1, Code::H264, 90),
+            Message::of_shape(1, [1920, 1080]),
+            picture,
+        ] {
+            feed.send(&m)?;
+        }
+        player.follow(here, None);
+        assert_eq!(heard(&mut feed), []);
+        let status = crate::graphics::Status {
+            visit: Some(display.current().unwrap().0),
+            phase: Some("unavailable"),
+            ..Default::default()
+        };
+        display.report(status.visit.unwrap(), status, false);
+        player.follow(here, None);
+        assert_eq!(heard(&mut feed), [(1, Kind::VideoRefused)]);
+        assert!(player.movie.is_none() && display.current().is_none());
+        Ok(())
     }
 
     #[test]

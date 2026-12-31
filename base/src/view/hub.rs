@@ -275,9 +275,9 @@ impl Stage {
     }
 
     /// `menu` is where the panel of the menu is, if there is one.
-    pub fn draw(&self, canvas: &mut Canvas, menu: Area) {
+    pub fn draw(&self, canvas: &mut Canvas, menu: Area, local: bool) {
         if let Some(hub) = &self.hub {
-            menu::over(canvas, menu, |canvas| self.draw_page(hub, canvas));
+            menu::over(canvas, menu, |canvas| self.draw_page(hub, canvas, local));
         }
     }
 
@@ -297,9 +297,9 @@ impl Stage {
         }
     }
 
-    fn draw_page(&self, hub: &Hub, canvas: &mut Canvas) {
+    fn draw_page(&self, hub: &Hub, canvas: &mut Canvas, local: bool) {
         if let Some(picture) = &hub.player {
-            player::draw(canvas, picture);
+            player::draw(canvas, picture, local);
             return;
         }
         if let Some(photo) = &hub.photo {

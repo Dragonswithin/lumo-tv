@@ -368,7 +368,7 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
     use lumo_player::feed::Feed;
     let cases = if portrait {
         [
-            ("Turned", "turned", 5, true),
+            ("Turned", "turned", 5, false),
             ("Upright", "upright", 6, true),
         ]
     } else {
@@ -383,13 +383,17 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
             sound: None,
             drawn: None,
         };
-        // Only the Dense sample's extra references are invisible
-        // in the catalogue. Both phone samples need conversion upfront.
-        assert_eq!(library.title(&id).unwrap().picture.is_original, !portrait);
+        // The film on its side comes as the file itself, because the TV turns it. The one that
+        // is too tall comes with new pictures.
+        assert_eq!(
+            library.title(&id).unwrap().picture.is_original,
+            !portrait || !must_convert
+        );
         let mut feed = Feed::open(library, &wish, number).expect("open with conversion");
         assert_eq!(feed.converted(), must_convert);
         assert_eq!(feed.can_seek(), !must_convert);
         let mut output = std::fs::File::create(format!("{out}.h264")).unwrap();
+        let mut orientation = None;
         let mut headers = 0;
         let mut frames = 0;
         let mut finished = None;
@@ -400,6 +404,8 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
                 Kind::VideoShape => {
                     if let Some(first) = message.first() {
                         assert_eq!(first, number);
+                    } else if let Some(video) = message.turned() {
+                        assert!(orientation.replace(video).is_none());
                     }
                 }
                 Kind::Picture => {
@@ -421,6 +427,8 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
                 other => panic!("Unexpected {other:?}"),
             }
         }
+        let rotated = (number, lumo_line::cast::video::Code::H264, 270);
+        assert_eq!(orientation, (name == "Turned").then_some(rotated));
         assert!(headers > 0 && frames > 0);
         library.report(Moment::Ends, finished.unwrap()).unwrap();
     }

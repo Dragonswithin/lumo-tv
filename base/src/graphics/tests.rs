@@ -67,7 +67,8 @@ fn controls_overlay_the_movie_without_sending_a_fresh_page_or_spinning() {
     let settled = now + Duration::from_secs(1);
     view.draw(&mut canvas, &scene, settled);
     let controls = view.controls.clone();
-    for part in &controls.0 {
+    assert!(controls.0[2..].iter().all(Option::is_none));
+    for part in &controls.0[..2] {
         let part = part.as_ref().unwrap();
         let (x, y, w, h) = part.area;
         assert_eq!(part.pixels.len(), w * h);
@@ -229,10 +230,127 @@ impl Display {
     fn offer(&self, slot: u8, complete: bool) -> Receiver<Release> {
         let (reply, receipt) = sync_channel(1);
         self.reports
-            .try_send(Report::Offer(Slot::new(slot).unwrap(), complete, reply))
+            .try_send(Report::Offer(
+                Slot::new(slot).unwrap(),
+                complete,
+                reply,
+                None,
+            ))
             .unwrap();
         receipt
     }
+}
+
+#[test]
+fn only_local_frames_accept_extra_slots_and_a_paused_cursor_cannot_return() {
+    let local = PlainFrame {
+        serial: 9,
+        width: 2,
+        height: 2,
+        visible: (1920, 1080),
+        clockwise: 90,
+        full_range: false,
+        sd: false,
+        pixels: vec![0; 6],
+    }
+    .into_frame(None)
+    .unwrap();
+    let cursor = Arc::new(Overlay {
+        area: (12, 12, 1, 1),
+        pixels: vec![0xffffffff],
+    });
+    let mut d = Display::new();
+    d.graphics.controls.0.fill(Some(cursor.clone()));
+    d.show(Some(&movie(&page())), &[]);
+    let old = d.jobs.try_recv().unwrap();
+    assert!(old.controls.0[..2].iter().all(Option::is_some));
+    assert!(old.controls.0[2..].iter().all(Option::is_none));
+    let mut d = Display::new();
+    d.graphics.controls.0[2] = Some(cursor.clone());
+    d.show(Some(&local), &[]);
+    let first = d.jobs.try_recv().unwrap();
+    assert!(first.controls.0[2].is_some());
+    let shown = d.offer(0, true);
+    d.show(Some(&local), &[Slot::new(0)]);
+    assert_eq!(shown.try_recv(), Ok(Release::Shown));
+    d.done();
+    d.graphics.controls.0[3] = Some(cursor);
+    d.show(Some(&local), &[]);
+    let redraw = d.jobs.try_recv().unwrap();
+    assert!(redraw.controls.0[3].is_some());
+    d.graphics.controls.0[3] = None;
+    let late = d.offer(1, true);
+    d.show(Some(&local), &[]);
+    assert_eq!(late.try_recv(), Ok(Release::Skipped));
+    assert!(redraw.cancelled());
+    d.done();
+    d.show(Some(&local), &[]);
+    d.idle();
+}
+
+#[test]
+fn local_costs_separate_upload_draw_and_only_completed_exchanges() {
+    let mut d = Display::new();
+    let sample = |serial, previous| {
+        PlainFrame {
+            serial,
+            width: 2,
+            height: 2,
+            visible: (720, 1280),
+            clockwise: 0,
+            full_range: false,
+            sd: true,
+            pixels: vec![0; 6],
+        }
+        .into_frame(previous)
+        .unwrap()
+    };
+    let first = sample(51, None);
+    let second = sample(52, Some(&first));
+    let third = sample(53, Some(&second));
+    for (index, frame) in [(0, &first), (1, &second)] {
+        assert!(!d.show(Some(frame), &[]).0);
+        let job = d.jobs.try_recv().unwrap();
+        let (reply, receipt) = sync_channel(1);
+        let slot = Slot::new(index).unwrap();
+        let timing = Draw {
+            upload: Some(Duration::from_micros(9100)),
+            draw: Duration::from_micros(12300),
+            ready: Instant::now(),
+        };
+        d.reports
+            .try_send(Report::Offer(slot, true, reply, Some(timing)))
+            .unwrap();
+        if index == 1 {
+            d.now = job.start + STALL;
+            // Keep the first slot while waiting for a newer sample.
+            d.show(Some(&third), &[]);
+            assert_eq!(receipt.try_recv(), Ok(Release::Skipped));
+        } else {
+            assert!(d.show(Some(frame), &[Some(slot)]).0);
+            assert_eq!(receipt.try_recv(), Ok(Release::Shown));
+            d.done();
+            d.show(Some(frame), &[]);
+        }
+    }
+    let s = d.graphics.status;
+    assert_eq!(s.video_serial, 51);
+    assert_eq!(s.cancelled, 1);
+    assert_eq!(s.plain.upload.total, 18200);
+    assert_eq!(s.plain.draw.total, 24600);
+    assert_eq!(s.plain.wait.count, 2);
+    assert_eq!(s.plain.exchange.count, 1);
+    assert_eq!(s.plain.overdue, 1);
+
+    d.done();
+    d.show(Some(&third), &[]);
+    d.now = d.jobs.try_recv().unwrap().deadline;
+    assert!(!d.show(Some(&third), &[None]).0);
+    let failed = d.graphics.status;
+    assert_eq!(failed.phase, Some("unavailable"));
+    assert_eq!(failed.plain.overdue, 1);
+    assert_eq!(failed.plain.timed_out, 1);
+    assert_eq!(failed.plain.exchange.count, 1);
 }
 
 #[test]
@@ -428,7 +546,7 @@ fn one_free_slot_can_draw_during_exchange_but_never_present_before_it_returns() 
                     // Even if that draw finishes now, the worker cannot
                     // wrap onto the scanned slot without another reply.
                     d.reports
-                        .try_send(Report::Offer(free, true, send.clone()))
+                        .try_send(Report::Offer(free, true, send.clone(), None))
                         .unwrap();
                     assert_eq!(next_reply.try_recv(), Err(TryRecvError::Empty));
                     if fail {
@@ -523,6 +641,8 @@ fn app_controls_tv_overlays_and_paused_redraws_require_an_ordinary_exchange() {
             area: (0, 0, 1, 1),
             pixels: vec![0x80ff_ffff],
         })),
+        None,
+        None,
         None,
     ]);
     let none = Controls::default();
@@ -704,7 +824,7 @@ fn a_transition_can_prepare_only_one_free_slot_during_a_layer_exchange() {
                 assert_eq!(slot, Slot::new(next));
                 assert_eq!(offer.try_recv(), Ok(Release::Step));
                 d.reports
-                    .try_send(Report::Offer(free, true, send.clone()))
+                    .try_send(Report::Offer(free, true, send.clone(), None))
                     .unwrap();
                 assert_eq!(endpoint.try_recv(), Err(TryRecvError::Empty));
                 Ok(())

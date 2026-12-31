@@ -14,7 +14,8 @@
 //! the data, and says so in the header: a `Way`, and the place of a picture that is in the shared
 //! `memory` and not behind the header. The player passes such a place on. A `Link` that has the
 //! memory gives and takes whole pictures, as if there was no difference. A third word there is about a
-//! protected movie, see `Message::is_sealed`.
+//! protected movie, see `Message::is_sealed`. Only Lumo Player says of a film that its pictures lie on
+//! their side, see `Message::of_rotated`.
 use super::late::Way;
 use super::memory::Memory;
 use super::seal::{KeyName, NAME};
@@ -248,6 +249,36 @@ impl Message {
     pub fn of_code_since(number: u32, first: u32, code: Code) -> Self {
         let both = i64::from(first) << 32 | code.number();
         Self::new(number, Kind::VideoShape, both)
+    }
+
+    // Player's header for a turned film lies in reserved low-word values below the
+    // smallest shape. An old receiver refuses it before it shows a sideways
+    // picture. The high word keeps the original stream across seeks.
+    const ROTATED: u32 = 0x200;
+
+    /// Clear compressed video with an orthogonal clockwise display turn.
+    pub fn of_rotated(number: u32, first: u32, code: Code, degrees: u16) -> Self {
+        let tag = Self::ROTATED | (u32::from(degrees / 90) << 4) | code.number() as u32;
+        Self::new(
+            number,
+            Kind::VideoShape,
+            i64::from(first) << 32 | i64::from(tag),
+        )
+    }
+
+    /// Only the ordinary Player connection may use this header. The original
+    /// stream, the codec and the clockwise angle.
+    pub fn turned(&self) -> Option<(u32, Code, u16)> {
+        let first = (self.pts >> 32) as u32;
+        if self.kind != Kind::VideoShape || self.is_sealed || first == 0 {
+            return None;
+        }
+        let tag = (self.pts as u32).checked_sub(Self::ROTATED)?;
+        let quarters @ 1..=3 = tag >> 4 else {
+            return None;
+        };
+        let code = Code::from_number(i64::from(tag & 15))?;
+        Some((first, code, quarters as u16 * 90))
     }
 
     /// The same message for a movie that is protected.
@@ -939,6 +970,30 @@ mod tests {
             assert!(Kind::read(Kind::KeyExpired as u32, size).is_err());
         }
         assert!(Kind::read(0, 0).is_err() && Kind::read(24, 0).is_err());
+    }
+
+    #[test]
+    fn only_a_clear_stream_can_ask_for_a_quarter_turn() {
+        for angle in [90, 180, 270] {
+            let m = Message::of_rotated(17, 2, Code::H264, angle);
+            assert_eq!(m.turned(), Some((2, Code::H264, angle)));
+            assert_eq!((m.code(), m.shape()), (None, None));
+            assert_eq!(m.sealed().turned(), None);
+        }
+        for other in [
+            Message::of_shape(1, [720, 1280]),
+            Message::of_code(2, Code::H264),
+            Message::of_rotated(1, 0, Code::H264, 90),
+            Message::of_rotated(1, 1, Code::H264, 0),
+            Message::of_rotated(1, 1, Code::H264, 360),
+            Message::new(
+                1,
+                Kind::Clock,
+                Message::of_rotated(1, 1, Code::H264, 90).pts,
+            ),
+        ] {
+            assert_eq!(other.turned(), None);
+        }
     }
 
     #[test]

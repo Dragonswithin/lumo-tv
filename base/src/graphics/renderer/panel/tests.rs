@@ -35,7 +35,7 @@ fn start(c: &mut Client, input: &Receiver<Slide>, slide: &Slide, now: Instant) {
 fn offer(reports: &SyncSender<Report>, index: u8) -> Receiver<Release> {
     let (sender, receipt) = sync_channel(1);
     reports
-        .try_send(Report::Offer(Slot::new(index).unwrap(), true, sender))
+        .try_send(Report::Offer(Slot::new(index).unwrap(), true, sender, None))
         .unwrap();
     receipt
 }
@@ -325,7 +325,7 @@ fn unsolicited_or_incomplete_offers_cannot_be_used_for_a_later_job() {
         }
         let (grant, receipt) = sync_channel(1);
         reports
-            .try_send(Report::Offer(Slot::new(0).unwrap(), !pending, grant))
+            .try_send(Report::Offer(Slot::new(0).unwrap(), !pending, grant, None))
             .unwrap();
         assert!(c.show(Some(slide), now, never).is_err());
         assert!(matches!(

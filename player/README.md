@@ -395,9 +395,10 @@ supply either its prepared copy or the original. Player reads the
 first bytes of the returned file and checks its tracks before showing
 Play. File names and catalog sizes can describe a different version.
 
-* The TV cannot turn a video. When a phone file needs a rotated
-  copy, the title page explains why and offers Back and Try Again.
-  Immich can supply an upright copy after the server converts it.
+* The TV turns [H.264 films](#films-filmed-upright). When another phone
+  file needs a rotated copy, the title page explains why and offers Back
+  and Try Again. Immich can supply an upright copy after the server
+  converts it.
 * Player handles compatible MP4, self-contained MOV, Matroska
   and VP9 WebM. AVI still needs a server copy. QuickTime AAC
   with a version 1 sound description uses the same decoder as
@@ -1060,31 +1061,43 @@ and saved choices across new visits and service restarts. It uses
 a disposable library and a clock peer without a TV or speakers.
 
 
-## Phone films through Jellyfin
+## Films filmed upright
 
-The decoder cannot turn the image. A phone can store an ordinary
-landscape movie with a separate angle or encode a tall image that
-exceeds the AVC row limit. The development client requests new pixels
-for a nonzero rotation and checks coded sizes independently. It
-also checks the display matrix when opening an indexed MP4. If the
-catalogue omitted a 90°, 180° or 270° track rotation, the validated
-file still needs new pixels. An unsupported feature found after a
-turn rules out packet copy. The conversion request includes the AVC
-output limits in the codec profile. Asking only for
-a maximum height in PlaybackInfo still gave 1280 rows on Jellyfin 12.4.
+A phone that is held upright often stores the film on its side, with a note
+that says how far to turn it. Immich, USB and Jellyfin give Player such a file
+as it is. Player sends the note with the first word about the pictures
+(`Message::of_rotated` in [`media.rs`](../line/src/cast/media.rs)) and Base turns
+them:
+
+1. The TV's decoder plays the film as usual, behind an opaque menu layer.
+2. Base copies each new picture from the decoder's memory
+   ([`planes.rs`](../base/src/media/planes.rs)). It takes every second row, so
+   that a copy is done before the next picture. The TV needed 13 ms for one of
+   1920×1080 on average. Above 31 pictures per second Base takes every second
+   picture.
+3. The GPU program of the Web Engine turns the picture and draws it on the menu
+   layer, with the controls of the film above it.
+
+An upright film of 1920×1080 is 608 pixels wide on the TV, and the copy still
+has 540 for them. A film that stands on its head loses half of its rows. This
+works for clear H.264 in MP4 or MOV, up to 1920×1088, turned by 90°, 180° or
+270°. Protected films, Cast and web apps cannot use it. The TV needs a Web
+Engine whose GPU program knows how to turn pictures. If something is missing,
+Base refuses the film before its first picture. Jellyfin then sends a turned
+copy. For a film from Immich or USB, Player says that it needs another copy.
+
+In a guest, a made-up film from USB stood upright with black sides, also in
+pause and after a jump, and played to its end. The guest has no real GPU and
+drew 129 of 763 pictures in time, so how smooth it is has to be seen on the TV.
+
+HEVC, Matroska, films taller than 1088 rows and wider than 1920 pixels are not
+turned on the TV. Jellyfin converts them. Immich and USB need an upright copy.
 
 Run `make check-player-portrait` with the [isolated library](../docs/lumo-player.md).
-Two generated AVC films use BT.709 and have no sound. A 640×360
-film rotated 90° used to reach the output unturned when copied into
-Matroska. A conversion without the codec limits returned 202×360.
-The completed request delivered 360×640. A 720×1280 upright file
-returned 606×1080. Both fit the shared AVC limits, with four
-references each. With the rotation withheld from the catalogue in a
-separate test the direct MP4 reader requested the same correction.
-
-All 48 frames per title decoded. After independently orienting the
-source and scaling both images to 90×160, the largest per-frame mean
-absolute differences on Y, U and V were 0.22, 0.29 and 0.28 for the
-first title and 0.23, 0.25 and 0.29 for the second, out of 255.
-This compares decoded pictures on a host. It cannot establish TV
-cadence, panel colors, server speed under load or Web playback.
+Two generated H.264 films use BT.709 and have no sound. The 640×360 film with a
+turn of 270° has to arrive as the unchanged file, with the turn in the message
+to Base. The upright film of 720×1280 has too many rows for the decoder and has
+to arrive smaller. Asking only for a maximum height in PlaybackInfo still gave
+1280 rows on Jellyfin 12.4, so the request has the limits of the decoder in its
+codec profile. The check compares every picture with the source on this
+computer. It cannot say how smooth or how bright the film is on the TV.

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, Weak};
 
 mod motion;
-pub use motion::{AppControls, Motion, PictureFormat, Video};
+pub use motion::{AppControls, Motion, PictureFormat, PlainFrame, Video};
 
 pub const PROGRAM: &str = "/system/bin/lumo-web";
 pub const EXTRAS: &str = "/data/lumo-extras";
@@ -109,10 +109,11 @@ impl Message {
         match &tag {
             b"LWV1" => {
                 let page = previous.ok_or_else(|| std::io::Error::other("missing video page"))?;
-                let last = page.0.video.as_ref();
+                let last = page.0.video.as_ref().filter(|v| v.plain.is_none());
                 let video = Playback {
                     clip: last.map(|v| v.clip.clone()).unwrap_or_default(),
                     sample: Arc::new(Video::read(stream)?),
+                    plain: None,
                     controls: last.and_then(|v| v.controls.clone()),
                 };
                 Ok(Self::Picture(page.with_video(Some(video))))
@@ -179,6 +180,7 @@ struct Picture {
 struct Playback {
     clip: Arc<()>,
     sample: Arc<Video>,
+    plain: Option<(Bounds, u16)>,
     controls: Option<Arc<AppControls>>,
 }
 

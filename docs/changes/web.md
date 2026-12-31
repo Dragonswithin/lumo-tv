@@ -932,7 +932,7 @@ does not authorize a conversion or change the direct-play profile.
 The retry playlist URL carried 1920×1080 limits, video copy disabled
 and the original 24 fps. The browser advanced at 360×640 on the
 rotated movie and reported 608×1080 for the upright 720×1280 file.
-These are display dimensions. The [native check](../../player/README.md#phone-films-through-jellyfin)
+These are display dimensions. The [native check](../../player/README.md#films-filmed-upright)
 also compared the actual decoded pixels.
 
 The temporary browser and server shared an isolated loopback origin.

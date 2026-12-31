@@ -109,6 +109,14 @@ impl Display {
         }
     }
 
+    /// The way for the turned films of this visit to Player, see `Screen::local`.
+    pub(super) fn local(&mut self, visit: u64) -> Option<worker::Display> {
+        match self {
+            Self::Running(screen) => Some(screen.local(visit)),
+            Self::Waiting(_) => None,
+        }
+    }
+
     pub(super) fn show(&mut self, now: Instant, tv: &mut Tv) -> Option<Instant> {
         match self {
             Self::Running(screen) => screen.show(now, tv),

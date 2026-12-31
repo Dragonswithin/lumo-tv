@@ -772,6 +772,26 @@ fn player_captions_and_bar_clear_without_a_trace() {
             assert!(tv.is_complete());
         }
     }
+    // The CPU canvas behind a local movie must be opaque when the GPU
+    // yields to Settings. Its own controls remain separate and unturned.
+    tv.view.local(true);
+    tv.view.cursor(Some((111, 90)));
+    tv.draw(&frame(true, Some(124), &words));
+    assert!(tv.view.sees_local());
+    assert!(tv.view.controls.0[2..].iter().all(Option::is_some));
+    assert_eq!(tv.part(Area::new(0, 0, 1, 1)), [crate::view::style::INK]);
+    let caption = tv.view.controls.0[2].clone().unwrap();
+    tv.view.cursor(Some((220, 90)));
+    tv.draw(&frame(true, Some(124), &words));
+    assert!(std::sync::Arc::ptr_eq(
+        &caption,
+        tv.view.controls.0[2].as_ref().unwrap()
+    ));
+    tv.view.cursor(None);
+    tv.view.local(false);
+    tv.draw(&frame(true, Some(124), &words));
+    assert!(tv.view.controls.0[2..].iter().all(Option::is_none));
+    assert_eq!(tv.part(Area::new(0, 0, 1, 1)), [0]);
     tv.draw(&offer(frame(true, None, &[LONG])));
     tv.draw(&frame(true, None, &[]));
     assert!(tv.is_clear());

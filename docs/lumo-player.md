@@ -110,8 +110,10 @@ File playback from a physical drive is still unverified.
 
 For MOV, use a self-contained file with H.264 or supported HEVC.
 A camera can store a rotation instruction instead of upright frames.
-Player can turn JPEG photos. A rotated movie still needs an upright
-copy. When offered, **Play Without Sound** plays just the video.
+Player turns JPEG photos. With the Web Engine installed, the TV also
+turns [H.264 films](../player/README.md#films-filmed-upright) from a
+phone. Other films on their side need an upright copy. When offered,
+**Play Without Sound** plays just the video.
 
 Folders come first. [Numbers in names](changes/player-install.md#numbered-files-and-folders)
 keep their order in the queue, so Track 2 plays before Track 10.
@@ -459,9 +461,10 @@ reached the final picture with sound excluded. Other clips were
 refused before playback. [Three title checks](changes/player-install.md#returning-to-three-previously-refused-titles)
 confirmed one timing improvement and two remaining failures.
 In a [larger sample](changes/player-install.md#checking-thirty-home-videos)
-the most frequent remaining limits were H.264 width and rotation.
-For the best chance of playback, use an upright copy with H.264
-video up to 1920 pixels wide and 1088 pixels high.
+the most frequent limits were H.264 width and rotation. Since then the
+TV can [turn H.264 films](../player/README.md#films-filmed-upright)
+itself. For the best chance of playback, use H.264 video up to 1920
+pixels wide and 1088 pixels high.
 Photos use the 1080p graphics layer in
 Base. Videos use the same file readers as Jellyfin for MP4,
 [Matroska and WebM](changes/player-install.md#home-videos-in-other-containers).

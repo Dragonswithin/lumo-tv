@@ -20,7 +20,9 @@ use crate::layer::Layer;
 use crate::note;
 use crate::tv::Tv;
 use crate::view::{Choice, Scene, Socket, State, View, Volume};
+use crate::worker::Display;
 use std::io::Result;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 pub(crate) use timing::Timing;
 
@@ -31,6 +33,8 @@ pub struct Screen {
     layer: Layer,
     canvas: Canvas,
     graphics: Graphics,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    local: Option<(u64, Display)>,
     view: View,
     /// What is on the screen, and the keyboard over it.
     scene: Scene,
@@ -48,10 +52,14 @@ impl Screen {
         let mut canvas = Canvas::new();
         layer.update(&mut canvas)?;
         layer.show(true)?;
+        let wake = Arc::new(wake);
+        let ready = wake.clone();
         Ok(Self {
             layer,
             canvas,
-            graphics: Graphics::new(wake),
+            graphics: Graphics::new(move || ready()),
+            wake,
+            local: None,
             view: View::new(),
             scene: Scene::default(),
             scene_cost: crate::pace::Cost::default(),
@@ -59,6 +67,13 @@ impl Screen {
             welcome: true,
             failed: false,
         })
+    }
+
+    /// The way for the turned films of this visit to Player. It ends with the visit.
+    pub fn local(&mut self, visit: u64) -> Display {
+        let display = Display::new(self.wake.clone());
+        self.local = Some((visit, display.clone()));
+        display
     }
 
     /// Take over the state after anything in it can have changed. A page of the menu takes
@@ -85,6 +100,30 @@ impl Screen {
     pub fn show(&mut self, now: Instant, tv: &mut Tv) -> Option<Instant> {
         tv.timing.scene = self.scene_cost;
         let (canvas, keyboard) = (&mut self.canvas, self.keyboard.as_ref());
+        if self
+            .local
+            .as_ref()
+            .is_some_and(|(id, _)| tv.player_visit() != Some(*id))
+        {
+            self.local = None;
+        }
+        let local = self
+            .local
+            .as_ref()
+            .and_then(|(_, display)| display.current());
+        // Stop and seek end the stream before Player's next page is here.
+        // Until then the last picture is still in the decoder, on its side,
+        // so the canvas goes on covering it.
+        if local.is_some()
+            || !self
+                .scene
+                .hub
+                .as_ref()
+                .and_then(|h| h.player.as_ref())
+                .is_some_and(|p| p.visible)
+        {
+            self.view.local(local.is_some());
+        }
         // Qualification takes longer than an opening animation. Warm
         // the optional renderer over a picture, before the first key.
         let settings =
@@ -127,7 +166,11 @@ impl Screen {
         if tv.signal().is_none() && !self.view.menu_visible() {
             self.graphics.prepare_panel(false, false);
         }
-        let frame = self.view.graphics();
+        let frame = match &local {
+            Some((_, sample)) => sample.as_ref().filter(|_| self.view.sees_local()),
+            None => self.view.graphics(),
+        };
+        let visit = local.as_ref().map(|(id, _)| *id).or_else(|| tv.web_visit());
         // The panel gets dark at once with the TV, so no page moves away before that.
         let turn = self.view.turn().filter(|_| !tv.is_asleep());
         let rows = self.view.rows();
@@ -138,7 +181,7 @@ impl Screen {
             && !tv.hub_selected()
             && tv.web_visit().is_none()
             && self.scene == Scene::default();
-        let result = self.graphics.update(tv.web_visit(), frame, now, |slot| {
+        let result = self.graphics.update(visit, frame, now, |slot| {
             let path = match slot {
                 None => timing::Path::Canvas,
                 Some(_) if frame.is_some_and(|f| f.video().is_some()) => timing::Path::Video,
@@ -163,7 +206,11 @@ impl Screen {
         tv.timing.follow(now, next, pending);
         // An earlier movie picture may have reached the layer even
         // while the current scene is still waiting for its own draw.
-        tv.web_graphics(self.graphics.status);
+        if let (Some((_, display)), Some((id, _))) = (&self.local, &local) {
+            display.report(*id, self.graphics.status, result.is_err());
+        } else {
+            tv.web_graphics(self.graphics.status);
+        }
         match result {
             Ok((shown, wake)) => {
                 self.failed = false;

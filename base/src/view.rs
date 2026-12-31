@@ -133,6 +133,8 @@ pub enum State {
 #[derive(Default)]
 pub struct View {
     hub: Stage,
+    local: bool,
+    repaint_local: bool,
     cursor: pointer::Cursor,
     prompt: radio::Prompt,
     #[cfg(feature = "bluetooth-setup")]
@@ -276,6 +278,26 @@ impl View {
         }
     }
 
+    /// While the GPU presents Player, even the fallback canvas must
+    /// cover the raw decoder picture beneath it (for example in Settings).
+    pub(crate) fn local(&mut self, active: bool) {
+        self.repaint_local |= self.local != active;
+        self.local = active;
+    }
+
+    pub(crate) fn sees_local(&self) -> bool {
+        self.local
+            && self.hub_uncovered()
+            && !self.welcome.is_visible()
+            && !self.trouble.is_visible()
+            && !self.label.is_visible()
+            && self
+                .hub
+                .shown()
+                .and_then(|h| h.player.as_ref())
+                .is_some_and(|p| p.visible)
+    }
+
     pub(crate) fn has_video(&self) -> bool {
         matches!(self.hub.shown().and_then(|h| h.web.as_ref()),
             Some(WebView::Ready(f)) if f.video().is_some())
@@ -359,6 +381,12 @@ impl View {
         let is_free = page.is_none() && keyboard.is_none();
         let open = if is_free { scene } else { &alone };
         let stays = !is_free || open.choice.is_some();
+        if std::mem::take(&mut self.repaint_local) {
+            change.areas.push(Area::SCREEN);
+        }
+        let changed = self.local
+            && self.hub.shown().and_then(|h| h.player.as_ref())
+                != scene.hub.as_deref().and_then(|h| h.player.as_ref());
         let hub = self
             .hub
             .follow(scene.hub.as_deref(), stays, now, &mut change);
@@ -385,7 +413,18 @@ impl View {
         // GPU frame is pending a report can wake us earlier.
         // Redraw TV controls at most once per refresh, even while
         // accepting intervening keys and frame completions.
-        let movie = self.has_video();
+        let local = self
+            .hub
+            .shown()
+            .filter(|_| self.local)
+            .and_then(|h| h.player.as_ref());
+        self.controls.plain(
+            local,
+            changed,
+            self.cursor.position.map(pointer::Cursor::bounds),
+            |c| self.cursor.draw(c),
+        );
+        let movie = self.has_video() || local.is_some_and(|p| p.visible);
         let controls_at = if movie {
             self.controls_at
                 .filter(|at| now < *at + PICTURE)
@@ -497,7 +536,7 @@ impl View {
         self.welcome.draw(canvas);
         self.trouble.draw(canvas);
         let below = |canvas: &mut Canvas| {
-            self.hub.draw(canvas, self.menu.panel());
+            self.hub.draw(canvas, self.menu.panel(), self.local);
             self.choice.draw(canvas);
             self.menu.draw(canvas);
             self.terms.draw(canvas);

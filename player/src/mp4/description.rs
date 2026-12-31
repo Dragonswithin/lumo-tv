@@ -14,16 +14,16 @@ const UNIT: u32 = 1 << 16;
 const LAST: u32 = 1 << 30; // The last column uses 2.30 fixed point.
 const MATRIX: [u32; 9] = [UNIT, 0, 0, 0, UNIT, 0, 0, 0, LAST];
 
-// A movie-wide transform or a non-orthogonal matrix cannot be
-// reproduced by this player. A track turn can be sent to the server
-// for conversion, but never to a path that only copies packets.
-fn turned(data: &[u8], at: usize) -> Result<bool> {
+// Coordinates on the panel increase to the right and down. A track's
+// positive quarter-turn therefore maps the right edge to the bottom.
+// Unsupported movie-wide transforms and skew still fail closed.
+fn rotation(data: &[u8], at: usize) -> Result<u16> {
     let mut values = [0; 9];
     for (i, v) in values.iter_mut().enumerate() {
         *v = word(data, at + 4 * i)?;
     }
     if values == MATRIX {
-        return Ok(false);
+        return Ok(0);
     }
     const NEG: u32 = UNIT.wrapping_neg();
     // Track translations move an oriented frame back into the
@@ -32,7 +32,9 @@ fn turned(data: &[u8], at: usize) -> Result<bool> {
         return Err(bad());
     };
     match [a, b, c, d] {
-        [0, UNIT, NEG, 0] | [NEG, 0, 0, NEG] | [0, NEG, UNIT, 0] => Ok(true),
+        [0, UNIT, NEG, 0] => Ok(90),
+        [NEG, 0, 0, NEG] => Ok(180),
+        [0, NEG, UNIT, 0] => Ok(270),
         _ => Err(bad()),
     }
 }
@@ -56,7 +58,7 @@ fn scale(data: &[u8]) -> Result<u32> {
 pub(super) fn movie_scale(movie: &Boxes<'_>) -> Result<u32> {
     let header = movie.need(b"mvhd")?;
     let clock = scale(header)?;
-    if turned(header, if full(header)? { 48 } else { 36 })? {
+    if rotation(header, if full(header)? { 48 } else { 36 })? != 0 {
         return Err(bad());
     }
     if word(header, if full(header)? { 32 } else { 20 })? != UNIT {
@@ -339,7 +341,9 @@ impl<'a> SampleTable<'a> {
             return Err(bad());
         }
         check.step = Step::Rotation;
-        check.turned |= video && turned(header, if wide { 52 } else { 40 })?;
+        if video {
+            check.rotation = rotation(header, if wide { 52 } else { 40 })?;
+        }
         check.step = Step::Clock;
         let clock = Clock::read(&track, &media, movie_scale)?;
         check.step = Step::References;
@@ -439,7 +443,7 @@ pub(super) fn video_info(info: &Boxes<'_>, brand: Brand) -> Result<VideoInfo> {
             coded,
             references,
             milli_fps: table.milli_fps()?,
-            turned: check.turned,
+            turned: check.rotation != 0,
         });
     }
     result.ok_or_else(unsupported)

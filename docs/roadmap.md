@@ -619,9 +619,10 @@ The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of
 4. **Play on the TV alone.** A server's own conversion may help where it is
    already set up, but no feature counts as finished because of it. Neither a
    computer nor a server has to prepare a file first. Still open for H.264:
-   * **Stored sideways.** The decoder takes these up to 1920×1088. Turning
-     the picture is missing. The graphics driver cannot reach the decoder's
-     memory, and its window is set in the [locked start](board.md#never-change).
+   * **Stored sideways.** Built for films up to 1920×1088, not yet seen on the
+     TV. Base copies the decoder's pictures and
+     [the GPU turns them](../player/README.md#films-filmed-upright). On the TV
+     check how smooth it is, the colors, and a seek and a pause.
    * **Taller than 1088 rows.** The decoder gives no picture. Cast already
      draws 720×1280 with the processor. Player does not yet.
    * **Larger, such as 4K.** The decoder gives no picture. By its measured

@@ -2,6 +2,8 @@
 //! A single clear ISO base media file. Preserve file order for range
 //! reads and decode order within each track, reporting composition
 //! times on the movie clock. Fragmented streams stay with the server.
+//! Pictures that lie on their side stay so. `Movie::rotation` says how far
+//! the TV has to turn them.
 mod boxes;
 mod description;
 pub(crate) mod song;
@@ -29,6 +31,7 @@ fn protected() -> Error {
 
 pub struct Movie {
     pub tracks: Tracks,
+    rotation: u16,
     input: Input,
     video: Index,
     sound: Option<Index>,
@@ -102,11 +105,25 @@ pub(crate) enum Step {
 struct Check {
     brand: Brand,
     step: Step,
-    turned: bool,
+    rotation: u16,
     only_picture: bool,
 }
 
 impl Movie {
+    /// Base turns the pictures of the TV's decoder only for H.264.
+    fn can_present(&self) -> bool {
+        self.rotation == 0
+            || matches!(
+                self.tracks.video.format,
+                Format::Video(lumo_line::cast::video::Code::H264, _)
+            )
+    }
+
+    /// How far the pictures have to be turned clockwise, in degrees.
+    pub(crate) fn rotation(&self) -> u16 {
+        self.rotation
+    }
+
     /// Read the coded size and timing of a clear home video even when
     /// its pictures cannot be admitted to the TV decoder. No packets.
     pub(crate) fn video_info(
@@ -126,8 +143,7 @@ impl Movie {
         Self::direct(file, length, selected)?.ok_or_else(unsupported)
     }
 
-    /// None means a checked track requires the server to turn its
-    /// pixels. It has no direct playback or packet-copy path.
+    /// None means an otherwise valid, turned track has no local display path.
     pub(crate) fn direct(
         file: Box<dyn File>,
         length: u64,
@@ -167,7 +183,7 @@ impl Movie {
         *step = check.step;
         let movie = movie?;
         let end = movie.video_end()?.max(0) as u64;
-        Ok((!check.turned).then_some((
+        Ok(movie.can_present().then_some((
             movie.tracks.video.format,
             check.only_picture,
             Duration::from_micros(end),
@@ -185,11 +201,11 @@ impl Movie {
             ..Check::default()
         };
         match Self::index(file, length, sound, &mut check) {
-            Ok(_) if check.turned => Ok(None),
+            Ok(movie) if !movie.can_present() => Ok(None),
             // A second, unsupported feature cannot make packet copy
             // safe once a turn is known. Incomplete validation also
             // rules out a conversion request for this track.
-            Err(e) if check.turned && e.kind() == ErrorKind::Unsupported => Err(bad()),
+            Err(e) if check.rotation != 0 && e.kind() == ErrorKind::Unsupported => Err(bad()),
             other => other.map(Some),
         }
     }
@@ -286,6 +302,7 @@ impl Movie {
                 video: picture,
                 sound: audio,
             },
+            rotation: check.rotation,
             input,
             video,
             sound,

@@ -350,8 +350,12 @@ fn generated_quicktime_home_videos() {
             drawn: None,
         })
     };
-    assert_eq!(drive.title(&id("three.mov")).err(), Some(ROTATED));
-    assert_eq!(open(&mut drive, "three.mov", true).err(), Some(ROTATED));
+    let turned = drive.title(&id("three.mov")).unwrap();
+    assert_eq!([turned.picture.width, turned.picture.height], [640, 360]);
+    let Data::Mp4(movie) = open(&mut drive, "three.mov", true).unwrap() else {
+        panic!()
+    };
+    assert!(matches!(movie.rotation(), 90 | 270));
     for (name, only_picture) in [("one.mov", false), ("two.MOV", false), ("four.mov", true)] {
         let title = drive.title(&id(name)).unwrap();
         assert_eq!([title.picture.width, title.picture.height], [640, 360]);

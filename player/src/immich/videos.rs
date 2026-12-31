@@ -7,8 +7,8 @@
 //! cannot play before somebody presses Play.
 //!
 //! A phone that somebody holds upright writes the pictures lying on their side, with a note to turn them.
-//! The TV cannot do that. Immich does it in every copy, but it makes none if the form of the original
-//! is good enough for a browser.
+//! Lumo TV turns H.264. For HEVC it needs the upright copy, which Immich only makes if a browser could
+//! not play the original.
 //!
 //! The server does not remember where somebody has stopped, and it converts nothing on demand. Its live
 //! conversion is a trial that is off in a new server, so nothing here uses it.

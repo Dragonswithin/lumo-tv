@@ -166,6 +166,9 @@ def phone_movies():
             f"testsrc2=size={size}:rate=24:duration=2", "-an",
             "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-g", "24",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+            # The pictures themselves have to say it too, because the film on its side is delivered
+            # without new ones.
+            "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=bt709",
             "plain.mp4" if name == "Turned" else str(source),
         ], check=True)
         if name == "Turned":
@@ -176,14 +179,15 @@ def phone_movies():
 
 
 def compare_phone():
-    def pictures(path):
-        # The source decoder applies the track matrix. The delivered
-        # elementary stream has only the actual pixels to compare.
+    def pictures(path, local=False):
+        # FFmpeg turns the source as its file says. What Player sends of it is still on its side, and
+        # the example checks that it says 270° clockwise with that.
+        turn = "transpose=cclock," if local else ""
         return subprocess.check_output([
             "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "3",
             # Compare sample planes directly. Converting to gray through
             # an assumed color matrix confounds range with orientation.
-            "-i", str(path), "-an", "-map", "0:v:0", "-vf", "scale=90:160:flags=area,format=yuv420p",
+            "-i", str(path), "-an", "-map", "0:v:0", "-vf", turn + "scale=90:160:flags=area,format=yuv420p",
             "-fps_mode", "passthrough", "-threads", "1", "-f", "rawvideo", "pipe:1",
         ], timeout=30)
 
@@ -193,10 +197,12 @@ def compare_phone():
             "ffprobe", "-v", "error", "-show_streams", "-of", "json", delivered,
         ], timeout=15))["streams"][0]
         width, height = shape["width"], shape["height"]
-        require(0 < height <= 1080 and abs(16 * width - 9 * height) <= 32,
-                f"Unexpected phone picture size {width} by {height}")
+        local = name == "Turned"
+        expected_shape = (width, height) == (640, 360) if local else (
+            0 < height <= 1080 and abs(16 * width - 9 * height) <= 32)
+        require(expected_shape, f"Unexpected phone picture size {width} by {height}")
         expected = pictures(Path("media", name, name + ".mp4"))
-        actual = pictures(delivered)
+        actual = pictures(delivered, local)
         require(all(shape.get(field) == "bt709" for field in
                     ("color_space", "color_transfer", "color_primaries")), "Unexpected color tags")
         expected_size = 90 * 160
@@ -211,7 +217,7 @@ def compare_phone():
                              / length for i in range(start, len(actual), size)))
         print(f"{name} {width}x{height}, 48 frames, largest plane errors",
               " ".join(f"{error:.2f}" for error in worst), flush=True)
-        require(max(worst) <= 2, "Server output does not match the upright reference")
+        require(max(worst) <= (0 if local else 2), "Delivery does not match the upright reference")
 
 
 def changing_movie():

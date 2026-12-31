@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Keep the selected item, source and play session together until stop.
 //! A film or song can be the original file or a stream that the server makes.
+//! A film on its side is never a mere copy in another container, which would
+//! lose the note about that.
 use super::*;
 use crate::audio::Music;
 
@@ -230,16 +232,22 @@ impl Active {
         let copy_sound = sound.is_none_or(|s| s.is_original);
         // The server calls an .m4v file mov, and sometimes names all containers of this family.
         let names = source["Container"].as_str().unwrap_or_default();
-        let vp9 = source["MediaStreams"]
+        let video = source["MediaStreams"]
             .as_array()
-            .and_then(|streams| catalog::video_stream(streams))
-            .is_some_and(|video| video["Codec"] == "vp9");
+            .and_then(|streams| catalog::video_stream(streams));
+        let vp9 = video.is_some_and(|v| v["Codec"] == "vp9");
+        let turned = video.is_some_and(catalog::turned);
         let container = names.split(',').find_map(|name| match name {
             "mkv" => Some("mkv"),
             "webm" if vp9 => Some("webm"),
             "mp4" | "mov" => Some("mp4"),
             _ => None,
         });
+        // Only the file itself says that its pictures lie on their side. Another container
+        // would lose that, so the server either sends the file or turns the pictures.
+        if turned && !(copy_sound && container == Some("mp4")) {
+            copy = false;
+        }
         let mut direct = container.filter(|_| copy && copy_sound);
         let (session, data, method) = loop {
             let mut request = json!({
@@ -292,10 +300,12 @@ impl Active {
                     match file.index(until, |file, len| {
                         crate::mp4::Movie::direct(Box::new(file), len, sound)
                     }) {
-                        Ok(Some(movie)) => Data::Mp4(Box::new(movie)),
+                        Ok(Some(movie)) if !turned || movie.rotation() != 0 => {
+                            Data::Mp4(Box::new(movie))
+                        }
                         // Even if the catalogue omitted Rotation, never
                         // strip it by copying an unturned picture.
-                        Ok(None) => {
+                        Ok(Some(_)) | Ok(None) => {
                             direct = None;
                             copy = false;
                             continue;
@@ -304,8 +314,13 @@ impl Active {
                         // on this second request. Keep its original source,
                         // sound, clock and server deadline. No retry loop
                         // for corrupt media, authorization or I/O errors.
-                        Err(e) if e.kind() == io::ErrorKind::Unsupported => {
+                        // A turned film can always come with other pictures.
+                        Err(e)
+                            if e.kind() == io::ErrorKind::Unsupported
+                                || turned && e.kind() == io::ErrorKind::InvalidData =>
+                        {
                             direct = None;
+                            copy &= !turned;
                             continue;
                         }
                         Err(e) if e.kind() == io::ErrorKind::InvalidInput => {
@@ -320,6 +335,11 @@ impl Active {
                     }
                 };
                 break (session, data, "DirectPlay");
+            }
+            if turned && direct.is_some() {
+                direct = None;
+                copy = false;
+                continue;
             }
             if selected["SupportsTranscoding"] != true
                 || selected["TranscodingContainer"] != "mkv"

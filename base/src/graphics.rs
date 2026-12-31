@@ -2,9 +2,14 @@
 //! The TV owns every layer exchange. An optional worker can have at most
 //! one upload, transition or video picture in flight. The TV loop never
 //! waits for its output. A newer scene always has the final word.
+//!
+//! Besides web apps, it turns the films of Player that lie on their side (`LOCAL`, `PlainFrame`).
+//! An older engine cannot do that. Its program ends at the first question, and the phase says so.
 mod renderer;
 
+use crate::pace::Cost;
 use lumo_line::graphics::Slot;
+pub(crate) use lumo_line::web::PlainFrame;
 use lumo_line::web::{Bounds, ENGINE, EXTRAS, Frame, GRAPHICS, Motion, Video};
 use std::io::{Error, Result};
 use std::path::Path;
@@ -19,6 +24,8 @@ use std::time::{Duration, Instant};
 /// to finish off screen before retiring it for this visit.
 const STALL: Duration = Duration::from_millis(350);
 const DEAD: Duration = Duration::from_secs(2);
+/// Marks a visit for a turned film of Player. The tickets of web apps count up from zero.
+pub(crate) const LOCAL: u64 = 1 << 63;
 type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// Small, straight-alpha pictures drawn by the TV, never by the page.
@@ -29,7 +36,7 @@ pub(crate) struct Overlay {
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct Controls(pub(crate) [Option<Arc<Overlay>>; 2]);
+pub(crate) struct Controls(pub(crate) [Option<Arc<Overlay>>; 4]);
 
 impl Controls {
     fn same(&self, other: &Self, i: usize) -> bool {
@@ -58,6 +65,25 @@ pub(crate) struct Status {
     pub(crate) video_serial: u32,
     pub(crate) redraws: u32,
     pub(crate) cancelled: u32,
+    pub(crate) plain: PlainStats,
+}
+
+/// End-to-end intervals observed on Base's two sockets and TV loop.
+/// No synchronization reads from the movie surface are needed.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PlainStats {
+    pub(crate) upload: Cost,
+    pub(crate) draw: Cost,
+    pub(crate) wait: Cost,
+    pub(crate) exchange: Cost,
+    pub(crate) overdue: u32,
+    pub(crate) timed_out: u32,
+}
+
+struct Draw {
+    upload: Option<Duration>,
+    draw: Duration,
+    ready: Instant,
 }
 
 #[derive(Default)]
@@ -148,7 +174,9 @@ enum Release {
 }
 
 enum Report {
-    Offer(Slot, bool, SyncSender<Release>),
+    /// The program has started and can turn pictures.
+    Turns,
+    Offer(Slot, bool, SyncSender<Release>, Option<Draw>),
     Done,
 }
 
@@ -178,6 +206,11 @@ impl Graphics {
         // The CPU canvas can show the page beneath a movie, but cannot
         // acknowledge a decoded picture, even on a visit's first draw.
         let cpu_shown = frame.is_none_or(|f| f.video().is_none());
+        // The last two are for turned films. An older engine would end
+        // a web app at them.
+        if frame.is_none_or(|f| f.plain().is_none()) {
+            self.controls.0[2..].fill(None);
+        }
         if visit != self.visit {
             // Restore a known menu frame before allowing another process
             // to own the three graphics buffers.
@@ -191,7 +224,9 @@ impl Graphics {
             exchange(None)?;
             self.visit = visit;
             if visit.is_some() && Path::new(EXTRAS).join(ENGINE).join(GRAPHICS).is_file() {
-                self.session = self.wake.clone().and_then(|w| Session::open(w).ok());
+                let turns = visit.is_some_and(|visit| visit & LOCAL != 0);
+                let open = |wake| Session::open(wake, turns).ok();
+                self.session = self.wake.clone().and_then(open);
                 self.status.phase = Some(if self.session.is_some() {
                     "starting"
                 } else {
@@ -203,11 +238,12 @@ impl Graphics {
             }
         }
         if let Some(session) = &mut self.session {
-            if let Ok(result) = session.present(frame, &self.controls, now, &mut exchange) {
-                self.status = Status {
-                    visit,
-                    ..session.status
-                };
+            let result = session.present(frame, &self.controls, now, &mut exchange);
+            self.status = Status {
+                visit,
+                ..session.status
+            };
+            if let Ok(result) = result {
                 return Ok(result);
             }
             // No retries until another visit. Closing the acknowledgement
@@ -229,13 +265,14 @@ impl Drop for Session {
 }
 
 impl Session {
-    fn open(wake: Wake) -> Result<Self> {
+    /// `turns` is for a program that has to turn pictures.
+    fn open(wake: Wake, turns: bool) -> Result<Self> {
         let (session, input, output) = Self::pair();
         let interrupt = Arc::downgrade(&session.interrupt);
         thread::Builder::new()
             .name("web graphics".into())
             .spawn(move || {
-                let _ = renderer::run(input, output, wake.clone(), interrupt);
+                let _ = renderer::run(input, output, wake.clone(), interrupt, turns);
                 // Even an idle loss needs to drop the surface now.
                 wake();
             })?;
@@ -299,6 +336,10 @@ impl Session {
     ) -> Result<(bool, Option<Instant>)> {
         if let Some(job) = &self.busy {
             if now >= job.deadline {
+                if job.target.plain().is_some() {
+                    let stats = &mut self.status.plain;
+                    stats.timed_out = stats.timed_out.saturating_add(1);
+                }
                 return Err(Error::other("renderer took too long"));
             }
             // An expired transition yields to the latest complete page,
@@ -318,7 +359,15 @@ impl Session {
 
         let mut restored = false;
         match self.messages.try_recv() {
-            Ok(Report::Offer(slot, complete, reply)) => {
+            Ok(Report::Offer(slot, complete, reply, timing)) => {
+                if let Some(t) = &timing {
+                    let stats = &mut self.status.plain;
+                    if let Some(upload) = t.upload {
+                        stats.upload.add(upload);
+                    }
+                    stats.draw.add(t.draw);
+                    stats.wait.add(t.ready.elapsed());
+                }
                 let job = self
                     .busy
                     .as_ref()
@@ -337,6 +386,10 @@ impl Session {
                     && job.target.video().is_some()
                     && now >= job.start + STALL;
                 if overdue {
+                    if timing.is_some() {
+                        let stats = &mut self.status.plain;
+                        stats.overdue = stats.overdue.saturating_add(1);
+                    }
                     job.cancel.store(true, Ordering::Release);
                     self.status.cancelled = self.status.cancelled.saturating_add(1);
                 }
@@ -373,7 +426,11 @@ impl Session {
                         .map_err(|_| Error::other("missing renderer"))?;
                 }
                 if accept {
+                    let start = timing.map(|_| Instant::now());
                     exchange(Some(slot))?;
+                    if let Some(start) = start {
+                        self.status.plain.exchange.add(start.elapsed());
+                    }
                     if let Some(video) = job.target.video() {
                         self.status.video = self.status.video.saturating_add(1);
                         // A later sample may already be drawing in the
@@ -408,6 +465,7 @@ impl Session {
                         .map_err(|_| Error::other("missing renderer"))?;
                 }
             }
+            Ok(Report::Turns) => self.status.phase = Some("ready"),
             Ok(Report::Done) => {
                 let job = self
                     .busy

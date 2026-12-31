@@ -654,7 +654,7 @@ Scanning took less time in both runs. Playback still fell short of
 cannot separate run-to-run variation from the effect on cadence.
 
 With the same build we scaled the short film to the 606 × 1080
-dimensions from [Player's Jellyfin check](../../player/README.md#phone-films-through-jellyfin).
+dimensions from [Player's Jellyfin check](../../player/README.md#films-filmed-upright).
 The local AVC encode kept square pixels, 30 fps, all 240 timestamps
 and a key frame every two seconds. It had four reference pictures
 and a coded height of 1088. Only this new silent file went to Cast.

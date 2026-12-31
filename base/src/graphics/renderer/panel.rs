@@ -172,7 +172,9 @@ impl Client {
         exchange: impl FnOnce(Slot) -> Result<()>,
     ) -> Result<Option<Instant>> {
         let offer = match self.receive.try_recv() {
-            Ok(Report::Offer(slot, true, grant)) if self.pending.is_some() => Some((slot, grant)),
+            Ok(Report::Offer(slot, true, grant, None)) if self.pending.is_some() => {
+                Some((slot, grant))
+            }
             Err(TryRecvError::Empty) => None,
             _ => return Err(Error::other("unexpected menu renderer state")),
         };
@@ -258,7 +260,7 @@ fn serve_panel(
             cached = id;
         }
         wire.write_all(&header(15, EMPTY, (x, y)))?;
-        if present(wire, flips, &output, true)? == Release::Advance {
+        if present(wire, flips, &output, true, None)? == Release::Advance {
             return Err(Error::other("unexpected video grant"));
         }
     }
