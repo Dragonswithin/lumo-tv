@@ -37,6 +37,7 @@ pub mod hook;
 pub mod install;
 pub mod login;
 pub mod model;
+pub mod parts;
 pub mod plan;
 pub mod releases;
 pub mod restart;

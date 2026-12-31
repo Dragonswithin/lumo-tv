@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! Tests of `parts` with made-up files and a list of their own, and of its real list against
+//! what `clean` keeps and what the streaming apps need.
+use super::*;
+use crate::stock;
+use lumo_line::streaming::{IMAGE, LIBRARIES};
+
+const MADE_UP: &[Part] = &[
+    Part {
+        path: "system/lib/libone.so.1",
+        size: 9,
+        sha256: "87c09f6cacb7bcbe9611b88605f8219853a788bf2bdaa692f35dadb0d4f7b315",
+    },
+    Part {
+        path: "data/Demo/apps/two",
+        size: 9,
+        sha256: "ebb1d07cc0a0ad0bbba6d3185213e33f9d633f2b5708935efc1e43a130b47c92",
+    },
+];
+const NAMES: &[(&str, &str)] = &[("system/lib/libone.so", "libone.so.1")];
+const GOOD: &str =
+    "lumo-parts 1\nsystem/lib/libone.so.1 9\none of usdata/Demo/apps/two 9\ntwo of us";
+
+#[test]
+fn only_missing_parts_of_the_list_are_written() {
+    let root = std::env::temp_dir().join(format!("lumo-parts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (system, data) = (root.join("system"), root.join("data"));
+    fs::create_dir_all(system.join("lib")).unwrap();
+    fs::create_dir_all(&data).unwrap();
+    let places = Places {
+        system: &system,
+        data: &data,
+    };
+    let file = root.join("file");
+    let planned = |text: &str| {
+        fs::write(&file, text).unwrap();
+        plan(&file, &places, MADE_UP)
+    };
+    // One wrong thing anywhere, and nothing is written.
+    for bad in [
+        "other\n".into(),
+        GOOD.replace("one of us", "one of as"),
+        GOOD.replace("libone.so.1 9", "libone.so.1 8"),
+        GOOD.replace("apps/two", "apps/three"),
+        GOOD.replace("system/lib", "system/../lib"),
+        format!("{GOOD}data/Demo/apps/two 9\ntwo of us"),
+        format!("{GOOD}more"),
+        GOOD[..GOOD.len() - 2].into(),
+    ] {
+        assert!(planned(&bad).is_err(), "{bad}");
+    }
+    assert!(!data.join("Demo").exists() && !system.join("lib/libone.so.1").exists());
+
+    let plan = planned(GOOD).unwrap();
+    assert!(plan.changes_system(&places, NAMES));
+    assert!(plan.check_space(&places, |_| Ok(SPARE + 8)).is_err());
+    plan.check_space(&places, free).unwrap();
+    fs::write(system.join("lib/libone.so.1.lumo-part"), "half").unwrap();
+    let mut done = Vec::new();
+    plan.apply(&file, &places, NAMES, |line| done.push(line))
+        .unwrap();
+    assert_eq!(done.len(), 3);
+    assert_eq!(
+        fs::read(system.join("lib/libone.so")).unwrap(),
+        b"one of us"
+    );
+    assert!(data.join("Demo/apps/two").is_file());
+    assert!(!system.join("lib/libone.so.1.lumo-part").exists());
+
+    // Again, and with a file that somebody has changed: all stays.
+    fs::write(system.join("lib/libone.so.1"), "own").unwrap();
+    let again = planned(GOOD).unwrap();
+    assert!(!again.changes_system(&places, NAMES));
+    assert!(again.found[0].contains("left alone"));
+    again
+        .apply(&file, &places, NAMES, |line| panic!("{line}"))
+        .unwrap();
+    assert_eq!(fs::read(system.join("lib/libone.so.1")).unwrap(), b"own");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn the_list_brings_all_that_the_apps_need_and_clean_keeps_it() {
+    let has = |path: &str| {
+        FILES.iter().any(|part| part.path == path) || LINKS.iter().any(|(name, _)| *name == path)
+    };
+    assert!(has(IMAGE.trim_start_matches('/')));
+    for name in LIBRARIES {
+        assert!(has(&format!("system/lib/{name}")), "{name}");
+    }
+    for path in FILES
+        .iter()
+        .map(|part| part.path)
+        .chain(LINKS.iter().map(|it| it.0))
+    {
+        let kept = match path.split_once('/').unwrap() {
+            ("system", rest) => stock::SYSTEM.contains(&rest),
+            (_, rest) => stock::DATA.contains(&rest),
+        };
+        assert!(kept, "{path}");
+    }
+}

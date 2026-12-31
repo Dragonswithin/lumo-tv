@@ -7,8 +7,8 @@
 //! programs of Lumo. Under the name `login::SHELL` this program is the shell of Lumo's own login.
 use lumo_start::plan::{self, Plan, System};
 use lumo_start::{
-    FOLDER, SYSTEM, TREE, clean, cover, distribution, extra, hook, install, login, model, releases,
-    restart, update, versions,
+    FOLDER, SYSTEM, TREE, clean, cover, distribution, extra, hook, install, login, model, parts,
+    releases, restart, update, versions,
 };
 use std::io::{Error, ErrorKind, Read, Result, Write, stdin};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -63,6 +63,8 @@ const HELP: &str = "lumo-start [root=FOLDER] COMMAND
   extra cast             read Google's Cast receiver from the standard input, as one squashfs
                          image. Lumo offers it as an input after its next start
   extra cast remove      take it away again, also after the next start
+  parts FILE             put the TV's own browser back where the original had it, from a file
+                         that was made of your own saved copy. It writes only what is missing
 
   login                  the same: Lumo's own login, as long as Lumo runs. Port 2222, or 22 if
                          Lumo is the only system
@@ -170,6 +172,7 @@ fn main() -> ExitCode {
             extra::put(&below(extra::FOLDER), name, &image)
         }),
         ["extra", name, "remove"] => extra::remove(&below(extra::FOLDER), name),
+        ["parts", _] => bring_back(&places, Path::new(&words[1])),
         ["clean"] => clean_up(&places, false),
         ["clean", "now"] => clean_up(&places, true),
         ["inspect-signed", _] => signed(&places, Path::new(&words[1]), false),
@@ -374,6 +377,26 @@ fn settled(places: &Places, remove_player: bool, receipt: Option<&str>) -> Resul
         &running,
         remove_player.then_some(data.as_path()),
     )
+}
+
+/// Put back files of the original that are missing, see `parts`.
+fn bring_back(places: &Places, file: &Path) -> Result<()> {
+    model::check(&places.root)?;
+    cover::lift(&places.system)?;
+    let data = places.root.join(DATA.trim_start_matches('/'));
+    let to = parts::Places {
+        system: &places.system,
+        data: &data,
+    };
+    let plan = parts::plan(file, &to, parts::FILES)?;
+    plan.found.iter().for_each(|line| println!("{line}"));
+    plan.check_space(&to, parts::free)?;
+    let apply = || plan.apply(file, &to, parts::LINKS, |line| println!("{line}"));
+    if plan.changes_system(&to, parts::LINKS) {
+        install::writable(&places.system, apply)
+    } else {
+        apply()
+    }
 }
 
 /// Name or delete what is not part of Lumo, on all partitions that this TV has for its system.

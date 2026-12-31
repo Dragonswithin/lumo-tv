@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What Base and `lumo-streaming` agree on. That program shows one app at a time in the browser
 //! that the TV was made with, for films that need the TV's licensed path. It is an optional extra.
-//! Without its program or its list, nothing of it shows on the TV.
+//! Without its program, its list or the browser's files of the original, nothing of it shows on the TV.
 //!
 //! The list is Lumo's own and comes with the extra: a file with one flat JSON object per line, such
 //! as `{"id":"test","name":"Test","start":"https://a.example/tv","hosts":"a.example b.example"}`.
@@ -31,6 +31,34 @@ pub const LIST: &str = "apps";
 pub const OPEN: &str = "open";
 pub const MEDIA: &str = "LUMO_STREAMING_MEDIA";
 pub const PICTURES: &str = "LUMO_STREAMING_PICTURES";
+/// The TV's own browser, one image of the original, which the program mounts from `IMAGE_AT`
+/// bytes on. It stays where the original has it: `clean` keeps it, `lumo-start parts` puts it back.
+pub const IMAGE: &str = "/data/Demo/apps/conjure.sx7.img";
+pub const IMAGE_AT: u64 = 4096;
+/// The libraries of the original that the browser needs too, its graphics and NSS, in `original()`'s
+/// `lib`.
+pub const LIBRARIES: [&str; 20] = [
+    "libMali.so",
+    "libEGL.so",
+    "libEGL.so.1",
+    "libEGL.so.1.4",
+    "libGLESv1_CM.so",
+    "libGLESv1_CM.so.1",
+    "libGLESv1_CM.so.1.1",
+    "libGLESv2.so",
+    "libGLESv2.so.2",
+    "libGLESv2.so.2.0",
+    "libfreebl3.so",
+    "libfreeblpriv3.so",
+    "libnspr4.so",
+    "libnss3.so",
+    "libnssckbi.so",
+    "libnssutil3.so",
+    "libplc4.so",
+    "libplds4.so",
+    "libsoftokn3.so",
+    "libsqlite3.so",
+];
 /// The most apps that the TV offers.
 pub const LIMIT: usize = 8;
 /// A longer file is no list of ours.
@@ -44,9 +72,23 @@ pub struct App {
     pub hosts: Vec<String>,
 }
 
+/// Where the original system partition is: Lumo's folder lies over it, or nothing does.
+pub fn original() -> &'static str {
+    match Path::new("/system/original/lib").is_dir() {
+        true => "/system/original",
+        false => "/system",
+    }
+}
+
+/// Whether everything of the original that the browser needs is on this TV.
+fn is_complete() -> bool {
+    let library = |name: &&str| Path::new(original()).join("lib").join(name).is_file();
+    Path::new(IMAGE).is_file() && LIBRARIES.iter().all(library)
+}
+
 /// The apps that this TV has now, as the Hub knows them. None of them can be turned off alone.
 pub fn installed() -> Vec<crate::web::App> {
-    let is_there = Path::new(PROGRAM).is_file();
+    let is_there = Path::new(PROGRAM).is_file() && is_complete();
     let list = if is_there {
         apps(Path::new(FOLDER))
     } else {

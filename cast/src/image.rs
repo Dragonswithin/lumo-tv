@@ -18,12 +18,13 @@ const LET_GO: u32 = 0x4c01;
 const DESCRIBE: u32 = 0x4c04;
 const DESCRIPTION: usize = 232;
 const FLAGS_AT: usize = 52;
+const OFFSET_AT: usize = 24;
 const READ_ONLY: u8 = 1;
 /// Let go of the file with the last user.
 const AUTOCLEAR: u8 = 4;
 
-/// Mount the file in this process's own space.
-pub fn open(image: &Path, place: &str) -> Result<()> {
+/// Mount the file system that begins `offset` bytes into the file, in this process's own space.
+pub fn open(image: &Path, place: &str, offset: u64) -> Result<()> {
     let file = File::open(image)?;
     // Without the right to write, the device takes the file only for reading, too.
     let device = OpenOptions::new().read(true).open(DEVICE)?;
@@ -37,6 +38,7 @@ pub fn open(image: &Path, place: &str) -> Result<()> {
     ask(TAKE_FILE, file.as_raw_fd() as usize)?;
     let mut about = [0u8; DESCRIPTION];
     about[FLAGS_AT] = READ_ONLY | AUTOCLEAR;
+    about[OFFSET_AT..OFFSET_AT + 8].copy_from_slice(&offset.to_ne_bytes());
     let flags = libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV;
     let done = ask(DESCRIBE, about.as_ptr() as usize)
         .and_then(|()| mount(DEVICE, place, "squashfs", flags, ""));

@@ -7,13 +7,11 @@
 //!   the seconds.
 //!
 //! Each of the letters `UDLROB` on standard input is one press of an arrow, OK or Back, which the page
-//! receives through `keys` in the library. `watch` passes them on and ends the visit. FOLDER, or the
-//! extra's folder, is what the browser sees of the TV:
+//! receives through `keys` in the library. `watch` passes them on and ends the visit. The browser
+//! itself and the libraries of the original are those of the TV, see `cage`. FOLDER, or the extra's
+//! folder, has what Lumo brings:
 //!
-//! - `browser` is the folder of the TV's browser, unchanged. It appears at `/system/bin/chromium`,
-//!   where the program looks for its own files.
-//! - `oem` has Lumo's library under the names of the maker's ones, and the few libraries of the TV
-//!   that the browser and the graphics chip need.
+//! - `oem` has Lumo's library under the names of the maker's ones.
 //! - `fonts` and `etc/fonts.conf` are what it writes with.
 //! - `home` is made here and stays: what a service keeps in the browser, such as who is signed in.
 //!
@@ -36,12 +34,14 @@ mod cage;
 mod watch;
 #[path = "../../../cast/src"]
 mod shared {
+    pub use crate::cage::mount;
     pub mod frames;
+    pub mod image;
     pub mod names;
     pub mod screen;
 }
 
-use cage::{HERE, HOME, SCREEN_DEVICE, check, mount};
+use cage::{BROWSER, HERE, HOME, SCREEN_DEVICE, STOCK, check, mount};
 use lumo_line::streaming::{self, FOLDER, OPEN};
 use shared::names::Names;
 use shared::{frames, screen};
@@ -279,7 +279,7 @@ fn first(args: &[String]) -> Result<()> {
     check(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
     mount("proc", "/proc", "proc", flags, "")?;
     cage::cover_the_rest()?;
-    let mut browser = Command::new("/system/bin/chromium/conjure");
+    let mut browser = Command::new(format!("{BROWSER}/conjure"));
     browser
         .args(["--no-sandbox", "--no-zygote"])
         .args(["--enable-logging=stderr", "--v=-1"])
@@ -292,7 +292,7 @@ fn first(args: &[String]) -> Result<()> {
         // Lumo's library comes before the maker's ones of the same name in the browser's folder.
         .env(
             "LD_LIBRARY_PATH",
-            format!("{HERE}/oem:/system/bin/chromium:/lib"),
+            format!("{HERE}/oem:{BROWSER}:{STOCK}:/lib"),
         )
         .env("FONTCONFIG_FILE", format!("{HERE}/etc/fonts.conf"))
         .current_dir(HOME)

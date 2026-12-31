@@ -819,7 +819,7 @@ fn shut_in(
         .to_str()
         .ok_or(Error::from_raw_os_error(libc::EINVAL))?;
     match Path::new(folder).is_file() {
-        true => image::open(Path::new(folder), "/cast")?,
+        true => image::open(Path::new(folder), "/cast", 0)?,
         false => mount(folder, "/cast", "", libc::MS_BIND, "")?,
     }
     let playback = cfg!(feature = "software-video") && folder == INSTALLED && media_library()?;

@@ -15,6 +15,7 @@
 use std::fs;
 use std::io::{Read, Result, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
@@ -26,7 +27,8 @@ const SCREEN_READER: &str = "/scfs/chromevox/js/chromevox.js";
 const MODEL: &str = "M60-D1";
 const YEAR: u32 = 2016;
 /// Where the TV's first system says its own version, and the browser's image its version.
-const FIRMWARE: (&str, &str) = ("/system/build.prop", "ro.build.version.incremental");
+/// The first file is on the original system partition, see `lumo_line::streaming::original`.
+const FIRMWARE: (&str, &str) = ("build.prop", "ro.build.version.incremental");
 const BROWSER: (&str, &str) = ("/data/Demo/apps/conjure.sx7.img.ver", "APP_VER");
 
 /// The two versions, each empty if it cannot be read.
@@ -39,6 +41,8 @@ impl Versions {
     /// Call this before `shut_in` covers the folders.
     pub fn read() -> Self {
         let value = |(file, name): (&str, &str)| {
+            // A whole path, such as that of `BROWSER`, stays as it is.
+            let file = Path::new(lumo_line::streaming::original()).join(file);
             let text = fs::read(file).unwrap_or_default();
             version(&String::from_utf8_lossy(&text), name)
         };
