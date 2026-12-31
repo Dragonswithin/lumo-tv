@@ -1,7 +1,7 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**On the TV and kept** since December 31, 08:15: `9a8113f3b03d`, before it `97cd415e6e64`, with the new Web Engine `c1bcf7017a35`. Built from `2d7bbb7e`. Only for the
+**On the TV and kept** since December 31, 08:15: `9a8113f3b03d`, before it `97cd415e6e64`, with the new Web Engine `c1bcf7017a35`. Built from `de41c9bb`. Only for the
 reference TV, because it has Add a Phone. Seen there:
 
 - Player showed 418 pictures of a 4K HDR10 film with 24 pictures a second from a USB drive before a jump and 68 after it, with none left out.
@@ -30,7 +30,7 @@ left out none, see above.
 The way back to `97cd415e6e64`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
 
-**Replaced** `97cd415e6e64`, on the TV since December 31, 06:38, before it `58a96029a09d`, with the new Web Engine `546bf1dd238a`. Built from `1a17797f`. Only for the
+**Replaced** `97cd415e6e64`, on the TV since December 31, 06:38, before it `58a96029a09d`, with the new Web Engine `546bf1dd238a`. Built from `f6e9a306`. Only for the
 reference TV, because it has Add a Phone. The clocks are right there in both browsers, seen in Plex and Prime Video. Plex's logo is gone after 58 s instead of about
 118 s, and its rows are there after 95 s. PBS Kids plays its live programme at 768 x 432 with none left out. A phone's list has 21 entries. New since `58a96029a09d`:
 
@@ -50,7 +50,7 @@ installed engine to the new one.
 The way back to `58a96029a09d`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
 
-**Replaced** `58a96029a09d`, on the TV since December 31, 05:33, before it `9c61df31690f`, with the new Web Engine `fe9857518c56`. Built from `39d0ef56`. Only for the
+**Replaced** `58a96029a09d`, on the TV since December 31, 05:33, before it `9c61df31690f`, with the new Web Engine `fe9857518c56`. Built from `3df56a8a`. Only for the
 reference TV, because it has Add a Phone. Seen there, without an account:
 
 - Prime Video no longer crashes. Its shop, rows and a title's page work. A free title asks for a sign-in, so none of its films has played.
@@ -82,7 +82,7 @@ another real service, ViX after OK, a protected film, Cast, and the step from th
 The way back to `9c61df31690f`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
 
-**Replaced** `9c61df31690f`, on the TV since December 31, 04:55, before it `c2598d0851e8`, with the new Web Engine `394ba9627308`. Built from `d1792b1b`. Only for
+**Replaced** `9c61df31690f`, on the TV since December 31, 04:55, before it `c2598d0851e8`, with the new Web Engine `394ba9627308`. Built from `d1a490ec`. Only for
 the reference TV, because it has Add a Phone. `3a65571bba8e` was only for a guest. There Prime Video shows its start page and the whole shop, but its browser crashed
 when the page asked for PlayReady. CBS News played for a minute with no picture left out, CBS Sports and ViX show their pages, and `look` works for Lumo's own engine.
 ViX ended after OK, see above. Netflix has its complete start page and plays its preview in 720p. New since `c2598d0851e8`:
@@ -106,7 +106,7 @@ does not have, a protected film, Cast, a page of a service, a long script beside
 The way back to `c2598d0851e8`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
 
-**Replaced** `c2598d0851e8`, on the TV since December 31, 04:17, before it `4a6ae3f56fa0`, with the new Web Engine `7ed80c9e455b`. Built from `49399051`. Only for
+**Replaced** `c2598d0851e8`, on the TV since December 31, 04:17, before it `4a6ae3f56fa0`, with the new Web Engine `7ed80c9e455b`. Built from `66f124cd`. Only for
 the reference TV, because it has Add a Phone. `ef2b76496bc4` was skipped. There Netflix's own program plays its preview in 1080p at 24 pictures a second with
 Dolby Digital Plus, Pluto TV plays a protected channel, and CBS News plays in Lumo's own engine up to 768 x 432 with no picture left out. New since `4a6ae3f56fa0`:
 
@@ -115,7 +115,7 @@ Dolby Digital Plus, Pluto TV plays a protected channel, and CBS News plays in Lu
 - Pages in [Lumo's own engine](../web/README.md) are black where they draw nothing, and WebGL pictures are copied faster.
 
 Base, `lumo-streaming` and `lumo-web` changed. Everything else is byte for byte as installed. **The media library in the folder `streaming` beside this package
-must not go on the TV.** It takes encrypted sound for clear. The folder on the TV has the library from `75c2b952`.
+must not go on the TV.** It takes encrypted sound for clear. The folder on the TV has the library from `b6abd010`.
 
 In one closed guest a phone went from a page of our own in the TV's browser to one in Lumo's own engine, over HTTPS with a name, and back. Each time nothing of
 the other app was left, and Home closed the last one. The clear film with a silent sound track played in the TV's browser. In Lumo's own engine it did not: the test's
@@ -126,7 +126,7 @@ installed engine to the new one, a protected film, Cast, a page of a service, an
 The way back to `4a6ae3f56fa0`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`.
 
-**Replaced** `4a6ae3f56fa0`, on the TV since December 31, before it `2f38f24bd713`, with the new Web Engine `8916d705ab14`. Built from `576f92e4`. Only for the
+**Replaced** `4a6ae3f56fa0`, on the TV since December 31, before it `2f38f24bd713`, with the new Web Engine `8916d705ab14`. Built from `16b013f2`. Only for the
 reference TV, because it has Add a Phone. Netflix shows its complete start page there and wants to play a preview, Amazon's server runs, and Pluto TV gets the
 keys for its films. New since `2f38f24bd713`:
 
@@ -148,7 +148,7 @@ service did not work because of a mistake in the test, so the page had no addres
 installed engine to the new one, because the guest had none before, a protected film, a page of a service, Netflix and YouTube. The guest had none of
 the maker's signed programs.
 
-**Replaced** `2f38f24bd713`, on the TV since December 31, before it `0941c4bf5fe8`, with the same Web Engine `1f6ad788b166`. Built from `cbf8dc7b`. Only for the
+**Replaced** `2f38f24bd713`, on the TV since December 31, before it `0941c4bf5fe8`, with the same Web Engine `1f6ad788b166`. Built from `c58e31fd`. Only for the
 reference TV, because it has Add a Phone. YouTube, Pluto TV and Tubi open there, films in the browser play without a dropped picture, and the keys and
 Home work. New since `0941c4bf5fe8`:
 
@@ -166,16 +166,16 @@ goes on being used. Prime Video needs seven more parts of the original, through 
 
 In one closed guest a page of our own kept its cookie, and files in both folders stayed, when the new folder came over the installed one. A phone got a
 list of 83 apps, opened one, and went from there to another, whose picture came after 5 s, with nothing left of the first. Home closed it. An earlier
-build from `a0eb4654` showed no streaming app at all, which `cbf8dc7b` corrects. No protected film, no page of a service, neither Prime Video's server
+build from `328dc1b8` showed no streaming app at all, which `c58e31fd` corrects. No protected film, no page of a service, neither Prime Video's server
 nor Netflix has run with this package. The guest had none of the maker's signed programs.
 
-**Replaced** `0941c4bf5fe8`, on the TV since December 31, before it `b3b4855222ae`, with the same Web Engine `1f6ad788b166`. Built from `aef7f6da`. Only for the
+**Replaced** `0941c4bf5fe8`, on the TV since December 31, before it `b3b4855222ae`, with the same Web Engine `1f6ad788b166`. Built from `89607c6d`. Only for the
 reference TV, because it has Add a Phone. YouTube, YouTube TV, Tubi, Pluto TV and Disney+ show their own pages there. New since `b3b4855222ae`:
 
 - [Info in Player](lumo-player.md) says what a film plays as, such as 4K HDR10, with its sound and whether the server converts it.
 - Hub has [a page with all streaming apps](../base/README.md#lumo-hub-as-an-input), and "Choose for Hub" puts them on the first page or takes them away.
 - YouTube and YouTube TV open in Cobalt, the TV's own program for them. Pluto TV opens in the TV's browser.
-- Protected films in the browser do not start with this package: the TV does not mount `/protected`, and the code that does came later, with `98fd6c63`. [`look`](../streaming/src/look.rs) lets somebody who
+- Protected films in the browser do not start with this package: the TV does not mount `/protected`, and the code that does came later, with `049e1ab2`. [`look`](../streaming/src/look.rs) lets somebody who
   cannot see the TV read the browser's messages and see the page.
 
 Base, Hub, Player, `lumo-net`, `lumo-start`, `lumo-update` and `lumo-streaming` changed. Everything else is byte for byte as installed, `lumo-web` too, so an entry for
