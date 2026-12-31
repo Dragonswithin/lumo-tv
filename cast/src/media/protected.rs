@@ -62,39 +62,58 @@ pub(super) fn is_protected(config: &Config) -> Option<bool> {
     }
 }
 
-/// The seal of a packet of this length, or nothing if the chip could not open it.
+/// The seal of a packet of this length, or why the chip could not open it. The reason goes to the
+/// messages, so it has numbers and never anything of a key or of a packet.
 ///
 /// # Safety
 /// Both are live objects of the receiver, or null.
-pub(super) unsafe fn seal(terms: This, context: This, length: usize) -> Option<Seal> {
+pub(super) unsafe fn seal(terms: This, context: This, length: usize) -> Result<Seal, String> {
     if terms.is_null() || context.is_null() {
-        return None;
+        let what = if terms.is_null() { "terms" } else { "context" };
+        return Err(format!("it has no {what}"));
     }
     // SAFETY: every answer is a reference into the live configuration. The copies are made before
     // anything else can happen to it.
     unsafe {
         let calls = &**context.cast::<*const Context>();
-        if (calls.system)(context) != WIDEVINE {
-            return None;
+        let system = (calls.system)(context);
+        if system != WIDEVINE {
+            return Err(format!("its key system is number {system}"));
         }
         let calls = &**terms.cast::<*const Terms>();
         // A pattern is another scheme.
         #[cfg(not(chrome_72))]
         if *(calls.pattern)(terms) != [0, 0] {
-            return None;
+            return Err("it is encrypted in a pattern".into());
         }
-        let name = (*(calls.key)(terms)).read(NAME)?;
-        let start = (*(calls.start)(terms)).read(START)?;
-        let (words, []) = (*(calls.parts)(terms)).read()?.as_chunks::<4>() else {
-            return None;
+        let name = (*(calls.key)(terms)).read(NAME);
+        let name = name.ok_or("the name of its key is too long")?;
+        let start = (*(calls.start)(terms)).read(START);
+        let start = start.ok_or("the start of its cipher is too long")?;
+        let bytes = (*(calls.parts)(terms)).read().ok_or("no list of parts")?;
+        let (words, []) = bytes.as_chunks::<4>() else {
+            return Err(format!("a list of parts of {} bytes", bytes.len()));
         };
         let (pairs, []) = words.as_chunks::<2>() else {
-            return None;
+            return Err(format!("a list of parts of {} bytes", bytes.len()));
         };
-        let parts = pairs.iter().map(|&[clear, sealed]| Part {
-            clear: u32::from_ne_bytes(clear),
-            sealed: u32::from_ne_bytes(sealed),
-        });
-        Seal::new(name, start, parts.collect(), length)
+        let parts: Vec<Part> = pairs
+            .iter()
+            .map(|&[clear, sealed]| Part {
+                clear: u32::from_ne_bytes(clear),
+                sealed: u32::from_ne_bytes(sealed),
+            })
+            .collect();
+        let count = parts.len();
+        let all: u64 = parts
+            .iter()
+            .map(|part| u64::from(part.clear) + u64::from(part.sealed))
+            .sum();
+        let (of_name, of_start) = (name.len(), start.len());
+        Seal::new(name, start, parts, length).ok_or_else(|| {
+            format!(
+                "{length} bytes in {count} parts of {all}, a name of {of_name} and a start of {of_start}"
+            )
+        })
     }
 }

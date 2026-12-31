@@ -341,7 +341,7 @@ unsafe extern "C" fn set_delegate(this: This, delegate: This) {
 unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
     let _alone = alone();
     if buffer.is_null() {
-        return FAILED;
+        return refuse("a packet", "there is none");
     }
     // SAFETY: the receiver calls this on a live decoder.
     let d = unsafe { decoder(this) };
@@ -368,12 +368,12 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
                     return FAILED;
                 }
                 if !d.session.borrow().is_protected() {
-                    return FAILED;
+                    return refuse("a sealed picture", "the film was described as clear");
                 }
-                seal = protected::seal(terms, context, size);
-                if seal.is_none() {
-                    return FAILED;
-                }
+                seal = match protected::seal(terms, context, size) {
+                    Ok(seal) => Some(seal),
+                    Err(why) => return refuse("a sealed picture", &why),
+                };
             }
             if size == 0 && d.track == Track::Sound {
                 // The receiver decodes Vorbis itself. Its first packet gives no samples, because the
@@ -381,11 +381,11 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
                 return d.session.borrow_mut().empty_sound();
             }
             if size == 0 || size > PICTURE {
-                return FAILED;
+                return refuse("a packet", &format!("it has {size} bytes"));
             }
             let ptr = (calls.data)(buffer);
             if ptr.is_null() {
-                return FAILED;
+                return refuse("a packet", "it has no bytes");
             }
             let pts = (calls.time)(buffer);
             if d.track == Track::Sound {
@@ -397,6 +397,7 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
                         seal = its;
                     }
                     Passed::Lost | Passed::Clear => {
+                        say("a packet of sound did not come the way of the one before it");
                         session.lost_sound();
                         return FAILED;
                     }
@@ -413,6 +414,12 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
     status
 }
 
+/// Name a refusal in the messages, so that they say why a film ended.
+fn refuse(what: &str, why: &str) -> i32 {
+    say(&format!("{what} refused: {why}"));
+    FAILED
+}
+
 unsafe extern "C" fn sound_config(this: This, config: This) -> bool {
     let _alone = alone();
     // SAFETY: AudioDecoder::SetConfig takes a live AudioConfig.
@@ -425,6 +432,10 @@ unsafe extern "C" fn sound_config(this: This, config: This) -> bool {
     let description = unsafe { c.extra.read() }.unwrap_or_default();
     let Some(audio) = audio::Audio::open(c, description, session.by_itself()) else {
         // Chromium's AudioDecoderSoftwareWrapper can retry with decoded PCM.
+        say(&format!(
+            "this library does not take sound of code {}, {} channels, {} per second, scheme {}",
+            c.codec, c.channels, c.rate, c.encryption
+        ));
         return false;
     };
     say(&format!("{} decodes the sound", audio.decoder()));
@@ -510,10 +521,14 @@ unsafe extern "C" fn picture_config(this: This, config: This) -> bool {
         return false;
     };
     let Some(code) = code((c.codec, c.profile), has_dolby_vision()) else {
+        say(&format!(
+            "no film in code {} of profile {}",
+            c.codec, c.profile
+        ));
         return false;
     };
     let Some(is_protected) = protected::is_protected(c).filter(|_| c.additional.is_null()) else {
-        crate::say(&format!(
+        say(&format!(
             "no film of scheme {} in code {}",
             c.encryption, c.codec
         ));
@@ -522,6 +537,10 @@ unsafe extern "C" fn picture_config(this: This, config: This) -> bool {
     // SAFETY: the vector belongs to that configuration and is read only here.
     let extra = unsafe { c.extra.read() };
     let Some(video) = extra.and_then(|extra| video::Video::open(code, extra)) else {
+        say(&format!(
+            "no film in code {} with this description",
+            c.codec
+        ));
         return false;
     };
     let video = video.protected(is_protected);

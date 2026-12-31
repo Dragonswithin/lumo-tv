@@ -20,6 +20,7 @@
 //! All of this happens on the receiver's media thread. Only one packet may be between the two calls.
 use super::{Buffer, FAILED, SUCCESS, protected};
 use crate::cxx::{Table, This, end, free, make};
+use crate::say;
 use lumo_line::cast::seal::Seal;
 use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
@@ -117,6 +118,10 @@ pub(crate) fn create(scheme: i32) -> This {
         delegate: null_mut(),
         is_possible: protected::licensed(scheme),
     };
+    let can = if own.is_possible { "can" } else { "cannot" };
+    say(&format!(
+        "a decryptor for sound of scheme {scheme}, which {can} be opened"
+    ));
     make(&CALLS.calls, own)
 }
 
@@ -136,9 +141,16 @@ unsafe extern "C" fn push(this: This, buffer: This, _: *mut u8) -> i32 {
     let (own, is_taken) = unsafe {
         let own = own(this);
         if own.delegate.is_null() || buffer.is_null() {
+            say("sound not opened: there is nobody to tell, or no packet");
             return FAILED;
         }
-        let is_taken = own.accept(buffer);
+        let is_taken = match own.accept(buffer) {
+            Ok(()) => true,
+            Err(why) => {
+                say(&format!("sound not opened: {why}"));
+                false
+            }
+        };
         (own, is_taken)
     };
     let delegate = own.delegate;
@@ -152,53 +164,50 @@ unsafe extern "C" fn push(this: This, buffer: This, _: *mut u8) -> i32 {
 }
 
 impl Own {
-    /// Whether the packet can go on to the decoder.
-    unsafe fn accept(&self, buffer: This) -> bool {
+    /// Whether the packet can go on to the decoder, or why not.
+    unsafe fn accept(&self, buffer: This) -> Result<(), String> {
         // SAFETY: as in `push`.
         unsafe {
             let calls = &**buffer.cast::<*const Buffer>();
             if waiting() {
                 // Even a clear packet or the end cannot pass one in flight.
-                return false;
+                return Err("the packet before has not reached the decoder".into());
             }
             if (calls.eos)(buffer) {
-                return true;
+                return Ok(());
             }
             let terms = (calls.encryption)(buffer);
             let size = (calls.size)(buffer);
             let seal = if terms.is_null() {
                 if !(calls.context)(buffer).is_null() {
-                    return false;
+                    return Err("it has a context without terms".into());
                 }
                 if size == 0 {
-                    return true;
+                    return Ok(());
                 }
                 None
             } else {
-                if !self.is_possible || !(1..=lumo_line::cast::sound::LONGEST).contains(&size) {
-                    return false;
+                if !self.is_possible {
+                    return Err("nobody opens this scheme".into());
                 }
-                let Some(seal) = protected::seal(terms, (calls.context)(buffer), size) else {
-                    return false;
-                };
-                Some(seal)
+                if !(1..=lumo_line::cast::sound::LONGEST).contains(&size) {
+                    return Err(format!("it has {size} bytes"));
+                }
+                Some(protected::seal(terms, (calls.context)(buffer), size)?)
             };
             let data = (calls.data)(buffer);
             if data.is_null() {
-                return false;
+                return Err("it has no bytes".into());
             }
             let packet = (data as usize, size, (calls.time)(buffer));
             WAITING.with_borrow_mut(|waiting| {
-                if waiting.is_some() {
-                    return false;
-                }
                 *waiting = Some(Waiting {
                     owner: self.number,
                     packet,
                     seal,
                 });
-                true
-            })
+            });
+            Ok(())
         }
     }
 }
