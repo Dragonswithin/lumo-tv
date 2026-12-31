@@ -17,9 +17,11 @@
   var PATIENCE = 100;
 
   function nothing() {}
+  // Never before the call is over. The maker's script had to ask the TV first, and some pages call
+  // before they have all that they need for the answer.
   function answer(value) {
     return function (done) {
-      if (typeof done === 'function') done(value);
+      if (typeof done === 'function') setTimeout(done, 0, value);
     };
   }
   function promise(value) {
@@ -33,6 +35,12 @@
     var code = navigator.language.slice(0, 2);
     // No browser of the TV has to know the names of languages, and pages go by the code.
     answer({ code: code, name: code === 'en' ? 'English' : code })(done);
+  }
+  function connection(done) {
+    answer(navigator.onLine)(done);
+    ['online', 'offline'].forEach(function (change) {
+      addEventListener(change, function () { answer(navigator.onLine)(done); });
+    });
   }
   function timezone(done) {
     var hours = -new Date().getTimezoneOffset() / 60;
@@ -68,6 +76,7 @@
     getDeviceInformation: promise(device),
     getSystemInformation: promise(system),
     getDeviceName: answer(TV.model),
+    setDeviceNameHandler: answer(TV.model),
     getModelYear: answer(String(TV.year)),
     getFirmwareVersion: answer(TV.firmware),
     getDeviceId: answer(''),
@@ -81,7 +90,8 @@
     }),
     connectionType: promise(TV.network),
     setAdvertiserIDListener: answer(system.TVAD_ID),
-    connectionStatus: function (done) { answer(navigator.onLine)(done); },
+    connectionStatus: connection,
+    setConnectionStatusHandler: connection,
 
     // The screen has 3840x2160 pixels. What the browser plays through Lumo today has no HDR.
     getDevicePlaybackQualities: answer(['UHD', 'FHD', 'HD', 'SD']),
@@ -90,6 +100,8 @@
     language: language,
     setDeviceLanguageHandler: language,
     getDeviceTimezone: timezone,
+    // The country of the language, as in en-US. Lumo does not ask where the TV is.
+    getDeviceCountry: answer(navigator.language.slice(3)),
 
     // Lumo has neither captions of its own for apps nor a voice that reads the screen.
     _closedCaptionEnabled: false,
@@ -101,8 +113,16 @@
     getDeviceManifest: promise({ tts_enabled: false }),
     Chromevox: { play: nothing, cancel: nothing },
 
-    // The maker's account and its shop are not on this TV any more.
-    Account: { getLinkStatus: promise(false), isSVODEnabled: function () { return false; } },
+    // The maker's account and its shop are not on this TV any more, so nothing is linked and
+    // nothing is for sale. Some pages wait for these lists before they show anything.
+    Account: {
+      getLinkStatus: promise(false),
+      isSVODEnabled: function () { return false; },
+      registerPartner: promise({}),
+      getPlans: promise({ data: [] }),
+      getUserSubscriptions: promise({ data: [] }),
+      getUserMetadata: promise({ data: {} })
+    },
 
     setStoreProperty: function (key, value, done) {
       try { localStorage.setItem(STORE + key, JSON.stringify(value)); } catch (e) {}
@@ -117,6 +137,8 @@
     },
     // Lumo opens an app at its first page and never sends it to another one later.
     setContentChangeHandler: nothing,
+    // A held key comes as many presses.
+    enableHoldingGestures: nothing,
     exitApplication: function () { window.close(); }
   };
 
@@ -132,6 +154,8 @@
       return target[name];
     }
   });
+  // Pages look whether the volume is in here. Lumo tells them nothing about it.
+  window.VIZIO_MODULES = {};
   setTimeout(function () {
     loaded = true;
     document.dispatchEvent(new CustomEvent('VIZIO_LIBRARY_DID_LOAD'));
