@@ -7,7 +7,7 @@ because it has Add a Phone. New since `b3b4855222ae`:
 - [Info in Player](lumo-player.md) says what a film plays as, such as 4K HDR10, with its sound and whether the server converts it.
 - Hub has [a page with all streaming apps](../base/README.md#lumo-hub-as-an-input), and "Choose for Hub" puts them on the first page or takes them away.
 - YouTube and YouTube TV open in Cobalt, the TV's own program for them. Pluto TV opens in the TV's browser.
-- The browser has a way to Widevine's protected films, [through the sealed part of the chip](roadmap.md). [`look`](../streaming/src/look.rs) lets somebody who
+- Protected films in the browser do not start with this package: the TV does not mount `/protected`, and the code that does came later, with `98fd6c63`. [`look`](../streaming/src/look.rs) lets somebody who
   cannot see the TV read the browser's messages and see the page.
 
 Base, Hub, Player, `lumo-net`, `lumo-start`, `lumo-update` and `lumo-streaming` changed. Everything else is byte for byte as installed, `lumo-web` too, so an entry for
