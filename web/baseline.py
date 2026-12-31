@@ -282,6 +282,9 @@ LICENSED_WORKERS = {
     # 9c61df31690f, services that play as soon as they are open.
     "53fa42ad19557eb7153b5c80106bcedcb0a5eb5f6152620262b6b7c808fbcb05":
         "ce067bef9be5587605920e85f9ad8ac3c8263692d28fa8db4e030fa74a972beb",
+    # 97cd415e6e64, the TV's time zone for the pages of apps.
+    "b8546b8b84b2ac9ef3f46924c90cf36ad54082db8e1dc092c22e265a959dd8bf":
+        "ce067bef9be5587605920e85f9ad8ac3c8263692d28fa8db4e030fa74a972beb",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}

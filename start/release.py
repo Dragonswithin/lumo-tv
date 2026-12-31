@@ -79,6 +79,8 @@ PAIRING_BUILD = frozenset({
     "25268ccc792f0f889637ff13a6fe980e550bbc1767b20c633beaceade5422438",
     # 9c61df31690f, services that play as soon as they are open. Phone Control is the same as before.
     "53fa42ad19557eb7153b5c80106bcedcb0a5eb5f6152620262b6b7c808fbcb05",
+    # 97cd415e6e64, the TV's time zone for the pages of apps. Phone Control is the same as before.
+    "b8546b8b84b2ac9ef3f46924c90cf36ad54082db8e1dc092c22e265a959dd8bf",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

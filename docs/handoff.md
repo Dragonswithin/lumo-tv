@@ -1,8 +1,34 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed**: `58a96029a09d`, for `9c61df31690f`, with the new Web Engine `fe9857518c56`. Built from `39d0ef56`. Only for the reference TV,
-because it has Add a Phone. New since `9c61df31690f`:
+**Ready, not installed**: `97cd415e6e64`, for `58a96029a09d`, with the new Web Engine `546bf1dd238a`. Built from `1a17797f`. Only for the reference TV,
+because it has Add a Phone. New since `58a96029a09d`:
+
+- The pages of apps have the TV's time zone in both browsers. Before, every page had UTC, so guides showed the wrong programs. Without a zone in the menu it stays UTC.
+- Base writes [one line into the log](../web/README.md#look-at-such-a-page-from-afar) when a web app ends by itself, with its name and how it ended.
+- SVG filters that change only the alpha are painted faster in [Lumo's own engine](../web/README.md).
+
+Base, `lumo-streaming` and `lumo-web` changed. Everything else is byte for byte as installed. The folder of the streaming apps comes along, and the one for the reference
+TV has PBS Kids in place of AMC+, so it stays at 19 services and 21 entries on a phone. PBS Kids works without an account. No new parts of the original are needed.
+
+In one closed guest a phone chose Pacific Time in the menu. After that a page of our own had America/Los_Angeles in the TV's browser and in Lumo's own engine, 480 minutes
+in winter and 420 in summer. Its film played in both, and encryption worked. **Not shown:** the line in the log. Two guests tried to end a page's process, but there is
+no plain `kill` in the guest, only `/sbin/toolbox kill`, so the page went on. The unit tests have the numbers with which `lumo-web` ends. Also not shown: SVG filters
+in this package's guest, a guide of a real service, a protected film, Cast, and the step from the installed engine to the new one.
+
+The way back to `58a96029a09d`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
+`start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
+
+**On the TV and kept** since December 31, 05:33: `58a96029a09d`, before it `9c61df31690f`, with the new Web Engine `fe9857518c56`. Built from `39d0ef56`. Only for the
+reference TV, because it has Add a Phone. Seen there, without an account:
+
+- Prime Video no longer crashes. Its shop, rows and a title's page work. A free title asks for a sign-in, so none of its films has played.
+- ViX plays after OK. Its first 26 s have four waits, the longest just under 4 s, and 25 pictures left out. After that 300 pictures come in 10 s, at 640 x 360.
+- CBS News plays, with a pause of 2.4 s and 14 pictures left out at the first change of quality, then clean at 400 x 224.
+- Pluto TV plays a protected channel in 720p at 30 pictures a second with none left out, with the new library for sound.
+- AMC+ shows its complete start page and wants an account. PBS Kids, in a folder for a test, played its live programme with MP3 at 768 x 432 and none left out.
+
+New since `9c61df31690f`:
 
 - [Lumo's own engine](../web/README.md) brings random numbers of its own, because the TV's kernel has no `getrandom`. Without them the page's process ended as soon as
   a page encrypted something. ViX closed that way after OK.
@@ -25,7 +51,7 @@ another real service, ViX after OK, a protected film, Cast, and the step from th
 The way back to `9c61df31690f`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
 
-**On the TV and kept** since December 31, 04:55: `9c61df31690f`, before it `c2598d0851e8`, with the new Web Engine `394ba9627308`. Built from `d1792b1b`. Only for
+**Replaced** `9c61df31690f`, on the TV since December 31, 04:55, before it `c2598d0851e8`, with the new Web Engine `394ba9627308`. Built from `d1792b1b`. Only for
 the reference TV, because it has Add a Phone. `3a65571bba8e` was only for a guest. There Prime Video shows its start page and the whole shop, but its browser crashed
 when the page asked for PlayReady. CBS News played for a minute with no picture left out, CBS Sports and ViX show their pages, and `look` works for Lumo's own engine.
 ViX ended after OK, see above. Netflix has its complete start page and plays its preview in 720p. New since `c2598d0851e8`:
