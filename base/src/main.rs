@@ -396,6 +396,8 @@ fn run(settings: Option<&Path>, first: bool) -> Result<()> {
     })?;
     let hear = move |reply| replies.send(Event::Guest(reply)).is_ok();
     let guests = Guests::start(folders, hear)?;
+    let chips = web::Chips::new(jobs.clone(), parts.receiver_runs());
+    let web = web.map(|web| web.with(chips));
     let programs = Programs {
         radio: hid::radio::Radio::new(move || radio.send(Event::Radio).is_ok()),
         hid: hid::listen(move || input.send(Event::Hid).is_ok()).ok(),
@@ -667,7 +669,8 @@ fn stay(
         let setup = tv.setup_holds_radio();
         #[cfg(not(feature = "bluetooth-setup"))]
         let setup = false;
-        programs.parts.follow(tv.settings(), setup);
+        let streams = programs.web.as_ref().is_some_and(|web| web.streams(&tv));
+        programs.parts.follow(tv.settings(), setup, streams);
         programs.radio.follow(&mut tv);
         if let Some(desktop) = &mut programs.desktop {
             desktop.follow(&mut tv, Instant::now());

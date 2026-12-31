@@ -25,6 +25,7 @@ pub(crate) use packages::tests as package_tests;
 pub use packages::{End as PackageEnd, Job, Package, Reach};
 mod player;
 mod shortcut;
+mod streaming;
 pub(in crate::tv) use player::{Begin, Launch, Unfinished};
 pub use player::{Photo as PlayerPhoto, PhotoWords, Picture as PlayerPicture};
 mod web;
@@ -775,12 +776,16 @@ impl Tv {
                 visit.show_locks();
                 self.hub_ticket = self.hub_ticket.wrapping_add(1);
             }
-            "tv.web"
+            web::LINK
                 if matches!(name.as_str(), ROOT | "apps") && visit.web_offers.contains(&id) =>
             {
                 self.hub_ticket = self.hub_ticket.wrapping_add(1);
                 visit.web = Some(web::Visit::open(self.hub_ticket, &id, now));
                 visit.presented = false;
+                if self.streaming_open() {
+                    // It has to end first, and starts again afterwards.
+                    self.forget_receiver();
+                }
             }
             "tv.account" if name == "apps" && visit.web_offers.contains(&id) => {
                 self.review_account(&id);

@@ -71,6 +71,8 @@ pub struct Hub {
 pub(crate) enum WebView {
     Opening,
     Ready(lumo_line::web::Frame),
+    /// The app draws on a layer of its own, which is seen wherever this one is clear.
+    Below,
 }
 
 const HEADER: Area = Area::new(SAFE.x, SAFE.y, SAFE.width, 108);
@@ -142,10 +144,10 @@ impl Hub {
         );
     }
 
-    /// Whether an app's picture can be seen. A menu comes over a film, and not over a picture
-    /// that would hide it.
+    /// Whether an app's picture can be seen. A menu comes over a film or a layer below, and not
+    /// over a picture that would hide it.
     fn shows_app(&self) -> bool {
-        self.film || !self.covered
+        self.film || !self.covered || self.web == Some(WebView::Below)
     }
 
     /// The part of an app's picture that is not the same as before.
@@ -162,6 +164,7 @@ impl Hub {
             return None;
         }
         match (&before.web, &self.web) {
+            (Some(WebView::Below), Some(WebView::Below)) => None,
             _ if seen != [true; 2] || self.film != before.film => Some(Area::SCREEN),
             (Some(WebView::Ready(old)), Some(WebView::Ready(new))) => {
                 // Video is a separate surface over the retained page.
@@ -304,6 +307,10 @@ impl Stage {
         }
         if let Some(photo) = &hub.photo {
             photo::draw(canvas, photo);
+            return;
+        }
+        if hub.web == Some(WebView::Below) {
+            canvas.clear(Area::SCREEN);
             return;
         }
         if hub.shows_app()

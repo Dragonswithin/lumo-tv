@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A page of an app over a film: what can be seen through it, and what lies above it.
+//! A page of an app over a film: what can be seen through it, and what lies above it. Also an app on
+//! the layer below, which has no page here.
 use super::*;
 use lumo_line::web::{Frame, HEIGHT, MAGIC, Message, WIDTH};
 
@@ -116,4 +117,33 @@ fn a_menu_lies_over_the_film_but_hides_the_page_without_one() {
     tv.draw(&hub(&page, false, true));
     let covered = tv.part(corner);
     assert!(covered.iter().all(|pixel| pixel >> 24 == 255) && covered[2] != TEXT);
+}
+
+#[test]
+fn an_app_on_the_layer_below_is_seen_beside_everything_above_it() {
+    let below = |web, covered| {
+        let mut scene = hub(&app([TEXT; 3]), false, covered);
+        scene.hub.as_mut().unwrap().web = Some(web);
+        scene
+    };
+    let is_clear = |tv: &Tv| tv.canvas.pixels().iter().all(|pixel| *pixel == HOLE);
+    let says = notice("The TV stays on.");
+    let [mut tv, mut alone] = [(); 2].map(|()| Tv::new());
+    alone.rest(&says);
+    tv.rest(&below(WebView::Opening, false));
+    let opening = tv.canvas.pixels();
+    assert!(opening.iter().all(|pixel| pixel >> 24 == 255));
+    for covered in [false, true] {
+        tv.rest(&below(WebView::Below, covered));
+        assert!(is_clear(&tv));
+        // The renderer has nothing to do for it.
+        assert!(tv.view.graphics().is_none());
+        tv.rest(&Scene {
+            notice: says.notice.clone(),
+            ..below(WebView::Below, covered)
+        });
+        assert!(tv.canvas.pixels() == alone.canvas.pixels());
+    }
+    tv.rest(&below(WebView::Below, false));
+    assert!(is_clear(&tv));
 }

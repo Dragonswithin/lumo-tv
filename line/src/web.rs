@@ -67,8 +67,13 @@ impl Input {
 
 pub enum Message {
     Picture(Frame),
-    Keyboard { secret: bool },
+    Keyboard {
+        secret: bool,
+    },
     BackInside(bool),
+    /// The app draws on a layer of its own below the menu, and its first picture is there. Only a
+    /// streaming app says so, see `streaming`.
+    Below,
 }
 impl Message {
     pub fn read(stream: impl Read) -> Result<Self> {
@@ -141,6 +146,7 @@ impl Message {
             b"LWP1" => Ok(Self::Keyboard { secret: true }),
             b"LWB1" => Ok(Self::BackInside(true)),
             b"LWB0" => Ok(Self::BackInside(false)),
+            b"LWS1" => Ok(Self::Below),
             MAGIC => Frame::read_pixels(stream).map(Self::Picture),
             b"LWR1" => previous
                 .ok_or_else(|| std::io::Error::other("missing first web frame"))?

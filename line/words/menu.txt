@@ -3076,6 +3076,14 @@ Offline app
 Aplicación local
 Appli locale
 
+Streaming app
+Aplicación de streaming
+Appli de streaming
+
+The app closed. Try opening it again.
+La aplicación se cerró. Intente abrirla de nuevo.
+L’appli s’est fermée. Essayez de la rouvrir.
+
 App Store
 Tienda de aplicaciones
 Boutique

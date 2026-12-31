@@ -47,7 +47,7 @@ impl Visit {
             // package, a counter action or an install as this shortcut.
             target == &format!("run.{package}.0.0.0")
         } else {
-            target == "tv.web" && self.web_offers.contains(&row.id)
+            target == super::web::LINK && self.web_offers.contains(&row.id)
         };
         allowed.then_some(index)
     }

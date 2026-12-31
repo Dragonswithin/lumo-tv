@@ -331,14 +331,25 @@ impl Parts {
         self.active.iter().map(part).collect()
     }
 
+    /// Whether the Cast receiver runs, or still has to end. It is false on a TV without one.
+    pub fn receiver_runs(&self) -> Arc<AtomicBool> {
+        let is_receiver = |part: &&Part| part.program.switch == &GOOGLE_TERMS;
+        let part = self.active.iter().find(is_receiver);
+        part.map(|part| part.reins.runs.clone()).unwrap_or_default()
+    }
+
     /// Start and end programs after a change of the settings. `setup` says that a phone is
     /// about to be paired over Bluetooth, which needs Phone Control also without a network.
-    pub fn follow(&mut self, settings: &Settings, setup: bool) {
+    /// `streams` says that a streaming app has the screen layer and the frames of the Cast
+    /// receiver, so that one rests.
+    pub fn follow(&mut self, settings: &Settings, setup: bool, streams: bool) {
         if self.only_login {
             return;
         }
         for part in &mut self.active {
-            part.want(part.program.wish_during(settings, self.bluetooth, setup));
+            let mut wish = part.program.wish_during(settings, self.bluetooth, setup);
+            wish.runs &= !streams || part.program.switch != &GOOGLE_TERMS;
+            part.want(wish);
         }
     }
 
@@ -935,6 +946,29 @@ mod tests {
     }
 
     #[test]
+    fn only_the_receiver_rests_for_a_streaming_app() {
+        let settings = Settings::read("google_terms = On");
+        for program in &PROGRAMS {
+            let is_receiver = program.switch == &GOOGLE_TERMS;
+            let mut trial = Trial::new("rests", "echo run >> $1; exec sleep 60", true);
+            trial.until("run\n");
+            trial.parts.active[0].program = program;
+            let runs = trial.parts.receiver_runs();
+            assert_eq!(runs.load(Ordering::Relaxed), is_receiver);
+            trial.parts.follow(&settings, false, true);
+            assert_eq!(trial.parts.active[0].wish.runs, !is_receiver);
+            if is_receiver {
+                trial.parts.wait();
+                assert!(!runs.load(Ordering::Relaxed));
+                trial.parts.follow(&settings, false, false);
+                trial.until("run\nrun\n");
+                assert!(runs.load(Ordering::Relaxed));
+            }
+            trial.end();
+        }
+    }
+
+    #[test]
     fn a_program_that_does_not_want_to_end_has_to() {
         let script = "trap '' TERM; echo $$ > $1; while :; do sleep 0.02; done";
         let mut trial = Trial::new("stubborn", script, true);
@@ -1062,7 +1096,9 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
         let mut trial = Trial::with("reset", "exec sleep 60", true, None, None);
         trial.parts.only_login = true;
-        trial.parts.follow(&Settings::read("network = Off"), false);
+        trial
+            .parts
+            .follow(&Settings::read("network = Off"), false, false);
         assert!(trial.parts.active[0].wish.runs);
         assert!(trial.parts.switches().is_empty());
         assert!(trial.parts.folders().is_empty());

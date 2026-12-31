@@ -60,7 +60,7 @@ const ALIVE: Duration = Duration::from_secs(1);
 #[derive(Debug)]
 pub enum Job {
     /// The next connection from the same input replaces the previous one.
-    /// Web and Player share an input. Each has its own picture reports.
+    /// Web, Player and a streaming app share an input. Each has its own picture reports.
     /// Only the Cast receiver can have protected movies, and with them
     /// the way to have their pictures opened.
     Media(MovieSource, Link, Option<Opener>),

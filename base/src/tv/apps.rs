@@ -6,7 +6,7 @@
 use super::Tv;
 use crate::parts::HUB_FOLDER;
 use crate::settings::general::{HUB, PLAYER};
-use lumo_line::{hub, json::Value, player, web};
+use lumo_line::{hub, json::Value, player, streaming, web};
 use std::collections::BTreeSet;
 use std::fs::OpenOptions;
 use std::io::{self, ErrorKind, Read};
@@ -85,12 +85,28 @@ fn packages(folder: &Path, owner: u32) -> io::Result<Vec<App>> {
 
 impl Inventory {
     pub(crate) fn read() -> Self {
-        Self::at(
+        let found = Self::at(
             Path::new(HUB_FOLDER),
             7346,
             Path::new(web::EXTRAS),
             Path::new(web::PROGRAM).is_file(),
-        )
+        );
+        found.with_streaming(streaming::installed())
+    }
+
+    /// They come beside the web apps. A web app of the same name stays, as in the Hub.
+    fn with_streaming(mut self, apps: Vec<web::App>) -> Self {
+        for app in apps {
+            let id = format!("web.{}", app.id);
+            if self.apps.iter().all(|other| other.id != id) {
+                self.apps.push(App {
+                    id,
+                    name: app.name,
+                    enabled: app.enabled,
+                });
+            }
+        }
+        self
     }
 
     pub(crate) fn at(folder: &Path, owner: u32, extras: &Path, browser: bool) -> Self {
@@ -288,6 +304,34 @@ mod tests {
         let list = read(&mut tv, &load());
         assert_eq!(list["items"].as_array().unwrap().len(), 2);
         assert_eq!(list["complete"], true);
+    }
+
+    #[test]
+    fn streaming_apps_are_web_apps_for_a_phone() {
+        let app = |id: &str, name: &str| web::App {
+            id: id.into(),
+            name: name.into(),
+            enabled: true,
+            online: true,
+            saved_login: false,
+        };
+        let mut found = Inventory::default();
+        found.apps.push(App {
+            id: "web.photos".into(),
+            name: "Photos".into(),
+            enabled: false,
+        });
+        let found = found.with_streaming(vec![app("photos", "Other"), app("films", "Films")]);
+        let mut tv = Tv::new(Settings::default(), Instant::now());
+        tv.found(vec![&HUB, &NETWORK]);
+        let list = read(&mut tv, &found);
+        assert_eq!(
+            list["items"],
+            json!([
+                {"id":"web.photos","name":"Photos","enabled":false,"locked":false},
+                {"id":"web.films","name":"Films","enabled":true,"locked":false},
+            ])
+        );
     }
 
     #[test]

@@ -19,6 +19,7 @@
 //! overwrites what was secret.
 //!
 //! `desktop` has the messages of the optional desktop. They are the only ones that are not lines.
+//! `streaming` has the list of the streaming apps and how Base starts one.
 //!
 //! `wait` sleeps until one of several files has something to read, and a `mailbox` is such
 //! a file for things from another thread.
@@ -42,6 +43,7 @@ pub mod process;
 pub mod radio;
 pub mod reset;
 pub mod server;
+pub mod streaming;
 pub mod sum;
 pub mod transport;
 #[cfg(any(test, feature = "typing"))]

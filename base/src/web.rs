@@ -5,8 +5,14 @@
 //! The films of an app come through a `door` of their own. `work` installs, updates and
 //! removes apps for the menu, and gets the engine ready while Hub is open. `pace` writes into the
 //! log where the time of a start went.
+//!
+//! `streaming` has the visits to streaming apps. They run in another program that needs the screen
+//! layer for itself, but take their turn with the web apps here. `child` starts and ends the
+//! process of either.
+mod child;
 mod door;
 mod pace;
+mod streaming;
 mod work;
 
 pub(crate) use door::Door;
@@ -16,9 +22,7 @@ use lumo_base::note;
 use lumo_base::tv::{Package, PackageEnd, Tv};
 use lumo_line::web::{self, EXTRAS, Input, Message, PROGRAM};
 use std::io;
-use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,6 +30,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, sync_chann
 use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
+pub(crate) use streaming::Chips;
 
 // This marker is an ordinary, receipt-covered file of the installed
 // package. Never look in a page, private browser data or a remote URL.
@@ -48,7 +53,8 @@ pub enum Event {
     FromView(u64, Message, SyncSender<()>),
     /// An app brings films, see `door`.
     Film(u64, UnixStream),
-    Closed(u64),
+    /// With whether the app has closed itself, which needs no words.
+    Closed(u64, bool),
     Forgot(u64, bool),
     /// `work` is over, with the apps that are installed now.
     Worked(u64, PackageEnd, Option<Vec<Package>>),
@@ -63,10 +69,12 @@ impl Event {
                     Message::Picture(frame) => tv.web_picture(ticket, frame),
                     Message::Keyboard { secret } => tv.web_begin_entry(ticket, secret),
                     Message::BackInside(available) => tv.web_back_inside(ticket, available),
+                    Message::Below => tv.web_below(ticket),
                 }
                 let _ = ack.try_send(());
             }
-            Self::Closed(ticket) => tv.web_stopped(ticket, now),
+            Self::Closed(ticket, true) => tv.web_left(ticket),
+            Self::Closed(ticket, false) => tv.web_stopped(ticket, now),
             Self::Forgot(ticket, ok) => tv.forget_result(ticket, ok, now),
             Self::Worked(ticket, end, installed) => {
                 tv.packages_found(installed);
@@ -134,6 +142,11 @@ impl Visit {
         queued.fetch_sub(1, Ordering::Relaxed);
         Ok(key)
     }
+
+    /// Nobody waits for this app any more.
+    fn is_over(&self) -> bool {
+        self.queued.strong_count() == 0
+    }
 }
 
 pub struct Player {
@@ -144,6 +157,10 @@ pub struct Player {
     getting_ready: Weak<()>,
     /// The apps that the menu knows about. The outer None is before the first look.
     listed: Option<Option<Vec<web::App>>>,
+    /// Without it, no streaming app opens.
+    chips: Option<Chips>,
+    /// Whether the last visit was one to a streaming app.
+    is_streaming: bool,
 }
 impl Player {
     pub fn new(events: Sender<super::Event>) -> Self {
@@ -153,7 +170,20 @@ impl Player {
             running: Weak::new(),
             getting_ready: Weak::new(),
             listed: None,
+            chips: None,
+            is_streaming: false,
         }
+    }
+
+    pub fn with(self, chips: Chips) -> Self {
+        let chips = Some(chips);
+        Self { chips, ..self }
+    }
+
+    /// Whether a streaming app needs the screen layer, or has not given it back yet. The Cast
+    /// receiver has to rest until then.
+    pub fn streams(&self, tv: &Tv) -> bool {
+        tv.streaming_open() || self.is_streaming && self.running.strong_count() != 0
     }
 
     fn queue(&mut self, ticket: u64, key: Option<Input>) -> Result<Option<Visit>, ()> {
@@ -223,6 +253,7 @@ impl Player {
                 tv.packages_found(list.as_ref().map(installed));
                 self.listed = Some(list.clone());
             }
+            tv.streaming_found(streaming::installed(list.as_deref().unwrap_or_default()));
             tv.web_offers(list.as_deref());
             if is_hub_open && list.is_some_and(|list| list.iter().any(|app| app.enabled)) {
                 self.get_ready();
@@ -239,15 +270,21 @@ impl Player {
             Err(()) => return tv.web_stopped(ticket, Instant::now()),
         };
         let name = id.to_owned();
+        self.is_streaming = tv.streaming_open();
         if keep_awake(Path::new(EXTRAS), &name) {
             tv.web_keep_awake(ticket);
         }
         let events = self.events.clone();
+        let chips = self.is_streaming.then(|| self.chips.clone());
         let task = thread::Builder::new()
             .name("web visit".into())
             .spawn(move || {
-                let _ = visit(&events, ticket, &name, keys);
-                let _ = events.send(super::Event::Web(Event::Closed(ticket)));
+                let end = match chips {
+                    Some(chips) => streaming::visit(&events, chips, ticket, &name, keys),
+                    None => visit(&events, ticket, &name, keys).map(|()| false),
+                };
+                let is_over = end.unwrap_or(false);
+                let _ = events.send(super::Event::Web(Event::Closed(ticket, is_over)));
             });
         if task.is_err() {
             self.current = None;
@@ -266,7 +303,7 @@ fn learned() -> &'static str {
 }
 
 fn visit(events: &Sender<super::Event>, ticket: u64, id: &str, keys: Visit) -> io::Result<()> {
-    if keys.queued.strong_count() == 0 {
+    if keys.is_over() {
         return Ok(());
     }
     let films = events.clone();
@@ -289,24 +326,11 @@ fn visit(events: &Sender<super::Event>, ticket: u64, id: &str, keys: Visit) -> i
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let parent = std::process::id();
-    // SAFETY: these two syscalls use only integer arguments after fork.
-    // An orphan may never continue to run behind a restarted TV.
-    unsafe {
-        command.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            if libc::getppid() as u32 != parent {
-                return Err(io::Error::from_raw_os_error(libc::EPIPE));
-            }
-            Ok(())
-        });
-    }
+    child::end_with_us(&mut command);
     let start = pace::Start::now();
     let mut child = command.spawn()?;
     let launcher = child.id();
-    let mut input = child.stdin.take().unwrap();
+    let input = child.stdin.take().unwrap();
     let mut output = child.stdout.take().unwrap();
     let frames = events.clone();
     let reader = thread::Builder::new()
@@ -338,47 +362,12 @@ fn visit(events: &Sender<super::Event>, ticket: u64, id: &str, keys: Visit) -> i
                 }
             }
         });
-    // SAFETY: the pipe belongs to this task and is still open. Dropping
-    // input must remain possible even when the renderer has stalled.
-    let writable = unsafe { libc::fcntl(input.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) } >= 0;
-    if let Ok(reader) = reader
-        && writable
-    {
-        while !reader.is_finished() {
-            match keys.next(Duration::from_millis(90)) {
-                Ok(key) => {
-                    if key.send(&mut input).is_err() {
-                        break;
-                    }
-                }
-                Err(RecvTimeoutError::Disconnected) => break,
-                Err(RecvTimeoutError::Timeout) => {
-                    if !matches!(child.try_wait(), Ok(None)) {
-                        break;
-                    }
-                }
-            }
-        }
+    if let Ok(reader) = reader {
+        child::pass_keys(&keys, input, &mut child, || reader.is_finished());
     }
+    // A key that comes now ends the visit on the screen at once.
     drop(keys.receive);
-    drop(input);
-    // Ask the supervisor to reap its entire process tree. This runs off
-    // the TV loop, so a stalled page cannot hold Back or Exit.
-    if child.try_wait()?.is_none() {
-        // SAFETY: this is our own unreaped child. The PID cannot be reused.
-        unsafe {
-            libc::kill(child.id() as i32, libc::SIGTERM);
-        }
-        for _ in 0..60 {
-            if child.try_wait()?.is_some() {
-                return Ok(());
-            }
-            thread::sleep(Duration::from_millis(50));
-        }
-        let _ = child.kill();
-    }
-    child.wait()?;
-    Ok(())
+    child::end(child)
 }
 
 #[cfg(test)]

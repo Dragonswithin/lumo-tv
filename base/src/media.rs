@@ -11,7 +11,8 @@
 //!
 //! There is one decoder, so there is one movie. A film in an app comes before one of the receiver,
 //! because somebody has just chosen it on the TV. The receiver hears that its own movie has failed,
-//! and nobody reads its next one before the film in the app is over.
+//! and nobody reads its next one before the film in the app is over. A streaming app is an app in
+//! the Hub whose player is the receiver's own, so it can refuse its own film in the same way.
 //!
 //! The parts:
 //! - `lanes` is what has come of a movie and waits for its turn. A large picture does not hold up the
@@ -170,6 +171,8 @@ pub enum MovieSource {
     Cast,
     Web,
     Player,
+    /// A streaming app. Its player is the receiver's, only for another browser.
+    Streaming,
 }
 
 pub(crate) struct Player {
@@ -243,6 +246,11 @@ impl Player {
         }
     }
 
+    /// Whether the player at that end is the receiver's or the same one in a streaming app.
+    fn is_receiver(&self, sender: Input) -> bool {
+        sender == Input::CAST || self.app_source == MovieSource::Streaming
+    }
+
     /// Whether the movie comes from there.
     fn has(&self, sender: Input) -> bool {
         self.movie.is_some() && self.sender == sender
@@ -281,7 +289,7 @@ impl Player {
     ) {
         let sender = match source {
             MovieSource::Cast => Input::CAST,
-            MovieSource::Web | MovieSource::Player => {
+            MovieSource::Web | MovieSource::Player | MovieSource::Streaming => {
                 self.app_source = source;
                 self.display = None;
                 Input::APP
@@ -725,9 +733,9 @@ impl Player {
                 // shows a film in an app. Keep its clock at the requested position, with no
                 // change to HDMI.
                 let mut movie = Movie::new(m.number, m.pts, !visible);
-                movie.from_cast = sender == Input::CAST;
+                movie.from_cast = self.is_receiver(sender);
                 movie.losses = match sender {
-                    Input::CAST => Some(Losses::default()),
+                    _ if movie.from_cast => Some(Losses::default()),
                     Input::APP if self.app_source == MovieSource::Player => Some(Losses::player()),
                     _ => None,
                 };
@@ -736,9 +744,9 @@ impl Player {
                 return Ok(());
             }
             // A receiver can reject a picture before it can even send
-            // its dimensions. Only the current Cast stream can end here.
+            // its dimensions. Only its own current stream can end here.
             // Stale failure reports must not abort a later seek or title.
-            Kind::Failed if sender == Input::CAST => {
+            Kind::Failed if self.is_receiver(sender) => {
                 if self.has(sender)
                     && self
                         .movie
@@ -1200,6 +1208,29 @@ mod tests {
             assert!(send(&mut Message::of_shape(4, [640, 480])).unwrap());
             assert!(send(&mut hinted).is_err());
         }
+    }
+
+    #[test]
+    fn a_streaming_app_has_the_receivers_player_but_no_key() {
+        let mut player = Player::new(None);
+        let (a, b) = UnixStream::pair().unwrap();
+        player.connect(MovieSource::Streaming, Link::new(a).unwrap(), None, None);
+        player.select(Some(Input::APP), None);
+        let mut app = Link::new(b).unwrap();
+        app.send(&Message::new(1, Kind::Start, 0)).unwrap();
+        player.follow(Some(Input::APP), None);
+        let movie = player.movie.as_ref().unwrap();
+        assert!(movie.from_cast && movie.losses.is_some() && player.has(Input::APP));
+        // It can refuse its own film, and the connection stays for the next one.
+        app.send(&Message::new(1, Kind::Failed, 0)).unwrap();
+        player.follow(Some(Input::APP), None);
+        assert!(player.movie.is_none());
+        app.send(&Message::new(2, Kind::Start, 0)).unwrap();
+        player.follow(Some(Input::APP), None);
+        assert!(player.has(Input::APP) && player.cast_event().is_none());
+        app.send(&Message::of_code(2, Code::H264).sealed()).unwrap();
+        player.follow(Some(Input::APP), None);
+        assert!(player.movie.is_none());
     }
 
     #[test]

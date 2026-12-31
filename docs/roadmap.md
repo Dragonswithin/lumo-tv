@@ -416,6 +416,12 @@ own in a closed guest, through Lumo's own [media library](../streaming/media/src
 of it has run on the TV yet, and each service decides whether it accepts a changed TV. Netflix
 and YouTube were programs of their own.
 
+In Hub such an app is like a web app: a card, a lock, a start from a phone, and Home always
+leaves it. Back stays inside the app. [`streaming.rs`](../line/src/streaming.rs) describes the
+list of apps and how the base starts one. The app and Google's receiver draw into the same frames
+of one screen layer. So the receiver rests while a streaming app is open, and nobody can cast to
+the TV until it is closed.
+
 **Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
 Tubi falls under it, because 15 of 18 films from its front page needed a license. Its live TV and
 open films also played in the Web Engine's version on a computer, but opening the page would take

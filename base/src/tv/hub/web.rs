@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! This state owns no process. Each visit to a web page has one fresh ticket,
 //! independent of the changing presentation tickets for overlays and keys.
+//! `streaming` has what is different for an app that draws on a layer of its own.
 use super::{Key, Row, Tv, Value};
 use crate::keyboard::{Keyboard, Typed};
 use crate::view::WebView;
@@ -8,6 +9,9 @@ use lumo_line::page::Page;
 use lumo_line::web::{App, CHECK, Frame, LIMIT, valid_id, valid_title};
 use lumo_line::web::{Input as Command, MAX_TEXT};
 use std::time::{Duration, Instant};
+
+/// Where the card of an app leads. Only the local inventory makes it work, see `web_offers`.
+pub(super) const LINK: &str = "tv.web";
 
 /// A local confirmation sheet. Neither a web page nor the optional
 /// Hub process can supply the target, confirmation or owner command.
@@ -63,6 +67,17 @@ impl Visit {
             picture: WebView::Opening,
         }
     }
+    pub(super) fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// The picture of the app is on the layer below from now on. False if that is nothing new.
+    pub(super) fn show_below(&mut self) -> bool {
+        self.until = None;
+        self.received = 1;
+        std::mem::replace(&mut self.picture, WebView::Below) != WebView::Below
+    }
+
     pub(super) fn shown(&self) -> bool {
         self.shown != 0 && valid_id(&self.id)
     }
@@ -168,6 +183,7 @@ impl Tv {
         let has_pin = self.has_pin();
         let enabled = self.player_enabled();
         let desktop = self.offers_desktop();
+        let streaming = &self.streaming;
         let Some(visit) = &mut self.hub else { return };
         if !std::mem::take(&mut visit.read_web)
             || !matches!(visit.name.as_str(), "apps" | super::ROOT | "edit")
@@ -179,7 +195,7 @@ impl Tv {
         }
         // The inventory can come while the desktop is already back on the screen.
         if visit.has_cards() {
-            visit.fill_cards(enabled, desktop, installed.unwrap_or_default());
+            visit.fill_cards(enabled, desktop, installed.unwrap_or_default(), streaming);
             return;
         }
         // On returning from an app, its own logout may have removed the
@@ -193,6 +209,7 @@ impl Tv {
         });
         visit.web_offers.clear();
         let Some(apps) = installed else {
+            visit.offer_streaming(streaming);
             visit.offer_player(enabled);
             visit.offer_desktop(desktop);
             visit.offer_locks(has_pin);
@@ -211,7 +228,7 @@ impl Tv {
                 help: help.into(),
                 obstacle: String::new(),
                 value: Value::Page {
-                    id: "tv.web".into(),
+                    id: LINK.into(),
                     summary: detail.into(),
                 },
                 art: String::new(),
@@ -262,6 +279,7 @@ impl Tv {
                 progress: None,
             });
         }
+        visit.offer_streaming(streaming);
         visit.offer_player(enabled);
         visit.offer_desktop(desktop);
         visit.offer_locks(has_pin);
@@ -495,10 +513,11 @@ impl Tv {
         if key == Key::Back {
             // Grant one Back to the displayed inner screen. If the app
             // stalls or ignores it, another Back still closes the visit.
+            // A streaming app gets every Back.
             if let Some(web) = &mut visit.web
                 && visit.presented
                 && web.until.is_none()
-                && std::mem::take(&mut web.back_inside)
+                && (std::mem::take(&mut web.back_inside) || web.picture == WebView::Below)
             {
                 web.key = Some(Command::Key(b'B'));
                 return;
@@ -573,16 +592,29 @@ impl Tv {
             visit.read_web = true;
             return;
         }
-        if let Some(visit) = &mut self.hub
-            && visit.web.as_ref().is_some_and(|w| w.ticket == ticket)
-        {
-            visit.web = None;
+        let is_streaming = self.streaming_open();
+        if self.close_web(ticket) {
+            let words = match is_streaming {
+                true => super::streaming::CLOSED,
+                false => "The web app closed. Try opening it again.",
+            };
+            self.say(words, now);
+        }
+    }
+
+    /// The Hub comes back, unless the app of this visit is gone already.
+    pub(super) fn close_web(&mut self, ticket: u64) -> bool {
+        let Some(visit) = &mut self.hub else {
+            return false;
+        };
+        let is_open = visit.web.take_if(|web| web.ticket == ticket).is_some();
+        if is_open {
             visit.card_keep();
             visit.read_web = true;
             visit.presented = false;
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
-            self.say("The web app closed. Try opening it again.", now);
         }
+        is_open
     }
 }
 

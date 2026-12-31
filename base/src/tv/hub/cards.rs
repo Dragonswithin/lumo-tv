@@ -144,7 +144,13 @@ impl Visit {
         matches!(self.name.as_str(), ROOT | "edit") && self.player.is_none()
     }
 
-    pub(super) fn fill_cards(&mut self, enabled: bool, desktop: bool, apps: &[App]) {
+    pub(super) fn fill_cards(
+        &mut self,
+        enabled: bool,
+        desktop: bool,
+        apps: &[App],
+        streaming: &[App],
+    ) {
         let keep = self.cards.wanted.take();
         let rows = &mut self.page.rows;
         // Inventory can change while the owner has the TV menu open.
@@ -175,13 +181,16 @@ impl Visit {
             .iter()
             .position(|row| row.id == "store")
             .unwrap_or(rows.len());
-        for app in apps.iter().filter(|app| app.enabled).take(LIMIT) {
+        let kind = |app: &App| if app.online { "Web app" } else { "Offline app" };
+        let apps = apps.iter().filter(|app| app.enabled).take(LIMIT);
+        let apps = apps.map(|app| (app, kind(app)));
+        let streaming = streaming.iter().map(|app| (app, super::streaming::KIND));
+        for (app, help) in apps.chain(streaming) {
             let id = format!("web.{}", app.id);
             if !valid_id(&app.id) || !valid_title(&app.name) || self.web_offers.contains(&id) {
                 continue;
             }
-            let help = if app.online { "Web app" } else { "Offline app" };
-            rows.insert(at, link(&id, &app.name, "tv.web", "Ready", help));
+            rows.insert(at, link(&id, &app.name, super::web::LINK, "Ready", help));
             self.web_offers.push(id);
             at += 1;
         }

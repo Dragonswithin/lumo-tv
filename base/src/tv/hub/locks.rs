@@ -62,7 +62,7 @@ impl Visit {
             return None;
         }
         match target {
-            "tv.web" if row.id.starts_with("web.") => Some(row.id.clone()),
+            super::web::LINK if row.id.starts_with("web.") => Some(row.id.clone()),
             "tv.account" => Some(format!("web.{}", row.id.strip_prefix("account.")?)),
             _ => None,
         }
