@@ -159,3 +159,24 @@ fn questions_that_do_not_fit_get_a_no() {
     helper.end();
     assert_eq!(*calls.borrow(), ["free"]);
 }
+
+#[test]
+fn the_channels_are_looked_for_until_the_signed_program_has_made_both() {
+    let mut looks = Vec::new();
+    let found = channels(
+        |number| {
+            looks.push(number);
+            // The first one comes a little before the other.
+            match looks.len() {
+                0..=2 => 0,
+                4 => 0,
+                _ => number as usize,
+            }
+        },
+        Duration::from_secs(5),
+    );
+    assert_eq!(found, [SLOT as usize, REPLIES as usize]);
+    assert_eq!(looks, [SLOT, REPLIES].repeat(3));
+    // One that never comes is a 0, and nothing is sent there.
+    assert_eq!(channels(|_| 0, Duration::ZERO), [0, 0]);
+}

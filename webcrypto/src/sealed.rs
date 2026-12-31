@@ -24,12 +24,18 @@ use std::fmt::Arguments;
 use std::fs;
 use std::io::{Error, Result, Write};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 
 /// The word that asks for this, and the name of the process.
 const WORD: &CStr = c"webcrypto";
 const NAME: &CStr = c"lumo-webcrypto";
 /// The TV's log is small.
 const LINES: u32 = 100;
+/// How long the signed program may take to begin, and how often to look. The original looks once, right
+/// after loading. A person waits for the first picture meanwhile, so more makes no sense.
+const BEGINNING: Duration = Duration::from_secs(2);
+const LOOK_AGAIN: Duration = Duration::from_millis(5);
 /// The orders that the driver of the chip's memory takes besides those of `filter`: get, give back,
 /// begin, the address, the caches, which processor this is and whether the other is there.
 #[cfg_attr(not(target_arch = "arm"), allow(dead_code))]
@@ -331,13 +337,28 @@ fn run(folder: &CStr, program: &CStr) -> Result<()> {
     Ok(())
 }
 
+/// The signed program's two channels, or 0 for one that has not come in time. It makes them itself when
+/// it begins, so there are none before it is loaded.
+fn channels(mut look: impl FnMut(u32) -> usize, time: Duration) -> [usize; 2] {
+    let start = Instant::now();
+    loop {
+        let found = [look(SLOT), look(REPLIES)];
+        if !found.contains(&0) || start.elapsed() >= time {
+            return found;
+        }
+        sleep(LOOK_AGAIN);
+    }
+}
+
 type Open0 = unsafe extern "C" fn() -> c_int;
 
 /// The maker's functions, with what was opened for them.
 struct Chip {
     gbus: usize,
     file: c_int,
+    /// Both are 0 as long as no signed program is loaded.
     channels: [usize; 2],
+    lookup: unsafe extern "C" fn(usize, u32) -> usize,
     malloc: unsafe extern "C" fn(usize) -> *mut u8,
     address: unsafe extern "C" fn(*const u8) -> u32,
     free: unsafe extern "C" fn(*mut u8),
@@ -402,8 +423,6 @@ impl Chip {
             let gbus_open: unsafe extern "C" fn(usize) -> usize = find(folder, LLAD, "gbus_open")?;
             let armorgate_open: Open0 = find(folder, GATE, "armorgate_open")?;
             let begin: Open0 = find(folder, MEMORY, "Trid_Util_CPUComm_Init")?;
-            let lookup: unsafe extern "C" fn(usize, u32) -> usize =
-                find(folder, CHANNEL, "channel_lookup")?;
             let llad = llad_open(c"/dev/hidtvreg".as_ptr());
             let gbus = if llad == 0 { 0 } else { gbus_open(llad) };
             let file = armorgate_open();
@@ -414,7 +433,8 @@ impl Chip {
             Ok(Self {
                 gbus,
                 file,
-                channels: [lookup(gbus, SLOT), lookup(gbus, REPLIES)],
+                channels: [0; 2],
+                lookup: find(folder, CHANNEL, "channel_lookup")?,
                 malloc: find(folder, MEMORY, "Trid_Util_CPUComm_Malloc")?,
                 address: find(folder, MEMORY, "Trid_Util_CPUComm_Convert2PhyAddr")?,
                 free: find(folder, MEMORY, "Trid_Util_CPUComm_Free")?,
@@ -440,16 +460,38 @@ impl Maker for Chip {
         unsafe { (self.free)(memory) };
     }
     fn load(&mut self, address: u32, length: usize, slot: u32) -> u32 {
-        unsafe { (self.load)(self.file, address, length, slot) }
+        let result = unsafe { (self.load)(self.file, address, length, slot) };
+        if result == OK {
+            let start = Instant::now();
+            let (lookup, gbus) = (self.lookup, self.gbus);
+            self.channels = channels(|number| unsafe { lookup(gbus, number) }, BEGINNING);
+            let there = self
+                .channels
+                .map(|it| if it == 0 { "missing" } else { "there" });
+            let took = start.elapsed().as_millis();
+            say(format_args!(
+                "after {took} ms: channel {}, replies {}",
+                there[0], there[1]
+            ));
+        }
+        result
     }
     fn unload(&mut self, slot: u32) -> u32 {
+        self.channels = [0; 2];
         unsafe { (self.unload)(self.file, slot) }
     }
+    // The maker's library takes 0 for a channel at the chip's address 0 and would write there.
     fn send(&mut self, _channel: u32, order: &[u32; ORDER]) -> u32 {
-        unsafe { (self.send)(self.gbus, self.channels[0], order.as_ptr(), 16) }
+        match self.channels[0] {
+            0 => FAILED,
+            channel => unsafe { (self.send)(self.gbus, channel, order.as_ptr(), 16) },
+        }
     }
     fn get(&mut self, _channel: u32, reply: &mut [u32; ORDER]) -> u32 {
-        unsafe { (self.get)(self.gbus, self.channels[1], reply.as_mut_ptr(), 16) }
+        match self.channels[1] {
+            0 => FAILED,
+            channel => unsafe { (self.get)(self.gbus, channel, reply.as_mut_ptr(), 16) },
+        }
     }
 }
 
