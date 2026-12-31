@@ -11,8 +11,8 @@ use lumo_base::worker::{Job, MovieSource};
 use lumo_line::cast::media::Link;
 use lumo_line::cast::memory::Memory;
 use lumo_line::cast::seal::Opener;
-use lumo_line::streaming::{MEDIA, OPEN, OPENER, PICTURES, PROGRAM};
-use lumo_line::web::{App, Message};
+use lumo_line::streaming::{App, MEDIA, OPEN, OPENER, PICTURES, PROGRAM};
+use lumo_line::web::{self, Message};
 use std::io::{Error, ErrorKind, Read, Result};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 /// How long the receiver may take to end. `parts` kills it before that.
 const RECEIVER: Duration = Duration::from_secs(10);
 /// How long the program may take from the end of its output to its own.
-const LAST: Duration = Duration::from_secs(1);
+pub(super) const LAST: Duration = Duration::from_secs(1);
 
 /// What a visit needs of the rest of Base.
 #[derive(Clone)]
@@ -61,8 +61,8 @@ impl Chips {
     }
 }
 
-/// The streaming apps on this TV. A web app of the same name comes first.
-pub(super) fn installed(web: &[App]) -> Vec<App> {
+/// The streaming apps on this TV, for both browsers. A web app of the same name comes first.
+pub(super) fn installed(web: &[web::App]) -> Vec<App> {
     let mut apps = lumo_line::streaming::installed();
     apps.retain(|app| web.iter().all(|other| other.id != app.id));
     apps

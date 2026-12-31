@@ -95,14 +95,14 @@ impl Inventory {
     }
 
     /// They come beside the web apps. A web app of the same name stays, as in the Hub.
-    fn with_streaming(mut self, apps: Vec<web::App>) -> Self {
+    fn with_streaming(mut self, apps: Vec<streaming::App>) -> Self {
         for app in apps {
             let id = format!("web.{}", app.id);
             if self.apps.iter().all(|other| other.id != id) {
                 self.apps.push(App {
                     id,
                     name: app.name,
-                    enabled: app.enabled,
+                    enabled: true,
                 });
             }
         }
@@ -308,12 +308,13 @@ mod tests {
 
     #[test]
     fn streaming_apps_are_web_apps_for_a_phone() {
-        let app = |id: &str, name: &str| web::App {
+        let app = |id: &str, name: &str| streaming::App {
             id: id.into(),
             name: name.into(),
-            enabled: true,
-            online: true,
-            saved_login: false,
+            start: String::new(),
+            hosts: Vec::new(),
+            browser: streaming::Browser::Lumo,
+            size: streaming::Size::Hd,
         };
         let mut found = Inventory::default();
         found.apps.push(App {

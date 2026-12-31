@@ -20,6 +20,7 @@ use lumo_base::clients::FOLDER;
 use lumo_base::dolby;
 use lumo_base::note;
 use lumo_base::tv::{Package, PackageEnd, Tv};
+use lumo_line::streaming::Browser;
 use lumo_line::web::{self, EXTRAS, Input, Message, PROGRAM};
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -253,9 +254,12 @@ impl Player {
                 tv.packages_found(list.as_ref().map(installed));
                 self.listed = Some(list.clone());
             }
-            tv.streaming_found(streaming::installed(list.as_deref().unwrap_or_default()));
+            let services = streaming::installed(list.as_deref().unwrap_or_default());
+            let has_apps = list.iter().flatten().any(|app| app.enabled)
+                || services.iter().any(|app| app.browser == Browser::Lumo);
+            tv.streaming_found(services);
             tv.web_offers(list.as_deref());
-            if is_hub_open && list.is_some_and(|list| list.iter().any(|app| app.enabled)) {
+            if is_hub_open && has_apps {
                 self.get_ready();
             }
         }
@@ -276,12 +280,13 @@ impl Player {
         }
         let events = self.events.clone();
         let chips = self.is_streaming.then(|| self.chips.clone());
+        let may_close_itself = tv.may_close_itself();
         let task = thread::Builder::new()
             .name("web visit".into())
             .spawn(move || {
                 let end = match chips {
                     Some(chips) => streaming::visit(&events, chips, ticket, &name, keys),
-                    None => visit(&events, ticket, &name, keys).map(|()| false),
+                    None => visit(&events, ticket, &name, keys, may_close_itself),
                 };
                 let is_over = end.unwrap_or(false);
                 let _ = events.send(super::Event::Web(Event::Closed(ticket, is_over)));
@@ -302,9 +307,17 @@ fn learned() -> &'static str {
     }
 }
 
-fn visit(events: &Sender<super::Event>, ticket: u64, id: &str, keys: Visit) -> io::Result<()> {
+/// Stay with the app until its end. True if somebody has left it or it has closed itself. Only an app
+/// of the streaming list may do that, so the end of any other one is a failure.
+fn visit(
+    events: &Sender<super::Event>,
+    ticket: u64,
+    id: &str,
+    keys: Visit,
+    may_close_itself: bool,
+) -> io::Result<bool> {
     if keys.is_over() {
-        return Ok(());
+        return Ok(may_close_itself);
     }
     let films = events.clone();
     let take = move |film| {
@@ -362,12 +375,18 @@ fn visit(events: &Sender<super::Event>, ticket: u64, id: &str, keys: Visit) -> i
                 }
             }
         });
+    let mut end = None;
     if let Ok(reader) = reader {
         child::pass_keys(&keys, input, &mut child, || reader.is_finished());
+        if may_close_itself && !keys.is_over() {
+            end = child::wait(&mut child, streaming::LAST)?;
+        }
     }
+    let is_left = keys.is_over() || end.is_some_and(|end| end.success());
     // A key that comes now ends the visit on the screen at once.
     drop(keys.receive);
-    child::end(child)
+    child::end(child)?;
+    Ok(may_close_itself && is_left)
 }
 
 #[cfg(test)]

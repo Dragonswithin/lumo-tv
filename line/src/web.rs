@@ -504,6 +504,15 @@ pub fn ready(root: &Path) -> bool {
             .is_ok_and(|m| m.is_file() && m.len() == 64)
 }
 
+/// Whether the launcher in the folder `engine` has this word in it. An engine from before ignores a
+/// word that it does not know, so somebody has to ask first.
+pub fn knows(engine: &Path, word: &str) -> Result<bool> {
+    let launcher = fs::read(engine.join("launch"))?;
+    Ok(launcher
+        .windows(word.len())
+        .any(|part| part == word.as_bytes()))
+}
+
 /// Existing file used only for an advisory lock. A manager signals an
 /// idle native menu renderer here before trying the actual tree lease
 /// again. No writer can change the installation without that lease.

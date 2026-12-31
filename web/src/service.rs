@@ -10,7 +10,7 @@
 //! network process reach those ports, and nothing else at home.
 use crate::visit;
 use lumo_line::marks::Versions;
-use lumo_line::streaming::{ANSWERS, App, Browser, FOLDER, PROGRAM, apps};
+use lumo_line::streaming::{ANSWERS, App, Browser, FOLDER, PROGRAM, TV_PAGE, apps};
 use std::fs::OpenOptions;
 use std::io::{Error, Result};
 use std::path::Path;
@@ -18,9 +18,6 @@ use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-/// How `web/runtime/launch.c` hears the size of the page and the words for the browser's name. The
-/// value is an argument of the viewer, in the form that `web/runtime/service.h` reads.
-pub(super) const TV_PAGE: &str = "LUMO_WEB_TV";
 const TICK: Duration = Duration::from_millis(100);
 /// How long the launcher may take to end its processes.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -30,7 +27,7 @@ pub(super) fn find(id: &str) -> Option<App> {
     apps.find(|app| app.id == id && app.browser == Browser::Lumo)
 }
 
-/// The value of `TV_PAGE`.
+/// The value of `TV_PAGE`, in the form that `web/runtime/service.h` reads.
 fn page(app: &App, versions: &Versions) -> String {
     let marks = versions.user_agent().unwrap_or_default();
     format!("LUMO_TV={}{marks}", app.size.pixels().0)

@@ -188,7 +188,7 @@ pub struct Tv {
     desktop: hub::Desktop,
     packages: hub::Packages,
     /// The apps of the optional extra, as of the last look.
-    streaming: Vec<lumo_line::web::App>,
+    streaming: Vec<lumo_line::streaming::App>,
     /// Distinguish replies even across an exit, switch or quick standby.
     hub_ticket: u64,
     /// Outlives the visit, so that the next one can go on.

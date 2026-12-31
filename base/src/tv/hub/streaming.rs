@@ -3,17 +3,20 @@
 //! them.
 //!
 //! To a person they are web apps, so `web` has their visit too: the card, the lock, the start from
-//! a phone, the keys and the time to open. This file has what is different. Such an app draws on
-//! the layer below the menu, like the Cast receiver, so Base only keeps its own layer clear. Back
-//! belongs to the app from its first picture on, because its pages lead back by themselves. Home
-//! always leaves it. The receiver uses the same layer and the same frames, so it rests as long as
-//! `streaming_open` says so, see `parts`.
+//! a phone, the keys and the time to open. This file has what is different. Back belongs to the app
+//! from its first picture on, because its pages lead back by themselves. Home always leaves it.
+//!
+//! An app in the TV's own browser draws on the layer below the menu, like the Cast receiver, so Base
+//! only keeps its own layer clear. The receiver uses the same layer and the same frames, so it rests
+//! as long as `streaming_open` says so, see `parts`. An app in the Web Engine sends its pictures like
+//! any web app, and the receiver stays.
 use super::{Row, Tv, Value};
-use lumo_line::web::App;
+use lumo_line::streaming::{App, Browser};
 
 pub(super) const KIND: &str = "Streaming app";
 const HELP: &str =
     "Runs in the browser that came with this TV. Back works inside the app. Exit opens Lumo Hub.";
+const HELP_LUMO: &str = "Runs in Lumo Web Engine. Back works inside the app. Exit opens Lumo Hub.";
 /// Also for an app that did not open in time.
 pub(super) const CLOSED: &str = "The app closed. Try opening it again.";
 
@@ -30,9 +33,13 @@ impl super::Visit {
                 id: super::web::LINK.into(),
                 summary: "Online".into(),
             };
+            let help = match app.browser {
+                Browser::Original => HELP,
+                Browser::Lumo => HELP_LUMO,
+            };
             self.page
                 .rows
-                .push(Row::new(&id, &app.name, value).with_help(HELP));
+                .push(Row::new(&id, &app.name, value).with_help(help));
         }
     }
 }
@@ -43,14 +50,21 @@ impl Tv {
         self.streaming = apps;
     }
 
-    pub(super) fn is_streaming(&self, id: &str) -> bool {
-        self.streaming.iter().any(|app| app.id == id)
+    /// The app of the list that is open, also while a menu is over it. It may still be starting.
+    fn service_open(&self) -> Option<&App> {
+        let web = self.hub.as_ref()?.web.as_ref()?;
+        self.streaming.iter().find(|app| app.id == web.id())
     }
 
-    /// Whether such an app is open, also while a menu is over it. It may still be starting.
+    /// Whether the TV's own browser is open and needs the layer below.
     pub fn streaming_open(&self) -> bool {
-        let web = self.hub.as_ref().and_then(|visit| visit.web.as_ref());
-        !self.asleep && web.is_some_and(|web| self.is_streaming(web.id()))
+        let app = self.service_open();
+        !self.asleep && app.is_some_and(|app| app.browser == Browser::Original)
+    }
+
+    /// Whether an app of the list is open. It may close itself.
+    pub fn may_close_itself(&self) -> bool {
+        self.service_open().is_some()
     }
 
     /// Its first picture is on the layer below.
@@ -73,7 +87,7 @@ impl Tv {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::input::Input;
     use crate::keys::Key;
@@ -82,16 +96,17 @@ mod tests {
     use crate::settings::cast::GOOGLE_TERMS;
     use crate::settings::general::{HUB, NETWORK};
     use crate::view::WebView;
-    use lumo_line::web::Input as Command;
+    use lumo_line::web::{App as WebApp, Input as Command};
     use std::time::Instant;
 
-    fn app(id: &str) -> App {
+    pub(in crate::tv::hub) fn app(id: &str, name: &str) -> App {
         App {
             id: id.into(),
-            name: "Films".into(),
-            enabled: true,
-            online: true,
-            saved_login: false,
+            name: name.into(),
+            start: String::new(),
+            hosts: Vec::new(),
+            browser: Browser::Original,
+            size: Default::default(),
         }
     }
 
@@ -101,7 +116,7 @@ mod tests {
     }
 
     /// A TV with a page of the Hub and what is installed.
-    fn tv(name: &str, web: Option<&[App]>, streaming: &[App], now: Instant) -> Tv {
+    fn tv(name: &str, web: Option<&[WebApp]>, streaming: &[App], now: Instant) -> Tv {
         let mut tv = Tv::new(Settings::default(), now);
         tv.found(vec![&HUB, &NETWORK, &GOOGLE_TERMS]);
         tv.select_hub(now);
@@ -122,7 +137,7 @@ mod tests {
 
     /// Somebody has opened the app on the page of all apps.
     fn open(now: Instant) -> (Tv, u64) {
-        let mut tv = tv("apps", None, &[app("films")], now);
+        let mut tv = tv("apps", None, &[app("films", "Films")], now);
         let at = row(&tv, "web.films");
         tv.hub.as_mut().unwrap().focus = at;
         tv.presented(&scene(&tv, false));
@@ -142,10 +157,17 @@ mod tests {
     #[test]
     fn a_card_and_a_row_are_there_only_with_the_extra() {
         let now = Instant::now();
+        let photos = WebApp {
+            id: "photos".into(),
+            name: "Photos".into(),
+            enabled: true,
+            online: true,
+            saved_login: false,
+        };
         for name in ["apps", "watch"] {
-            for web in [None, Some(&[app("photos")][..])] {
+            for web in [None, Some(&[photos.clone()][..])] {
                 assert_eq!(row(&tv(name, web, &[], now), "web.films"), None);
-                let with = tv(name, web, &[app("films")], now);
+                let with = tv(name, web, &[app("films", "Films")], now);
                 assert!(row(&with, "web.films").is_some(), "{name}");
                 assert_eq!(row(&with, "web.photos").is_some(), web.is_some());
             }
@@ -213,6 +235,22 @@ mod tests {
         tv.check_hub_time(tv.hub_deadline().unwrap());
         assert!(tv.web_visit().is_none());
         assert_eq!(scene(&tv, false).notice.as_deref(), Some(CLOSED));
+    }
+
+    #[test]
+    fn an_app_in_the_web_engine_leaves_the_layer_below_to_the_receiver() {
+        let now = Instant::now();
+        let (mut tv, ticket) = open(now);
+        tv.streaming[0].browser = Browser::Lumo;
+        assert!(!tv.streaming_open() && tv.may_close_itself());
+        // It closes itself without a word, and a failure has the same sentence as in the other browser.
+        let mut failed = open(now).0;
+        failed.streaming[0].browser = Browser::Lumo;
+        tv.web_left(ticket);
+        assert!(tv.web_visit().is_none() && scene(&tv, false).notice.is_none());
+        failed.web_stopped(failed.web_visit().unwrap(), now);
+        assert_eq!(scene(&failed, false).notice.as_deref(), Some(CLOSED));
+        assert!(!failed.may_close_itself());
     }
 
     #[test]

@@ -10,7 +10,7 @@ use super::{Key, Place, Row, Tv, Value, Visit};
 use crate::language;
 use crate::view::PlayerLayout;
 use lumo_line::hub::STREAMING;
-use lumo_line::web::App;
+use lumo_line::streaming::App;
 
 /// All of them. OK opens one.
 pub(crate) const ALL: &str = "streaming";
@@ -159,6 +159,7 @@ impl Tv {
 #[cfg(test)]
 mod tests {
     use super::super::ROOT;
+    use super::super::streaming::tests::app;
     use super::*;
     use crate::screen::scene;
     use crate::settings::Settings;
@@ -166,16 +167,6 @@ mod tests {
     use lumo_line::hub::Sockets;
     use lumo_line::page::{Order, Page};
     use std::time::Instant;
-
-    fn app(id: &str, name: &str) -> App {
-        App {
-            id: id.into(),
-            name: name.into(),
-            enabled: true,
-            online: true,
-            saved_login: false,
-        }
-    }
 
     /// The first page of a Hub with these apps, as after its program has answered.
     fn tv(apps: Vec<App>, now: Instant) -> Tv {

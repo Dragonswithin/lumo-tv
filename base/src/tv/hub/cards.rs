@@ -3,7 +3,7 @@
 //! Player, Desktop, installed Web apps, device names and the current source.
 use super::{Input, Key, Move, Page, ROOT, Row, Tv, Value, Visit, hub, player, services};
 use crate::language;
-use lumo_line::streaming::is_name;
+use lumo_line::streaming::{self, is_name};
 use lumo_line::web::{App, LIMIT, valid_id};
 use std::time::Instant;
 
@@ -150,7 +150,7 @@ impl Visit {
         enabled: bool,
         desktop: bool,
         apps: &[App],
-        streaming: &[App],
+        streaming: &[streaming::App],
         has_more: bool,
     ) {
         let keep = self.cards.wanted.take();
@@ -185,14 +185,15 @@ impl Visit {
             .unwrap_or(rows.len());
         let kind = |app: &App| if app.online { "Web app" } else { "Offline app" };
         let apps = apps.iter().filter(|app| app.enabled).take(LIMIT);
-        let apps = apps.map(|app| (app, kind(app)));
-        let streaming = streaming.iter().map(|app| (app, super::streaming::KIND));
-        for (app, help) in apps.chain(streaming) {
-            let id = format!("web.{}", app.id);
-            if !valid_id(&app.id) || !is_name(&app.name) || self.web_offers.contains(&id) {
+        let apps = apps.map(|app| (&app.id, &app.name, kind(app)));
+        let streaming = streaming.iter();
+        let streaming = streaming.map(|app| (&app.id, &app.name, super::streaming::KIND));
+        for (app, name, help) in apps.chain(streaming) {
+            let id = format!("web.{app}");
+            if !valid_id(app) || !is_name(name) || self.web_offers.contains(&id) {
                 continue;
             }
-            rows.insert(at, link(&id, &app.name, super::web::LINK, "Ready", help));
+            rows.insert(at, link(&id, name, super::web::LINK, "Ready", help));
             self.web_offers.push(id);
             at += 1;
         }

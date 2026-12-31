@@ -599,7 +599,7 @@ impl Tv {
             visit.read_web = true;
             return;
         }
-        let is_streaming = self.streaming_open();
+        let is_streaming = self.may_close_itself();
         if self.close_web(ticket) {
             let words = match is_streaming {
                 true => super::streaming::CLOSED,

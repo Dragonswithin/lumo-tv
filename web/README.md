@@ -361,6 +361,9 @@ the second. [`usb.rs`](src/usb.rs) has both, with the reasons in their exit stat
   closes it.
 - If the service can't be reached, the app closes and Hub says so.
 
+Hub shows such a service among the other streaming apps, as soon as the TV has `lumo-streaming` and an
+engine whose launcher knows `LUMO_WEB_TV`. With an older engine it stays hidden.
+
 The script needs an engine whose WebKit lets a page with https load it from the TV itself. Without
 that the page opens, but many stop at their logo.
 

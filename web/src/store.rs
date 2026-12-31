@@ -5,7 +5,8 @@ use crate::app_update::unfinished;
 use crate::package::{App, Progress, Receipt, Upgrade, read_small, require};
 use crate::seen::Seen;
 use crate::service;
-use lumo_line::web::{self, APPS, CHECK, ENGINE, HIDDEN, LIMIT};
+use lumo_line::streaming::TV_PAGE;
+use lumo_line::web::{self, APPS, CHECK, ENGINE, HIDDEN, LIMIT, knows};
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, BufRead, Error, ErrorKind, Read, Result};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
@@ -676,10 +677,7 @@ impl<'a> Store<'a> {
             if !folder.try_exists()?
                 && let Some(app) = service::find(id)
             {
-                require(
-                    knows(&dir, service::TV_PAGE)?,
-                    "this app needs a newer Web Engine",
-                )?;
+                require(knows(&dir, TV_PAGE)?, "this app needs a newer Web Engine")?;
                 return service::open(launch, &app);
             }
             check_folder(folder.parent().unwrap())?;
@@ -714,14 +712,6 @@ impl<'a> Store<'a> {
 
 /// How `web/runtime/launch.c` hears the address that an app `opens`.
 pub(crate) const WEBSITE: &str = "LUMO_WEB_OPENS";
-
-/// Whether the launcher of this engine has the `name` of such a word in it.
-fn knows(engine: &Path, name: &str) -> Result<bool> {
-    let launcher = fs::read(engine.join("launch"))?;
-    Ok(launcher
-        .windows(name.len())
-        .any(|part| part == name.as_bytes()))
-}
 
 #[cfg(test)]
 mod website_tests {

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What Base and `lumo-streaming` agree on. That program shows one app at a time in the browser
 //! that the TV was made with, for films that need the TV's licensed path. It is an optional extra.
-//! Without its program, its list or the browser's files of the original, nothing of it shows on the TV.
+//! Without its program or its list, nothing of it shows on the TV, and without the files of the browser
+//! that an app needs, that app does not.
 //!
 //! The list is Lumo's own and comes with the extra: a file with one flat JSON object per line, such
 //! as `{"id":"test","name":"Test","start":"https://a.example/tv","hosts":"a.example b.example"}`.
@@ -23,7 +24,7 @@
 //! once the first picture is on the screen. The end of the input or SIGTERM ends the app. If it
 //! has closed itself, the exit status is 0.
 use crate::json::Value;
-use crate::web::{service_host, valid_id, valid_title};
+use crate::web::{self, service_host, valid_id, valid_title};
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Read, Result};
 use std::os::unix::fs::OpenOptionsExt;
@@ -39,6 +40,9 @@ pub const OPEN: &str = "open";
 /// The first word for the server of the helper script, which both browsers need, and then the
 /// version of the TV's first system. It serves until its parent ends, see `streaming/src/answers.rs`.
 pub const ANSWERS: &str = "answers";
+/// How `web/runtime/launch.c` hears the size of a page of this list and the words for the browser's
+/// name. An engine without this word cannot open such a page.
+pub const TV_PAGE: &str = "LUMO_WEB_TV";
 pub const MEDIA: &str = "LUMO_STREAMING_MEDIA";
 pub const PICTURES: &str = "LUMO_STREAMING_PICTURES";
 /// The number of the file from `cast::seal::Opener::pair` for the process with the sealed part of
@@ -129,24 +133,31 @@ fn is_complete() -> bool {
     Path::new(IMAGE).is_file() && LIBRARIES.iter().all(library)
 }
 
-/// The apps that this TV has now, as the Hub knows them. None of them can be turned off alone.
-pub fn installed() -> Vec<crate::web::App> {
-    let is_there = Path::new(PROGRAM).is_file() && is_complete();
-    let list = if is_there {
-        apps(Path::new(FOLDER))
-    } else {
-        Vec::new()
-    };
-    // Nothing opens the others from this list yet.
-    let is_ready = |app: &App| app.browser == Browser::Original;
-    let app = |app: App| crate::web::App {
-        id: app.id,
-        name: app.name,
-        enabled: true,
-        online: true,
-        saved_login: false,
-    };
-    list.into_iter().filter(is_ready).map(app).collect()
+/// Whether the Web Engine is on this TV and can open a page of this list.
+fn has_engine() -> bool {
+    let root = Path::new(web::EXTRAS);
+    Path::new(web::PROGRAM).is_file()
+        && web::ready(root)
+        && web::knows(&root.join(web::ENGINE), TV_PAGE).unwrap_or(false)
+}
+
+/// The apps that this TV can open now. None of them can be turned off alone.
+pub fn installed() -> Vec<App> {
+    // The pages in the Web Engine need this program too, for the helper script.
+    if !Path::new(PROGRAM).is_file() {
+        return Vec::new();
+    }
+    can_open(apps(Path::new(FOLDER)), is_complete, has_engine)
+}
+
+/// Each browser is only looked for if an app needs it.
+fn can_open(mut apps: Vec<App>, original: fn() -> bool, lumo: fn() -> bool) -> Vec<App> {
+    for (browser, is_there) in [(Browser::Original, original), (Browser::Lumo, lumo)] {
+        if apps.iter().any(|app| app.browser == browser) && !is_there() {
+            apps.retain(|app| app.browser != browser);
+        }
+    }
+    apps
 }
 
 /// The apps of the list in `folder`, or none.
@@ -327,6 +338,27 @@ mod tests {
             "https://a.example/?{}",
             "a".repeat(182)
         )));
+    }
+
+    #[test]
+    fn an_app_shows_only_with_the_browser_that_it_needs() {
+        let test = App::read(TEST).unwrap();
+        let lumo = App {
+            id: "lumo".into(),
+            browser: Browser::Lumo,
+            ..test.clone()
+        };
+        let open = |original, engine| -> Vec<String> {
+            let apps = can_open(vec![test.clone(), lumo.clone()], original, engine);
+            apps.into_iter().map(|app| app.id).collect()
+        };
+        assert_eq!(open(|| true, || true), ["test", "lumo"]);
+        assert_eq!(open(|| true, || false), ["test"]);
+        assert_eq!(open(|| false, || true), ["lumo"]);
+        assert!(open(|| false, || false).is_empty());
+        // Nobody reads the files of a browser that no app needs.
+        let alone = can_open(vec![test.clone()], || true, || panic!("no app needs it"));
+        assert_eq!(alone, [test]);
     }
 
     #[test]
