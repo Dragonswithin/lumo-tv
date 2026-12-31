@@ -4,6 +4,7 @@
 **Installed and kept** `39fe327d0157` with the same Web Engine `6e339987bf8d`, December 30, 2026, 21:57 PST. Built from `22a74d41`.
 The release before it is `9aa2726e6e5c`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.2 s after the start.
 The TV first refused the update because Lumo Desktop was paused, and took it after the owner had closed it.
+[Six 4K films](lumo-player.md#a-check-of-4k-on-the-tv) in HEVC and VP9, up to 60/s with HDR10 and 80 Mbit/s, then played from USB in Player with no picture left out.
 Only for the reference TV, because it has Add a Phone. New since `9aa2726e6e5c`:
 
 - [Web apps from a USB drive](../web/README.md#install-an-app-from-a-usb-drive), under System, Apps, Web Apps. Base and `lumo-web` belong together for this.

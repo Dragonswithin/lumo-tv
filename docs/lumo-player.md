@@ -93,7 +93,7 @@ so the reader also disables replay.
 
 Use a partitioned drive or format the whole drive as one volume.
 The reference TV recognized a FAT32 volume and released it on Back.
-File playback from a physical drive is still unverified.
+On December 30, 2026 it also [played 4K films](#a-check-of-4k-on-the-tv) from it.
 
 | Drive format | Opened in the ARM guest |
 | --- | --- |
@@ -592,6 +592,23 @@ stopped two seconds after Pause, because Base took the full queue for a stuck de
 With that corrected it went on after nine seconds, jumped, paused again and ended. Player
 used at most 64 of its 128 MiB. The virtual decoder is slower than such films play and
 left out pictures, so only the TV can say whether they are smooth.
+
+**On the TV, December 30, 2026,** with `39fe327d0157`, from a FAT32 stick, each film once:
+
+| Film | Shown of all | Left out | The TV reported |
+| --- | --- | --- | --- |
+| 1 | 719 of 720 | 0 | 4K |
+| 2 | 720 of 720 | 0 | 4K 24 HDR10 |
+| 3 | 1440 of 1440 | 0 | 4K 60 HDR10 |
+| 4 | 1200 of 1200 | 0 | 4K 50 HLG, sound from the second track |
+| 5 | 960 of 960 | 0 | 4K 24 HDR10, sound from the second track |
+| 6 | 720 of 720 | 0 | 4K |
+
+The clock never waited in these runs. Film 5 then went on after a pause of ten seconds and after a
+jump in each direction, with one wait of 9 ms. Films 7 and 8 opened their pages without Play. The TV
+had 428 MB free during film 5. The owner watched: smooth and good, with click and flash at the same
+moment. Sound went to a soundbar over the optical output. A film in 4K from a server, its conversion
+and the menu over a 4K film haven't been measured on the TV.
 
 ### The high-bitrate title through Jellyfin
 
