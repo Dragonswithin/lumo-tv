@@ -176,6 +176,8 @@ PY
             "$work/films"
             cc -std=gnu11 -Wall -Wextra -Werror web/runtime/test_service.c -o "$work/service"
             "$work/service"
+            cc -std=gnu11 -Wall -Wextra -Werror web/runtime/test_random.c -o "$work/random"
+            "$work/random"
             node --check web/tv/covers.js
             node web/tv/tests/test_covers.js
             node --check web/tv/immich-login.js

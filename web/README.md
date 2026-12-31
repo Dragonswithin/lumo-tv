@@ -708,6 +708,12 @@ stores a session token and, for Jellyfin, user and client identifiers
 in a mode 0600 file. Nothing mounts this file in a web process. New
 windows and page permission requests are denied.
 
+The kernel is older than the call with which today's C library asks for random
+numbers. libgcrypt has no other way and ends its process, for example when a page
+makes an EC or RSA key or signs something. So the programs of the view, renderer
+and network process bring [their own functions](runtime/random.c), which read
+`/dev/urandom` then and give either all of the numbers or an error.
+
 This kernel cannot start WebKit's own nested child sandbox. The warning
 remains visible in the development harness. The outer launcher requires
 its own isolation checks before starting either WebKit helper. Failure

@@ -22,13 +22,15 @@ for name in ("login", "navigation", "motion", "keyboard"):
 PY
 "${cc[@]}" -static "$src/launch.c" "$src/filter.c" -o launch -lseccomp
 "${cc[@]}" -pie "$src/relay.c" -o relay
+# The libraries in the programs below get their random numbers from random.c.
+random=("$src/random.c" -Wl,--export-dynamic-symbol=getrandom,--export-dynamic-symbol=getentropy)
 "${cc[@]}" -I"$PWD" -I"$h/glib-2.0" -I"$h/wpe-1.0" -I"$h/wpe-webkit-2.0" \
     -I"$h/wpe-webkit-2.0/wpe-platform" -I"$h/libsoup-3.0" -I"$p/glib-2.0/include" \
-    -Wl,-rpath-link,"$p" -Wl,-rpath-link,"$PWD/mini/usr/lib/$v" -pie "$src/view.c" \
+    -Wl,-rpath-link,"$p" -Wl,-rpath-link,"$PWD/mini/usr/lib/$v" -pie "$src/view.c" "${random[@]}" \
     -o view -L"$p" -lWPEWebKit-2.0 -lgobject-2.0 -lglib-2.0 -lgio-2.0 -lsoup-3.0
 # The two processes of WebKit that have the library ready before the view asks for them.
 "${cc[@]}" -Wl,-rpath-link,"$p" -Wl,-rpath-link,"$PWD/mini/usr/lib/$v" -pie "$src/worker.c" \
-    -o worker -L"$p" -lWPEWebKit-2.0
+    "${random[@]}" -o worker -L"$p" -lWPEWebKit-2.0
 bash "$here/movie/build.sh"
 case "${LUMO_WEB_GPU:-off}" in
     off) ;;
