@@ -40,10 +40,10 @@ const REFERENCES_OUTSIDE: usize = 18;
 /// So many bytes are enough as well, however short their pictures last. A film in 4K with 50 Mbit/s
 /// needs a second for them, one with 100 Mbit/s half of that.
 ///
-/// The decoder's queue holds two of the largest pictures, and one can always follow. It must
-/// never be full while the movie is paused: nothing would leave it then, and the base gives a movie up
-/// when a picture finds no room for two seconds. The same bytes can wait for another input in the
-/// memory of the base, and that has to stay small, too.
+/// The decoder's queue holds two of the largest pictures, and one can always follow. It should
+/// never be full while the movie is paused: nothing leaves it then, and the rest of the pictures waits
+/// in the memory of the base. The same bytes can wait there for another input, too, and that has to
+/// stay small.
 const BYTES_OUTSIDE: usize = PICTURE;
 /// So many pictures the decoder gets in any case. Only 4K has such large ones. A store has at most 6
 /// of them, or 8 without black bars (H.265, A.4.2, up to level 5.1). One more is in work, and one

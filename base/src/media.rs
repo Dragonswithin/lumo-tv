@@ -110,8 +110,8 @@ const PLAYING: Duration = Duration::from_millis(10);
 /// A paused movie needs only occasional confirmation of its position. The
 /// receiver must still be able to stop it or seek while looking at an input.
 const HELD: Duration = Duration::from_millis(100);
-/// How long a queue may stay full, a clock stand still, or one look last. The receiver ends the
-/// movie by itself after four seconds without an answer.
+/// How long a queue may stay full, a clock stand still, or one look last. A pause does not count. The
+/// receiver ends the movie by itself after four seconds without an answer.
 const STALLED: Duration = Duration::from_secs(2);
 /// The messages of one look. In `PLAYING` time a movie needs two of them.
 const PER_LOOK: usize = 32;
@@ -611,6 +611,8 @@ impl Player {
             // These two have limits of their own.
             let waits_for_key = || self.movie.as_ref().is_some_and(Movie::waits_for_key);
             let waits_for_turn = || self.movie.as_ref().is_some_and(Movie::waits_for_turn);
+            let stands_still = self.movie.as_ref().is_some_and(Movie::can_rest);
+            let may_wait = next.may_wait(begun, stands_still);
             match result {
                 Ok(true) => bytes += length,
                 Ok(false) if is_partly_there() => {
@@ -619,11 +621,7 @@ impl Player {
                     self.lanes.put_back(next, true);
                 }
                 // Only the time between the looks counts, and not what this one has done.
-                Ok(false)
-                    if begun.saturating_duration_since(next.since) < STALLED
-                        || waits_for_key()
-                        || waits_for_turn() =>
-                {
+                Ok(false) if may_wait || waits_for_key() || waits_for_turn() => {
                     next.since += begun.elapsed();
                     self.lanes.put_back(next, false);
                 }

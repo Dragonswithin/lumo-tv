@@ -10,6 +10,7 @@
 //!
 //! `Player` fills the lanes from the connection and takes controls past them. While another input is
 //! on the screen, both lanes wait. This knows neither the connection nor the chip.
+use super::STALLED;
 use lumo_line::cast::media::{Kind, Message, PICTURE, SOUND};
 use std::collections::VecDeque;
 use std::io::{Error, Result};
@@ -180,6 +181,18 @@ pub(super) struct Next {
     number: u64,
 }
 
+impl Next {
+    /// There was no room for it in the look that began then. Whether it may go on waiting. Nothing
+    /// leaves the queues of the chip while the movie stands still in a pause. One second of a film
+    /// from a disc can fill the one for pictures, so such a time does not count.
+    pub fn may_wait(&mut self, begun: Instant, stands_still: bool) -> bool {
+        if stands_still {
+            self.since = begun;
+        }
+        begun.saturating_duration_since(self.since) < STALLED
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,6 +210,25 @@ mod tests {
             lanes.push(track, message(kind, pts)).unwrap();
         }
         lanes
+    }
+
+    #[test]
+    fn a_pause_is_no_time_in_which_a_queue_is_stuck() {
+        let mut lanes = lanes(&[Kind::Picture]);
+        let start = Instant::now();
+        let look = |lanes: &mut Lanes, begun, stands_still| {
+            lanes.look_again();
+            let mut next = lanes.next(true).unwrap();
+            let may_wait = next.may_wait(begun, stands_still);
+            lanes.put_back(next, false);
+            may_wait
+        };
+        assert!(look(&mut lanes, start, false));
+        // Ten minutes of a pause, and then the movie has as long as ever.
+        let later = start + 300 * STALLED;
+        assert!(look(&mut lanes, later, true));
+        assert!(look(&mut lanes, later + STALLED / 2, false));
+        assert!(!look(&mut lanes, later + STALLED, false));
     }
 
     /// The times of all messages in the order in which they get their turn.
