@@ -5,12 +5,24 @@
 //
 // Empty on purpose, because it would tell one TV from all others: the serial number and every other
 // number of this device, the addresses and the name of its network, and the number for
-// advertisements, with the wish not to be tracked.
+// advertisements, with the wish not to be tracked. Four services get the one number that they need,
+// and only for `getDeviceId`, see `line/src/streaming/device.rs`.
 //
 // A page that asks for another name gets `undefined`, and the name alone goes to the TV's log.
 (function () {
   'use strict';
   var TV = __TV__;
+  // The number of this TV, if this service may have it, and the hosts whose pages may. Any page can load
+  // this script, also one in a frame, and no page can change its `location` without leaving. On all
+  // others the number ends here, before anything that a page could have replaced.
+  var DEVICE = (function (given) {
+    if (given && location.protocol === 'https:') {
+      for (var i = 0; i < given.hosts.length; i++) {
+        if (given.hosts[i] === location.hostname) return given.number;
+      }
+    }
+    return '';
+  }(__DEVICE__));
   var STORE = 'lumo-store.';
   // The maker's script first asked the TV a few questions. Some pages begin to listen for its end
   // only once the script itself is there, so ours does not end at once either.
@@ -89,7 +101,7 @@
     setDeviceNameHandler: answer(TV.model),
     getModelYear: answer(String(TV.year)),
     getFirmwareVersion: answer(TV.firmware),
-    getDeviceId: answer(''),
+    getDeviceId: answer(DEVICE),
     dsn: answer(''),
     esn: answer(''),
     getMACAddress: promise(''),

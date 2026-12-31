@@ -316,6 +316,7 @@ mod tests {
             browser: streaming::Browser::Lumo,
             size: streaming::Size::Hd,
             webgl: false,
+            device: false,
         };
         let mut found = Inventory::default();
         found.apps.push(App {

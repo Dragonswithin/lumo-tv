@@ -305,6 +305,7 @@ packages out of service. Keep the processor at 800 MHz. Follow the
 * Websites of web apps: Web Engine doesn't ask `lumo-net` first whether its rules are in force, as the desktop does. If the kernel ever refuses them, such a website could reach the home network.
 * WebGL in the Web Engine: the page's process of a streaming app that asks for it may use the graphics chip through the maker's old driver, so a flaw in the driver or its kernel part is within reach of that page.
 * Streaming services in the Web Engine: the page may go on to any website with https, so it is not certain that a person still sees the service they chose. Each hears the model and the firmware version of this TV.
+* Streaming services with the number of the TV: the page's own host gets it, and so does every script from elsewhere that this page loads.
 * Streaming services in the Web Engine: what they keep, such as a sign-in, is not encrypted. The network processes of all services have the same user, and only the mounts of a visit keep them out of each other's folder.
 * Prime Video: the player of Amazon's server may reach every public website at ports 80 and 443, not only Amazon's. The TV itself and the home stay closed to it.
 * Web apps from USB: a power cut between the two renames of an update leaves the app out of Hub until the next installation brings it back.

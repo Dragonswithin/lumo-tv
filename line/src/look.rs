@@ -9,6 +9,7 @@
 //!   engine `base/src/web/page.rs`.
 //! - `MESSAGES` gets what the browser and its pages say, cleaned by `lumo-streaming messages`, see
 //!   `streaming/src/look.rs`. For Lumo's engine `web/src/service.rs` starts that.
+//!   An app that got the number of this TV has one line there and no more, see `streaming::device`.
 //! - The kernel's log gets a line every ten seconds while a film plays, see `base/src/media/watch.rs`.
 //!
 //! The files are for root alone, because the TV's own browser can see the folder. Without `look`

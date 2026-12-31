@@ -145,6 +145,7 @@ pub(super) mod tests {
             browser: Browser::Original,
             size: Default::default(),
             webgl: false,
+            device: false,
         }
     }
 

@@ -116,6 +116,7 @@ check-release-assets:
 	@python3 -BI tools/test_release_assets.py
 	@python3 -BI tools/test_unreleased.py
 	@python3 -BI tools/test_streaming_put.py
+	@python3 -BI tools/test_device_number.py
 
 test-desktop:
 	@bash desktop/build.sh test

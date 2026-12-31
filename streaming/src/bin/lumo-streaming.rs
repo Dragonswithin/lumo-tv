@@ -75,6 +75,7 @@ use cage::{SCREEN_DEVICE, check, mount};
 use lumo_line::cast::seal::{SOCKET as LICENCE, adopt};
 use lumo_line::look::{MESSAGES, WRITER};
 use lumo_line::marks::Versions;
+use lumo_line::streaming::device::{self, Given};
 use lumo_line::streaming::{self, ANSWERS, FOLDER, OPEN, OPENER};
 use program::Program;
 use shared::names::Names;
@@ -146,9 +147,7 @@ fn main() -> ExitCode {
         Some((word, _)) if word == screen::ARGUMENT => screen::run(),
         Some((word, _)) if word == MESSAGES => look::keep_messages(),
         Some((word, rest)) if word == FIRST && std::process::id() == 1 => first(rest),
-        Some((word, rest)) if word == ANSWERS => {
-            answers::run(rest.first().map_or("", String::as_str), rest.len() > 1)
-        }
+        Some((word, rest)) if word == ANSWERS => answers::run(rest),
         _ => match args.as_slice() {
             [word, server] if word == amazon::DOOR => amazon::door(server),
             [word, server] if word == amazon::way::WAY => amazon::way::run(server),
@@ -202,6 +201,7 @@ fn trial(program: Program, args: &[String], with_amazon: bool) -> ExitCode {
         address,
         options,
         with_amazon,
+        None,
     ))
 }
 
@@ -234,10 +234,17 @@ fn open(id: &str, address: Option<&str>) -> Result<()> {
     cage::check(unsafe { libc::dup2(log.as_raw_fd(), 2) })?;
     // Prime Video's page asks a server of Amazon's on the TV.
     let amazon = app.has_amazon();
-    show(program, FOLDER, None, &app.start, asked.as_slice(), amazon)
+    // Before the cage covers the file.
+    let given = Given::find(&app, program.user());
+    if app.device && given.is_none() {
+        eprintln!("lumo-streaming: this TV has no number for the page");
+    }
+    let (start, asked) = (&app.start, asked.as_slice());
+    show(program, FOLDER, None, start, asked, amazon, given)
 }
 
-/// Run the program on `address` until the visit ends, after `time` if it is a trial.
+/// Run the program on `address` until the visit ends, after `time` if it is a trial. Only its page hears
+/// what is `given`.
 fn show(
     program: Program,
     folder: &str,
@@ -245,6 +252,7 @@ fn show(
     address: &str,
     options: &[String],
     with_amazon: bool,
+    given: Option<Given>,
 ) -> Result<()> {
     watch::watch_for_the_end();
     // Before anything else is open, so that the numbers are free.
@@ -386,6 +394,10 @@ fn show(
     // The program's words go to a process of their own if somebody wants them. In a trial they come
     // straight to the login, but not those of a program that may name this TV.
     let kept = match &look {
+        Some(look) if given.is_some() => {
+            (&look.messages).write_all(device::UNSAID.as_bytes())?;
+            None
+        }
         Some(look) => Some(Stdio::from(look.messages.try_clone()?)),
         None if time.is_some() && program.may_name_the_tv() => Some(std::io::stderr().into()),
         None => None,
@@ -407,9 +419,13 @@ fn show(
     }
     // Only the pages in the browser ask.
     let mut answering = match program {
-        Program::Browser => Some(answer(&versions.firmware, server.is_some())?),
+        Program::Browser => {
+            let is_amazon_there = server.is_some();
+            Some(answer(&versions.firmware, is_amazon_there, given.as_ref())?)
+        }
         Program::Cobalt | Program::Netflix => None,
     };
+    drop(given);
     // From here on, the next process is the first one in a namespace of its own.
     // SAFETY: as above.
     check(unsafe { libc::unshare(libc::CLONE_NEWPID) })?;
@@ -533,14 +549,14 @@ fn zone(program: Program) -> Option<(&'static str, OsString)> {
 }
 
 /// The process that answers the pages, see `answers`.
-fn answer(firmware: &str, is_amazon_there: bool) -> Result<Child> {
-    Command::new(MYSELF)
+fn answer(firmware: &str, is_amazon_there: bool, given: Option<&Given>) -> Result<Child> {
+    let mut command = Command::new(MYSELF);
+    command
         .args([ANSWERS, firmware])
-        .args(is_amazon_there.then_some("amazon"))
+        .args(is_amazon_there.then_some(answers::AMAZON))
         .env_clear()
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .spawn()
+        .stdout(Stdio::null());
+    device::start(command, given)
 }
 
 /// What goes to `MEDIA` and `PICTURES`, as copies above all the numbers that are used here, because

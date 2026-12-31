@@ -14,7 +14,7 @@
 //! apart for Cobalt. Then the address comes from the TV's own list, see `addresses`, and an app that is
 //! not in there is absent. Every app that Lumo ships is named this way, so that none of the maker's
 //! addresses is in Lumo.
-//! Three more fields may be there:
+//! More fields may be there:
 //!
 //! - `"browser":"cobalt"` for YouTube's pages, in the TV's own program for them.
 //! - `"browser":"netflix"` for Netflix, in the TV's own program for it. That one finds its service
@@ -27,6 +27,8 @@
 //! - `"webgl":true` for a page that is drawn with WebGL and shows nothing without it. Only then may
 //!   the process of the page in the Web Engine use the graphics chip. The TV's own browser always
 //!   has WebGL, so there the word is an error.
+//! - `"device":true` for one of the four services that ask for a number of this TV, see `device`.
+//!   For any other app the word is an error.
 //!
 //! Base starts `lumo-streaming open ID` as root with an empty environment but `MEDIA` and
 //! `PICTURES`, the numbers of two open files: the connection to the TV's player, in the form of
@@ -36,6 +38,7 @@
 //! once the first picture is on the screen. The end of the input or SIGTERM ends the app. If it
 //! has closed itself, the exit status is 0.
 mod addresses;
+pub mod device;
 
 use crate::json::Value;
 use crate::web::{self, service_host, valid_id, valid_title};
@@ -160,6 +163,8 @@ pub struct App {
     pub size: Size,
     /// Whether the page may use the graphics chip.
     pub webgl: bool,
+    /// Whether the page may get the number of this TV.
+    pub device: bool,
 }
 
 /// Which browser opens an app.
@@ -331,13 +336,16 @@ impl App {
     /// `address` finds the page of a browser's number.
     fn read(line: &str, address: impl Fn(Browser, &str) -> Option<String>) -> Option<Self> {
         let mut fields = crate::json::read(line)?;
-        let webgl = match fields.iter().position(|(field, _)| field == "webgl") {
-            None => false,
-            Some(at) => match fields.swap_remove(at).1 {
-                Value::Flag(webgl) => webgl,
-                _ => return None,
-            },
+        let mut flag = |name: &str| {
+            let Some(at) = fields.iter().position(|(field, _)| field == name) else {
+                return Some(false);
+            };
+            match fields.swap_remove(at).1 {
+                Value::Flag(flag) => Some(flag),
+                _ => None,
+            }
         };
+        let (webgl, device) = (flag("webgl")?, flag("device")?);
         let mut take = |name: &str| {
             let at = fields.iter().position(|(field, _)| field == name)?;
             match fields.swap_remove(at).1 {
@@ -358,7 +366,11 @@ impl App {
             Some("1920x1080") => Size::FullHd,
             Some(_) => return None,
         };
-        let (start, hosts) = match take("number") {
+        let number = take("number");
+        if device && !device::may_ask(browser, number.as_deref()) {
+            return None;
+        }
+        let (start, hosts) = match number {
             Some(number) => {
                 let mut start = address(browser, &number)?;
                 if browser == Browser::Lumo {
@@ -384,6 +396,7 @@ impl App {
             browser,
             size,
             webgl,
+            device,
         };
         app.is_valid().then_some(app)
     }

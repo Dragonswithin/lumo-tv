@@ -25,10 +25,15 @@ pub fn end_signal() -> Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
+/// The user whose rights the program has.
+pub fn user() -> u32 {
+    // SAFETY: This only reads a number.
+    unsafe { libc::geteuid() }
+}
+
 /// Whether the program may do everything on the TV.
 pub fn is_root() -> bool {
-    // SAFETY: This only reads a number.
-    unsafe { libc::geteuid() == 0 }
+    user() == 0
 }
 
 fn check(result: libc::c_int) -> Result<()> {

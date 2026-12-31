@@ -402,8 +402,18 @@ have opened there.
   a phone, so there was nothing for the arrows to do. What comes after an account, terms or an age is
   not known, because only the person at the TV can answer that. Their films may be protected, and then
   this engine can't show them.
-- **Two of the 55** want a number of the device, which Lumo leaves empty. Without it Bloomberg's server
+- **Two of the 55** want a number of the device, see below. Without it Bloomberg's server
   plays nothing and Angel Studios shows no code to sign in with.
+
+**The number of the TV** is a random one that the first system made for itself and gave to every app. Bloomberg,
+Angel Studios, FOX One and Fox Nation ask for it. Lumo has none, and leaves the answer empty. An owner
+with a saved copy of the TV can put its own number back with
+[device_number.py](../tools/device_number.py). Then only these four get it, if their line in the list has
+`"device":true`, and only pages at the service's own host. Each of them can recognise the TV by it, and so can every script
+that such a page brings along. It is in no argument of a process, no line of a log and no message of `look`, which for such an
+app keeps only the picture. The picture has the number if the page shows it. The serial number, the network's
+address and the number for advertisements stay empty for them too. See
+[device.rs](../line/src/streaming/device.rs). Lumo's reset leaves the file on the TV.
 
 Not in the list are services that refuse, have ended or stop with an error here. TV One is one of
 them, because its own page doesn't let the arrows reach a film. Services with protected films need the

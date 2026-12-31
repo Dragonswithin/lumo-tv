@@ -10,14 +10,16 @@
 //! network process reach those ports, and nothing else at home.
 //!
 //! If somebody wants to look, see `lumo_line::look`, `lumo-streaming` also keeps what the engine and
-//! the page say, and an engine that knows `LOOK` passes on the page's console.
+//! the page say, and an engine that knows `LOOK` passes on the page's console. An app that got the number
+//! of this TV, see `lumo_line::streaming::device`, has no such messages.
 use crate::kept::{self, Kept};
 use crate::visit;
 use lumo_line::look::{Look, MESSAGES, WRITER};
 use lumo_line::marks::Versions;
+use lumo_line::streaming::device::{self, Given};
 use lumo_line::streaming::{ANSWERS, App, Browser, FOLDER, PROGRAM, TV_PAGE, apps};
 use std::fs::OpenOptions;
-use std::io::{ErrorKind, Result};
+use std::io::{ErrorKind, Result, Write};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -57,12 +59,19 @@ pub(super) fn open(mut launch: Command, app: &App) -> Result<()> {
         .env("LUMO_WEB_APP", &app.id)
         .env(super::store::WEBSITE, &app.start)
         .env(TV_PAGE, page(app, &versions));
+    let given = Given::find(app, kept::USER);
+    if app.device && given.is_none() {
+        eprintln!("Lumo Web Engine: this TV has no number for the page");
+    }
     // Most pages wait for the script in vain without it, but some do not need it.
-    let answers = answer(&versions.firmware)
+    let answers = answer(&versions.firmware, given.as_ref())
         .inspect_err(|error| eprintln!("Lumo Web Engine: no answers for the page: {error}"));
     let mut writer = None;
-    if let Some(look) = Look::find(FOLDER) {
-        match write(&look) {
+    let look = Look::find(FOLDER);
+    if let (Some(look), Some(_)) = (&look, &given) {
+        look.file(MESSAGES)?.write_all(device::UNSAID.as_bytes())?;
+    } else if let Some(look) = &look {
+        match write(look) {
             Ok((child, words)) => {
                 launch.env(LOOK_TOO, "1").stderr(words);
                 writer = Some(child);
@@ -70,6 +79,7 @@ pub(super) fn open(mut launch: Command, app: &App) -> Result<()> {
             Err(error) => eprintln!("Lumo Web Engine: no messages of the page: {error}"),
         }
     }
+    drop(given);
     let end = visit::start(launch, None).and_then(|child| watch(child, || kept.is_full()));
     if let Some(writer) = writer {
         let _ = finish(writer);
@@ -83,16 +93,16 @@ pub(super) fn open(mut launch: Command, app: &App) -> Result<()> {
 
 /// It ends with this process, see `streaming/src/answers.rs`. The names of missing calls go into the
 /// kernel's log, as in a visit of `lumo-streaming`.
-fn answer(firmware: &str) -> Result<Child> {
+fn answer(firmware: &str, given: Option<&Given>) -> Result<Child> {
     let log = OpenOptions::new().write(true).open("/dev/kmsg")?;
-    Command::new(PROGRAM)
+    let mut command = Command::new(PROGRAM);
+    command
         .args([ANSWERS, firmware])
         .env_clear()
         .current_dir("/")
-        .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(log)
-        .spawn()
+        .stderr(log);
+    device::start(command, given)
 }
 
 /// The process that cleans and keeps the messages, and the way to it. It ends when nobody has that
@@ -167,6 +177,7 @@ mod tests {
             browser: Browser::Lumo,
             size: Size::Hd,
             webgl: false,
+            device: false,
         };
         let mut versions = Versions {
             firmware: "1.2".into(),
