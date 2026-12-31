@@ -504,6 +504,11 @@ In the Web Engine on a computer the films of the first two and the live channel 
 to be protected. In the original's browser on the TV, FreeTV and Fawesome showed their start pages.
 Nobody has started a film there yet. PBS Kids ended the browser with the first sound of its page.
 
+**Sound that the original's browser decodes itself** was the reason. The browser loses parts of what
+it decodes and can crash, so [Lumo's media library](../cast/src/media/audio.rs) no longer lets it. AAC in
+one channel or at unusual rates goes to the TV's decoder like that of films. A page hears that MP3,
+Vorbis and Opus cannot play. Checked in a closed guest, and not on the TV yet.
+
 **Handing over a single film** is the owner's idea for services with open and protected films.
 The service's page runs in the Web Engine, and only a protected film opens in the original's
 browser. The original already started its apps with an address, so this can work if a service's

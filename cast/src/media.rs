@@ -33,7 +33,7 @@ use lumo_line::cast::media::{PICTURE, SOCKET};
 use lumo_line::cast::seal::Opened;
 use lumo_line::cast::video::{self as limits, Code};
 use session::{Session, Track};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
@@ -274,6 +274,9 @@ struct Decoder {
     calls: *const c_void,
     session: Rc<RefCell<Session>>,
     track: Track,
+    /// Whether the last description of the sound was refused, where the browser may not decode it. The
+    /// next one, of plain samples, is then that of its own decoder, see `audio::BROWSER_DECODES`.
+    refused: Cell<bool>,
 }
 
 impl Owner {
@@ -289,6 +292,7 @@ impl Owner {
             calls,
             session: self.session.clone(),
             track,
+            refused: Cell::new(false),
         }));
         std::ptr::from_mut(&mut **decoder).cast()
     }
@@ -435,7 +439,12 @@ unsafe extern "C" fn sound_config(this: This, config: This) -> bool {
         return false;
     };
     // SAFETY: this table is only used for a live audio decoder.
-    let mut session = unsafe { decoder(this) }.session.borrow_mut();
+    let d = unsafe { decoder(this) };
+    if d.refused.take() && c.codec == audio::PCM {
+        say("the browser would decode this sound itself, and would lose parts of it");
+        return false;
+    }
+    let mut session = d.session.borrow_mut();
     // SAFETY: the vector in it lives as long.
     let description = unsafe { c.extra.read() }.unwrap_or_default();
     // Amazon's player has no decoder of its own.
@@ -446,6 +455,7 @@ unsafe extern "C" fn sound_config(this: This, config: This) -> bool {
             "this library does not take sound of code {}, {} channels, {} per second, scheme {}",
             c.codec, c.channels, c.rate, c.encryption
         ));
+        d.refused.set(!audio::BROWSER_DECODES);
         return false;
     };
     say(&format!("{} decodes the sound", audio.decoder()));

@@ -105,7 +105,7 @@ fn after_a_strange_kind_of_aac_the_receiver_decodes_stereo_itself() {
     assert_eq!(t.take().kind, Kind::Start);
     assert_eq!(send(&t, 0, &main), FAILED);
     assert!(t.takes_nothing());
-    assert!(!configure(&t, AAC, 2));
+    assert_eq!(configure(&t, AAC, 2), !audio::BROWSER_DECODES);
     // For more channels there is nobody else.
     assert!(configure(&t, AAC, 6));
 }
@@ -260,8 +260,10 @@ fn the_end_needs_no_silence_and_comes_after_the_last_frame() {
 fn samples_and_frames_can_follow_each_other() {
     let mut t = play(DOLBY, 0);
     assert_eq!(send(&t, 0, &dolby(1)), SUCCESS);
-    // The receiver decodes MP3 itself. It first asks for that and hears no.
-    assert!(!configure(&t, 2, 2));
+    // The receiver decodes Vorbis itself. It first asks for that and hears no. Chrome 72 hears it for
+    // its samples, too.
+    assert!(!configure(&t, 5, 2));
+    assert_eq!(configure(&t, 3, 2), audio::BROWSER_DECODES);
     assert!(configure(&t, 3, 2));
     assert_eq!(send(&t, 32_000, &[0; 8 * 480]), SUCCESS);
     assert!(configure(&t, AAC, 6));
@@ -277,7 +279,12 @@ fn samples_and_frames_can_follow_each_other() {
 
 #[test]
 fn an_app_hears_yes_to_what_the_tv_or_the_receiver_decodes() {
-    // AAC, MP3, plain samples twice and Vorbis, then Dolby Digital Plus and Dolby Digital.
     let yes = (0..16).filter(|codec| unsafe { crate::plays_audio(&[0, *codec]) });
-    assert_eq!(yes.collect::<Vec<_>>(), [1, 2, 3, 4, 5, 7, 8]);
+    let yes: Vec<_> = yes.collect();
+    // AAC, MP3, plain samples twice and Vorbis, then Dolby Digital Plus and Dolby Digital.
+    #[cfg(not(chrome_72))]
+    assert_eq!(yes, [1, 2, 3, 4, 5, 7, 8]);
+    // Without those that only the browser's own decoder has.
+    #[cfg(chrome_72)]
+    assert_eq!(yes, [1, 3, 7, 8]);
 }

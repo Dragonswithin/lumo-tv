@@ -9,6 +9,9 @@
 //! Of a protected film, only the TV's decoder can play the sound. The receiver does not say here that
 //! it is one; the older browser of `streaming/media` does. The seals of both come through `decryptor`.
 //!
+//! That older browser, Chrome 72 as the TV has it, must never decode sound itself, see
+//! `BROWSER_DECODES`. All of its AAC goes to the TV's decoder, and other codes are refused for good.
+//!
 //! `Plain` turns samples of every form into pairs of signed 16-bit ones at 48 kHz, as on the HDMI
 //! path. `Rate` changes the rate, and `Peaks` makes room for more channels than two.
 use super::{Bytes, peaks::Peaks, protected, rate::Rate};
@@ -18,13 +21,24 @@ use std::ops::RangeInclusive;
 
 /// The receiver's numbers for the codes that count here.
 const AAC: i32 = 1;
-const PCM: i32 = 3;
+pub(super) const PCM: i32 = 3;
 const DOLBY_DIGITAL_PLUS: i32 = 7;
 const DOLBY_DIGITAL: i32 = 8;
 /// The rate that the player takes.
 const RATE: i32 = 48_000;
 /// The sound of films. Speech and radio with other rates are no load, so they stay as they are.
 const FILMS: RangeInclusive<i32> = 32_000..=48_000;
+/// Whether the browser may decode what is refused here.
+///
+/// Chrome 72, as the TV has it, sets that decoder up on one thread and brings the packets on another.
+/// In the emulator a third to a half of the sound was then missing, and once the browser ended with a
+/// failed check of its own, as if both threads had changed one list. On the TV it ended with the first
+/// packet of an MP3 of PBS Kids. Without that decoder, a page hears that the sound cannot play, and the
+/// browser goes on.
+pub(super) const BROWSER_DECODES: bool = !cfg!(chrome_72);
+/// The AAC that goes to the TV's decoder then, in one channel as well. In the emulator the decoder played
+/// 16, 22.05 and 44.1 kHz to the end, and up to 96 kHz for `base/src/media/audio.rs`.
+const ANY_AAC: RangeInclusive<i32> = 16_000..=96_000;
 /// No packet is longer: the largest block that FLAC can have. In slow speech that is 8 seconds.
 const LONGEST: usize = 65_535;
 /// From one pair to the next, the volume changes by no more than this, which is 50 ms from silence to
@@ -157,6 +171,9 @@ impl Audio {
         let by_itself = by_itself && c.encryption == 0;
         let is_for_the_tv = match (c.codec, c.channels) {
             (PCM, _) => return Plain::open(c).map(Self::Plain),
+            (AAC, 1 | 2) if !BROWSER_DECODES => {
+                ANY_AAC.contains(&c.rate) && is_usual_aac(description)
+            }
             (AAC, 2) => FILMS.contains(&c.rate) && is_usual_aac(description) && !by_itself,
             (AAC, 3..=8) | (DOLBY_DIGITAL | DOLBY_DIGITAL_PLUS, _) => true,
             _ => false,
@@ -618,11 +635,12 @@ mod tests {
         };
         let stereo = |rate, by_itself| described(rate, &[], by_itself);
         let rates = [16_000, 24_000, 32_000, 44_100, 48_000, 96_000];
+        let films = [false, false, true, true, true, false];
         assert_eq!(
             rates.map(|rate| stereo(rate, false)),
-            [false, false, true, true, true, false]
+            if BROWSER_DECODES { films } else { [true; 6] }
         );
-        assert!(!stereo(48_000, true));
+        assert_eq!(stereo(48_000, true), !BROWSER_DECODES);
         // As files describe the plain kind, both kinds of HE-AAC, the main one and the newest one.
         let kinds = [
             [0x11, 0x90],
@@ -635,8 +653,10 @@ mod tests {
             kinds.map(|kind| described(48_000, &kind, false)),
             [true, true, true, false, false]
         );
-        // Mono in AAC, then MP3, Vorbis, Opus, DTS, FLAC and MPEG-H.
-        for (codec, channels) in [(1, 1), (2, 2), (5, 2), (6, 6), (9, 6), (10, 2), (11, 6)] {
+        // Mono in AAC, for the TV only if nobody else can.
+        assert_eq!(opens(1, 1).is_none(), BROWSER_DECODES);
+        // MP3, Vorbis, Opus, DTS, FLAC and MPEG-H.
+        for (codec, channels) in [(2, 2), (5, 2), (6, 6), (9, 6), (10, 2), (11, 6)] {
             assert!(opens(codec, channels).is_none(), "{codec}, {channels}");
         }
         assert!(matches!(opens(PCM, 2), Some(Audio::Plain(_))));

@@ -7,10 +7,10 @@ mod decryptor;
 mod frames;
 #[cfg(chrome_72)]
 mod older;
-#[cfg(chrome_72)]
-mod threads;
 #[cfg(not(chrome_72))]
 mod protected;
+#[cfg(chrome_72)]
+mod threads;
 
 use super::output::Shared;
 use super::*;
@@ -222,6 +222,9 @@ impl Trial {
             config.codec = 3;
             // The software decoder changes the format and leaves width at 4.
             config.format = 2;
+            // Chrome 72 may not decode what was refused. Plain samples of a page are something else.
+            #[cfg(chrome_72)]
+            assert!(!(a.set_config)(audio, ptr(&mut config)));
             assert!((a.set_config)(audio, ptr(&mut config)));
             let mut config = video::Config {
                 id: 0,
