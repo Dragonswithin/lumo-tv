@@ -4,6 +4,7 @@
 //! in front and which batches it has had. Nothing here keeps or logs what somebody types,
 //! and a refusal never repeats it.
 use super::{Fields, Instant, Interface, Refusal, Reply, Request, Value, json};
+use crate::program::Failure;
 use lumo_line::typing::{Batch, Event, LIMIT, MODIFIERS, Stroke};
 use std::time::Duration;
 
@@ -47,7 +48,11 @@ fn send(api: &mut Interface, now: Instant, batch: Option<Batch>) -> Result<bool,
     if let Some(batch) = batch {
         order["batch"] = batch.line().into();
     }
-    let lines = api.base.ask(&order)?;
+    // Too much waits. Base has taken nothing of the batch, so the phone sends it again.
+    let lines = api.base.ask(&order).map_err(|failure| match failure {
+        Failure::Refused(why) if why == "busy" => Refusal::BUSY,
+        failure => failure.into(),
+    })?;
     let [line] = lines.as_slice() else {
         return Err(Refusal::FAILURE);
     };
@@ -119,6 +124,9 @@ fn members(raw: &[u8]) -> usize {
 mod tests {
     use super::*;
     use crate::api::tests::{Lab, request};
+    use crate::program::{Program, understand};
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     const HELLO: &str = r#"{"VERSION":1,"VISIT":7,"SEQ":1,"EVENTS":[{"T":"S","TEXT":"a"}]}"#;
 
@@ -164,6 +172,47 @@ mod tests {
             lab.ask("DELETE", PATH, "").body["STATUS"],
             Refusal::NOT_SUPPORTED.status()
         );
+    }
+
+    /// Base with a desktop in front, as far as its answers go. The last one is the next.
+    struct Desktop {
+        answers: Vec<&'static str>,
+        batches: Vec<Value>,
+    }
+
+    impl Program for Desktop {
+        fn ask(&mut self, order: &Value) -> Result<Vec<Value>, Failure> {
+            self.batches.push(order["batch"].clone());
+            let answer = self.answers.pop().ok_or(Failure::Silent)?;
+            understand(&answer.lines().map(str::to_owned).collect::<Vec<_>>())
+        }
+
+        fn tell(&mut self, order: &Value) -> Result<(), Failure> {
+            self.ask(order).map(drop)
+        }
+    }
+
+    #[test]
+    fn only_a_batch_that_can_come_again_is_busy() {
+        let mut lab = Lab::new("keyboard-full");
+        let desktop = Rc::new(RefCell::new(Desktop {
+            answers: vec![
+                r#"{"failed":"keyboard","why":"unavailable"}"#,
+                "{\"keyboard\":true}\n{\"done\":\"keyboard\"}",
+                r#"{"failed":"keyboard","why":"busy"}"#,
+            ],
+            batches: Vec::new(),
+        }));
+        lab.interface.base = Box::new(desktop.clone());
+        // No room, the same batch again, a menu over the desktop, and no answer at all.
+        for result in ["BUSY", "SUCCESS", "FAILURE", "BUSY"] {
+            let reply = lab.ask("PUT", PATH, HELLO);
+            assert_eq!(
+                (reply.code, &reply.body["STATUS"]["RESULT"]),
+                (200, &json!(result))
+            );
+        }
+        assert_eq!(desktop.borrow().batches, vec![json!("7 1 S 1 a"); 4]);
     }
 
     #[test]
