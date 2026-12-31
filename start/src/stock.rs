@@ -17,6 +17,14 @@ pub const SYSTEM: &[&str] = &[
     "chrome",
     // Netflix's program, whole, and the open libraries that it was built with.
     "bin/netflix",
+    // Amazon's server for Prime Video, its player and what they are built with.
+    "bin/amazon/amazonHawaiiServer",
+    "misc/atsc_system.xml",
+    "lib/libamazon_player.so",
+    "lib/libSigmaMediaPipeline.so",
+    "lib/libwebsockets.so.10",
+    "lib/libAmazonPlatform.so",
+    "lib/libTridXMLParser.so",
     "lib/libcrypto.so.1.0.0",
     "lib/libssl.so.1.0.0",
     "lib/libcurl.so.4",

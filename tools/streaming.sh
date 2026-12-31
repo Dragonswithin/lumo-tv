@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Build the parts of the streaming apps for the TV into a folder: libstreaming.so and
 # libstreaming_media.so for the TV's browser, libprograms.so for the TV's YouTube and Netflix programs,
-# libwebcrypto.so for Netflix's signed program, libplayready_lumo.so for the PlayReady library, and
+# libwebcrypto.so for Netflix's signed program, libplayready_lumo.so for the PlayReady library,
+# libamazon_lumo.so for Amazon's server, and
 # lumo-streaming, their launcher. OUT/folder is what goes to
 # /data/lumo-extras/streaming, links and all.
 #
@@ -41,6 +42,8 @@ CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="--sysroot $work/arm $commo
     cargo build -j8 --offline --locked --release --target $gnu --lib --manifest-path "$root/webcrypto/Cargo.toml"
 CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="--sysroot $work/arm $common -L native=$work/link" \
     cargo build -j8 --offline --locked --release --target $gnu --lib --manifest-path "$root/playready/Cargo.toml"
+CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="--sysroot $work/arm $common -L native=$work/link" \
+    cargo build -j8 --offline --locked --release --target $gnu --lib --manifest-path "$root/amazon/Cargo.toml"
 CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="--sysroot $work/static $common -C link-self-contained=yes" \
     cargo build -j8 --offline --locked --release --target $musl --bin lumo-streaming --manifest-path "$root/streaming/Cargo.toml"
 install -D -m 644 "$work/target/$gnu/release/libstreaming.so" "$out/libstreaming.so"
@@ -49,6 +52,7 @@ install -D -m 644 "$work/target/$gnu/release/libprograms.so" "$out/libprograms.s
 install -D -m 755 "$work/target/$musl/release/lumo-streaming" "$out/lumo-streaming"
 install -D -m 644 "$work/target/$gnu/release/libwebcrypto.so" "$out/libwebcrypto.so"
 install -D -m 644 "$work/target/$gnu/release/libplayready_lumo.so" "$out/libplayready_lumo.so"
+install -D -m 644 "$work/target/$gnu/release/libamazon_lumo.so" "$out/libamazon_lumo.so"
 
 # The extra's folder, /data/lumo-extras/streaming on the TV. All of it is Lumo's or open: its list
 # of apps, its libraries under the names that the browser asks for, and a font.
@@ -58,6 +62,7 @@ install -m 644 "$root/streaming/apps" "$folder/apps"
 install -m 644 "$out/libstreaming.so" "$folder/oem/libstreaming.so"
 install -m 644 "$out/libwebcrypto.so" "$folder/oem/libwebcrypto.so"
 install -m 644 "$out/libplayready_lumo.so" "$folder/oem/libplayready_lumo.so"
+install -m 644 "$out/libamazon_lumo.so" "$folder/oem/libamazon_lumo.so"
 install -m 644 "$out/libstreaming_media.so" "$folder/oem/libchromium_media_1.0.so"
 for name in chromium_graphics_1.0.so chromium_platform_1.0.so chromium_sys_info_1.0.so \
     chromium_avsettings_1.0.so fairplay_cdm_base.so playready2tee.so oemcrypto_libtee.so ipc.so \

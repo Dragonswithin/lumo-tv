@@ -18,6 +18,8 @@
 //!   who is signed in.
 //! - `look`, if root has put it there, asks for a view of the page, see `look`.
 //!
+//! The page of Prime Video shows nothing without a server of Amazon's on the TV, see `amazon`.
+//!
 //! Protected films, with Widevine, go the way of the Cast receiver's: the browser asks a process of
 //! its own for every step with a key, see `seal`, and the base has the pictures opened. Cobalt has no
 //! such process yet, so it plays no protected films. Netflix's program needs one already to say hello to
@@ -34,6 +36,8 @@
 //! and `answers`. When the first process ends, the kernel ends every process of the program.
 /// The parts of the Cast receiver's program that this one shares. They are declared inside one
 /// module so that `screen` finds its own parts, and are named at the root as they expect.
+#[path = "../amazon.rs"]
+mod amazon;
 #[path = "../answers.rs"]
 mod answers;
 #[path = "../cage.rs"]
@@ -126,9 +130,12 @@ fn main() -> ExitCode {
         Some((word, _)) if word == MESSAGES => look::keep_messages(),
         Some((word, rest)) if word == FIRST && std::process::id() == 1 => first(rest),
         Some((word, rest)) if word == ANSWERS => {
-            answers::run(rest.first().map_or("", String::as_str))
+            answers::run(rest.first().map_or("", String::as_str), rest.len() > 1)
         }
         _ => match args.as_slice() {
+            [word, server] if word == amazon::DOOR => amazon::door(server),
+            [word] if word == amazon::CHECK => amazon::check(None),
+            [word, folder] if word == amazon::CHECK => amazon::check(Some(folder)),
             [word] if word == prseal::CHECK => prseal::check(None),
             [word, folder] if word == prseal::CHECK => prseal::check(Some(folder)),
             [word] if word == nfseal::CHECK => nfseal::check(None),
@@ -167,12 +174,12 @@ fn trial(program: Program, args: &[String]) -> ExitCode {
         return usage();
     };
     let time = Duration::from_secs(seconds);
-    told(show(program, folder, Some(time), address, options))
+    told(show(program, folder, Some(time), address, options, false))
 }
 
 fn usage() -> ExitCode {
     eprintln!(
-        "lumo-streaming open ID [ADDRESS] | webcrypto-check [FOLDER] | [cobalt] FOLDER SECONDS ADDRESS [OPTION...] | netflix FOLDER SECONDS"
+        "lumo-streaming open ID [ADDRESS] | webcrypto-check [FOLDER] | playready-check [FOLDER] | amazon-check [FOLDER] | [cobalt] FOLDER SECONDS ADDRESS [OPTION...] | netflix FOLDER SECONDS"
     );
     ExitCode::from(2)
 }
@@ -197,7 +204,9 @@ fn open(id: &str, address: Option<&str>) -> Result<()> {
     let log = fs::OpenOptions::new().write(true).open("/dev/kmsg")?;
     // SAFETY: the call makes standard error another name for the log.
     cage::check(unsafe { libc::dup2(log.as_raw_fd(), 2) })?;
-    show(program, FOLDER, None, &app.start, asked.as_slice())
+    // Prime Video's page asks a server of Amazon's on the TV.
+    let amazon = app.id == "prime-video";
+    show(program, FOLDER, None, &app.start, asked.as_slice(), amazon)
 }
 
 /// Run the program on `address` until the visit ends, after `time` if it is a trial.
@@ -207,6 +216,7 @@ fn show(
     time: Option<Duration>,
     address: &str,
     options: &[String],
+    with_amazon: bool,
 ) -> Result<()> {
     watch::watch_for_the_end();
     // SAFETY: the call changes one number of this process.
@@ -267,6 +277,14 @@ fn show(
         }
         _ => None,
     };
+    // Amazon's server too: it sees the TV's own files before the cage covers them.
+    let server = with_amazon
+        .then(|| amazon::start(folder, &[MEDIA, PICTURES, LICENCE, KEYS], false))
+        .and_then(|server| {
+            server
+                .inspect_err(|error| eprintln!("lumo-streaming: no server of Amazon's: {error}"))
+                .ok()
+        });
     cage::shut_in(folder, program)?;
     names.follow()?;
 
@@ -322,7 +340,7 @@ fn show(
     }
     // Only the pages in the browser ask.
     let mut answering = match program {
-        Program::Browser => Some(answer(&versions.firmware)?),
+        Program::Browser => Some(answer(&versions.firmware, server.is_some())?),
         Program::Cobalt | Program::Netflix => None,
     };
     // From here on, the next process is the first one in a namespace of its own.
@@ -391,6 +409,9 @@ fn show(
     let end = watch::run(visit, &mut first);
     first.kill()?;
     first.wait()?;
+    if let Some(server) = server {
+        server.end()?;
+    }
     if let Some(mut answering) = answering.take() {
         answering.kill()?;
         answering.wait()?;
@@ -432,9 +453,10 @@ fn above(from: libc::c_int) -> Result<OwnedFd> {
 }
 
 /// The process that answers the pages, see `answers`.
-fn answer(firmware: &str) -> Result<Child> {
+fn answer(firmware: &str, is_amazon_there: bool) -> Result<Child> {
     Command::new(MYSELF)
         .args([ANSWERS, firmware])
+        .args(is_amazon_there.then_some("amazon"))
         .env_clear()
         .stdin(Stdio::null())
         .stdout(Stdio::null())

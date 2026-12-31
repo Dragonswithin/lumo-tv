@@ -140,6 +140,41 @@ const FILES: &[Part] = &[
         sha256: "e5f3b21ecf7a3806bd710c3fb7836816f3378a995759122d70398d780d1808df",
     },
     Part {
+        path: "system/bin/amazon/amazonHawaiiServer",
+        size: 13980,
+        sha256: "d1df4ce4aa6527928007afedc66f15ff7e679c09e54052ab45bfbe0932dcc5d4",
+    },
+    Part {
+        path: "system/misc/atsc_system.xml",
+        size: 6894,
+        sha256: "ff5bcf0160a5c1aed080e93c30246b78b1a5d605004a306a22f9c781f435bb65",
+    },
+    Part {
+        path: "system/lib/libamazon_player.so",
+        size: 1651224,
+        sha256: "95cb3f4dd21932e2799f6e563a951ae60e31dc6211311c1fa7b25f5aef80338f",
+    },
+    Part {
+        path: "system/lib/libSigmaMediaPipeline.so",
+        size: 38540,
+        sha256: "e683be02e94c50d0cbcfc9e6803ef0a2a507a506e67fe93b3cd2a5946781625b",
+    },
+    Part {
+        path: "system/lib/libwebsockets.so.10",
+        size: 108560,
+        sha256: "6e0c24921ddd9b5910ae11d344d22208ac9efc843853d2daf8d23122811c7a56",
+    },
+    Part {
+        path: "system/lib/libAmazonPlatform.so",
+        size: 19264,
+        sha256: "fa7a5a83a20e4bb1da3de852e3a15fb20251659189d17f7a5b3f00bace72cdd1",
+    },
+    Part {
+        path: "system/lib/libTridXMLParser.so",
+        size: 80004,
+        sha256: "4666d2341d6648e0f3f2fe045361c2bcc07274bea8bc13bd045982c0493ea2b7",
+    },
+    Part {
         path: "system/lib/libplayready2tee.so",
         size: 1513900,
         sha256: "745e494aae63fbc27f5481e4118a549077eac69d6ef7f041cfe9309e63c78f45",

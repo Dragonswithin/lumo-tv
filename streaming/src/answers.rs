@@ -22,8 +22,8 @@ use std::time::Duration;
 
 /// The port of the helper script, and those where the pages for this TV ask questions.
 const PORTS: [u16; 4] = [12345, 7346, 9001, UNSERVED];
-/// Where a helper of Amazon's ran beside the original's browser. Lumo has none: a connection there
-/// is only noted and closed.
+/// Where a helper of Amazon's ran beside the original's browser. Only Prime Video gets it, see
+/// `amazon`. Everywhere else a connection there is noted and closed.
 const UNSERVED: u16 = 4567;
 const SCRIPT: &str = "/scfs/cl/js/vizio-companion-lib.js";
 const SCREEN_READER: &str = "/scfs/chromevox/js/chromevox.js";
@@ -46,14 +46,18 @@ fn network(routes: &str) -> &'static str {
 
 /// `lumo-streaming answers FIRMWARE`: answer on the loopback until somebody ends this process. It is
 /// one of its own, because the launcher cannot start threads once the browser's namespace is there.
-pub fn run(firmware: &str) -> Result<()> {
+pub fn run(firmware: &str, is_amazon_there: bool) -> Result<()> {
     let network = network(&fs::read_to_string("/proc/net/route").unwrap_or_default());
     let tv = format!(
         r#"{{"model": "{MODEL}", "year": {YEAR}, "firmware": "{firmware}", "network": "{network}"}}"#
     );
     let script = include_str!("answers.js").replace("__TV__", &tv);
     let mut servers = Vec::new();
-    for port in PORTS {
+    // Where Amazon's server is, its door has that port.
+    for port in PORTS
+        .into_iter()
+        .filter(|port| !(is_amazon_there && *port == UNSERVED))
+    {
         let both: [SocketAddr; 2] = [
             (Ipv4Addr::LOCALHOST, port).into(),
             (Ipv6Addr::LOCALHOST, port).into(),

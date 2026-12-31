@@ -70,7 +70,7 @@ const NAMES: u32 = 26202;
 const STREAMING: u32 = 26203;
 /// `WEBSITE_UID` in `web/runtime/ipc.h`. Comes right after `STREAMING`, for the same reason.
 const WEBSITE: u32 = 26204;
-/// Cobalt. 26205 to 26207, 26209 and 26211 are helpers of the streaming apps that no rule here is about.
+/// Cobalt. 26205 to 26207, 26209 and 26211 to 26213 are helpers of the streaming apps that no rule here is about.
 const COBALT: u32 = 26208;
 const NETFLIX: u32 = 26210;
 /// The programs that reach only these ports on the internet.

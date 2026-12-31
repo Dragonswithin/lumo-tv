@@ -1,0 +1,17 @@
+[package]
+name = "lumo-amazon"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+
+# What stands in for the maker's libraries around Amazon's server, see src/lib.rs. For the TV's
+# C library (gnueabihf).
+[lib]
+name = "amazon_lumo"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+panic = "abort"
+strip = true
+
+[workspace]
