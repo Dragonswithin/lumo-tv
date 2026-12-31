@@ -475,6 +475,17 @@ the TV, so the times still have to be measured there:
 
 "Opening Desktop" after 2 s has only unit tests, because the guest was never that slow.
 
+**An update while it is away**, in another closed guest with the finished package `c7db3b347bfb` and the
+same image. Another program held 740 MiB the whole time, and `lumo-start deploy` brought a release that
+differs only in a license:
+
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| With an unsaved text | Refused after 8.3 s, with the message on the screen. The new release was gone again, and the text was there with the editor's own question |
+| Without unsaved work | Accepted after 5.1 s. The TV ran the next release 17 s after the order, with no program or mount of the desktop left |
+
+Both times include sending and writing the release. The storage of the guest is not that of the TV.
+
 **A damaged Home** in the same kind of guest, with the image packed with gzip:
 the test cleared the entry of the folder `Home` in the closed file and set the
 kernel's note about an error.

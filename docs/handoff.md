@@ -16,9 +16,8 @@ Base, `lumo-desktop`, `lumo-start`, `lumo-update` and `lumo-web` changed. Everyt
 opened HDMI-5, paired a virtual phone, installed and verified the same engine, and played a film from USB in Player with a pause of ten seconds,
 a jump and the end. Input, Menu and the page Web Apps opened. A small web app of our own opened from Hub, 1.8 s after OK the first time and
 0.8 s the second. The guest started directly with the new version. The update from `39fe327d0157` ran on the TV at the first try and took 82 s.
-Lumo Desktop did not run with the package. In an earlier closed guest with the real desktop, an unsaved text refused the order for an update after 2.7 s, and
-a paused desktop without one was closed after 0.8 s and the TV restarted. The order came from a test program there. Not run so far: a whole
-`deploy` with a desktop open, and the order for a desktop that has left the memory, which has up to 25 seconds to come back and close.
+A second closed guest ran the package with the real desktop image and [a whole `deploy` while the desktop had left the memory](desktop.md#checked-so-far).
+Unsaved text refused it and was still there. Without unsaved text the desktop came back, closed, and the next release ran 17 s after the order.
 
 **Replaced** `39fe327d0157` with the same Web Engine, on the TV from 21:57 to 22:50 PST on December 30, 2026. Built from `22a74d41`.
 The release before it is `9aa2726e6e5c`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.2 s after the start.

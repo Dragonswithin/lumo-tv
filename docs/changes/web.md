@@ -1159,4 +1159,6 @@ meanwhile waits for the check that already runs. The check itself is the same as
 every 5 ms at what the processes do. The viewer and then the page's process each resolve 25,629 names
 and 370,041 addresses of the same libraries, one after the other. The page's process could load them
 while the viewer still starts. That would save about 0.2 s of 0.9 s in the guest and needs a new engine.
+**Planned for the next engine:** this, together with a viewer that goes to the website of a package with
+[`opens`](../../web/README.md#install-an-app-from-a-usb-drive). Neither is worth an engine update on its own.
 A start right after another visit ended can wait up to 0.8 s for the kernel at its first sandboxes.
