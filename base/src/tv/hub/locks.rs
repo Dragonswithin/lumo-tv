@@ -57,7 +57,10 @@ impl Visit {
         {
             return Some(row.id.clone());
         }
-        if !matches!(self.name.as_str(), "apps" | super::ROOT) || !self.web_offers.contains(&row.id)
+        if !matches!(
+            self.name.as_str(),
+            "apps" | super::ROOT | super::services::ALL
+        ) || !self.web_offers.contains(&row.id)
         {
             return None;
         }
@@ -126,7 +129,7 @@ impl Visit {
     }
 
     pub(super) fn offer_locks(&mut self, has_pin: bool) {
-        // One local control after the at most 24 guest and Web rows.
+        // One local control after the rows of the guest, the Web apps and the streaming apps.
         self.page.rows.retain(|r| r.id != LINK);
         if has_pin && !self.switches().is_empty() {
             self.page.rows.push(

@@ -17,6 +17,12 @@ pub(super) struct Shortcut {
     previous: Option<Box<Visit>>,
 }
 
+impl Shortcut {
+    pub(super) fn id(&self) -> &str {
+        &self.id
+    }
+}
+
 impl Visit {
     pub(in crate::tv) fn forget_shortcut(&mut self) {
         self.shortcut = None;

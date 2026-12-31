@@ -12,8 +12,10 @@ pub const READY: &str = "Lumo Hub ready";
 pub const KEEP_AWAKE: &str = r#"{"keep_awake":true}"#;
 pub const ROOT: &str = "watch";
 pub const PREFIX: &str = "hub/";
-/// Twelve locally installed apps, Web apps, Player, Desktop, App Store and Inputs.
-pub const PINS: usize = 12 + crate::web::LIMIT + 4;
+/// The most streaming apps on the first page. All of them have a page of their own.
+pub const STREAMING: usize = 12;
+/// Twelve locally installed apps, Web apps, streaming apps, Player, Desktop, App Store and Inputs.
+pub const PINS: usize = 12 + crate::web::LIMIT + STREAMING + 4;
 
 /// Stable card IDs only. Settings always has its own button.
 pub fn card(id: &str) -> bool {

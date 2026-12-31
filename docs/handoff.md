@@ -21,7 +21,8 @@ second, 71 of 72 shown) and, after OK, a second one at 480p, with the keys of th
 the pages look like was not seen, because nobody was at the TV and Lumo has no picture of its screen.
 
 A release with a new engine goes on with `start/alone.sh root@TV update FOLDER`, without `--from`, and then `web/install.py root@TV FOLDER
---upgrade`. The folder `streaming` beside it has 11 links that have to come along.
+--upgrade`. Without a new engine it is `start/alone.sh root@TV update FOLDER --from INSTALLED/release.tar`, where `INSTALLED` is the folder of the
+release on the TV, and nothing for the engine. The folder `streaming` beside it has 11 links that have to come along.
 `tools/streaming_put.sh root@TV FOLDER/streaming` brings it, and an open Hub shows new apps only when it opens again. In a closed guest that
 was enough for the two apps to stand in Hub.
 
@@ -855,6 +856,9 @@ The optional [Lumo Hub](../hub/README.md) input runs on that base.
 Start with the [guest results](changes/hub.md) and `make test-hub`.
 The [first page](roadmap.md#lumo-hub) shows Player when enabled, then
 installed apps, App Store and Inputs. Down selects the Settings button.
+Of the streaming apps it has only the ones that
+[somebody chose](../base/README.md#lumo-hub-as-an-input). The card after
+them opens all of them.
 Favorites changes the order of the cards. Home and Exit stay in Hub.
 Closing an app returns to its card. Home on a phone is independently
 assignable. Choose an input explicitly to leave Hub.

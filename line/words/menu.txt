@@ -3080,6 +3080,34 @@ Streaming app
 Aplicación de streaming
 Appli de streaming
 
+Streaming Apps
+Aplicaciones de streaming
+Applis de streaming
+
+All of them, from A to Z
+Todas, de la A a la Z
+Toutes, de A à Z
+
+Choose for Hub
+Elegir para Hub
+Choisir pour Hub
+
+Apps on Lumo Hub
+Aplicaciones en Lumo Hub
+Applis dans Lumo Hub
+
+On Lumo Hub
+En Lumo Hub
+Dans Lumo Hub
+
+OK Add or remove · Back Previous page
+OK Añadir o quitar · Atrás Página anterior
+OK Ajouter ou retirer · Retour Page précédente
+
+Lumo Hub has no room for another streaming app. Take one away first.
+Lumo Hub no tiene sitio para otra aplicación de streaming. Quite una primero.
+Lumo Hub n’a plus de place pour une autre appli de streaming. Retirez-en une d’abord.
+
 The app closed. Try opening it again.
 La aplicación se cerró. Intente abrirla de nuevo.
 L’appli s’est fermée. Essayez de la rouvrir.

@@ -572,5 +572,65 @@ fn hub_uses_the_same_cards_and_lists_and_shows_the_current_input() {
 #[ignore = "writes synthetic Hub pages to the developer's private scratch"]
 fn preview_hub_pages() {
     let folder = std::path::PathBuf::from(std::env::var_os("LUMO_HUB_PAGES").unwrap());
-    previews(&folder, hub_pages().into_iter());
+    let streaming = [
+        ("streaming", services(services::ALL, 98, 17)),
+        ("streaming-choice", services(services::CHOICE, 98, 0)),
+    ];
+    previews(&folder, hub_pages().into_iter().chain(streaming));
+}
+
+fn services(name: &str, count: usize, focus: usize) -> Hub {
+    let mut rows: Vec<_> = (0..count)
+        .map(|n| {
+            let title = [
+                "Prime Video",
+                "A&E",
+                "Crunchyroll",
+                "The Criterion Channel for TVs",
+            ][n % 4];
+            let note = if name == services::CHOICE && n % 3 == 0 {
+                "On Lumo Hub"
+            } else {
+                ""
+            };
+            link(&format!("web.a{n}"), title, note)
+        })
+        .collect();
+    if name == services::ALL {
+        rows.push(link(services::CHOOSE, "Choose for Hub", ""));
+    }
+    let mut hub = sample("", "Streaming Apps", "", rows);
+    hub.name = name.into();
+    hub.focus = Some(focus);
+    hub
+}
+
+#[test]
+fn a_hundred_apps_move_past_the_focus_line_by_line() {
+    let hub = services(services::ALL, 98, 0);
+    let layout = Layout::of(&hub).unwrap();
+    assert_eq!((layout.window(0), layout.window(11)), (0..20, 0..20));
+    assert_eq!((layout.window(12), layout.window(16)), (4..24, 8..28));
+    assert_eq!((layout.window(97), layout.window(84)), (80..98, 76..96));
+    // Down to the end, where a short line takes the focus to its last tile, and up to the button.
+    let mut at = 3;
+    for _ in 0..40 {
+        let next = layout.moved(at, Key::Down);
+        assert!(layout.window(next).contains(&next) && next < 98);
+        at = next;
+    }
+    assert_eq!(at, 97);
+    for _ in 0..24 {
+        at = layout.moved(at, Key::Up);
+    }
+    assert_eq!((at, layout.moved(at, Key::Up)), (1, 98));
+    assert_eq!(
+        (layout.moved(98, Key::Down), layout.moved(98, Key::Up)),
+        (0, 98)
+    );
+    let choice = Layout::of(&services(services::CHOICE, 3, 0)).unwrap();
+    assert_eq!(
+        (choice.moved(1, Key::Up), choice.moved(1, Key::Down)),
+        (1, 1)
+    );
 }

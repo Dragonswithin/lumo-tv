@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The Hub owns the local catalog and the saved order. Only Base can add
 //! Player, Desktop, installed Web apps, device names and the current source.
-use super::{Input, Key, Move, Page, ROOT, Row, Tv, Value, Visit, hub, player};
+use super::{Input, Key, Move, Page, ROOT, Row, Tv, Value, Visit, hub, player, services};
 use crate::language;
-use lumo_line::web::{App, LIMIT, valid_id, valid_title};
+use lumo_line::streaming::is_name;
+use lumo_line::web::{App, LIMIT, valid_id};
 use std::time::Instant;
 
 /// The row in the App Store.
@@ -150,6 +151,7 @@ impl Visit {
         desktop: bool,
         apps: &[App],
         streaming: &[App],
+        has_more: bool,
     ) {
         let keep = self.cards.wanted.take();
         let rows = &mut self.page.rows;
@@ -163,7 +165,7 @@ impl Visit {
             let moving = rows.remove(at);
             rows.insert(from, moving);
         }
-        rows.retain(|r| r.id != player::LINK && !r.id.starts_with("web."));
+        rows.retain(|r| r.id != player::LINK && r.id != services::ALL && !r.id.starts_with("web."));
         self.web_offers.clear();
         if enabled {
             rows.insert(
@@ -187,7 +189,7 @@ impl Visit {
         let streaming = streaming.iter().map(|app| (app, super::streaming::KIND));
         for (app, help) in apps.chain(streaming) {
             let id = format!("web.{}", app.id);
-            if !valid_id(&app.id) || !valid_title(&app.name) || self.web_offers.contains(&id) {
+            if !valid_id(&app.id) || !is_name(&app.name) || self.web_offers.contains(&id) {
                 continue;
             }
             rows.insert(at, link(&id, &app.name, super::web::LINK, "Ready", help));
@@ -205,6 +207,14 @@ impl Visit {
                 .position(|id| id == &r.id)
                 .unwrap_or(usize::MAX)
         });
+        // The way to all streaming apps comes after the last of them. It has no place in the saved
+        // order, so the page for that does not show it.
+        if has_more && self.name == ROOT {
+            let last = rows.iter().rposition(|row| row.id.starts_with("web."));
+            let store = || rows.iter().position(|row| row.id == "store");
+            let at = last.map(|at| at + 1).or_else(store).unwrap_or(0);
+            rows.insert(at, services::card());
+        }
         self.focus = Some(
             keep.and_then(|id| rows.iter().position(|r| r.id == id))
                 .unwrap_or(0),

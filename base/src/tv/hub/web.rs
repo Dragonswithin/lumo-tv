@@ -180,10 +180,15 @@ impl Tv {
     }
 
     fn fill_apps(&mut self, installed: Option<&[App]>) {
+        if self.hub.as_ref().is_some_and(|visit| visit.on_services()) {
+            return self.refresh_services();
+        }
+        let wanted = self.hub.as_ref().and_then(|visit| visit.shortcut.as_ref());
+        let cards = self.cards_of_services(wanted.map(|shortcut| shortcut.id()));
+        let streaming = &self.streaming;
         let has_pin = self.has_pin();
         let enabled = self.player_enabled();
         let desktop = self.offers_desktop();
-        let streaming = &self.streaming;
         let Some(visit) = &mut self.hub else { return };
         if !std::mem::take(&mut visit.read_web)
             || !matches!(visit.name.as_str(), "apps" | super::ROOT | "edit")
@@ -195,7 +200,9 @@ impl Tv {
         }
         // The inventory can come while the desktop is already back on the screen.
         if visit.has_cards() {
-            visit.fill_cards(enabled, desktop, installed.unwrap_or_default(), streaming);
+            let has_more = !streaming.is_empty();
+            let apps = installed.unwrap_or_default();
+            visit.fill_cards(enabled, desktop, apps, &cards, has_more);
             return;
         }
         // On returning from an app, its own logout may have removed the

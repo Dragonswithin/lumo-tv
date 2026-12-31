@@ -53,6 +53,7 @@ mod hub;
 pub(crate) use hub::OffCause;
 #[cfg(test)]
 pub(crate) use hub::package_tests;
+pub(crate) use hub::services;
 pub use hub::{DesktopLeave, DesktopWish, PhotoWords, PlayerPhoto, PlayerPicture};
 pub use hub::{Job, Package, PackageEnd, Reach};
 pub(crate) mod locks;

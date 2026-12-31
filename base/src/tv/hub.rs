@@ -24,6 +24,7 @@ pub(in crate::tv) use packages::Packages;
 pub(crate) use packages::tests as package_tests;
 pub use packages::{End as PackageEnd, Job, Package, Reach};
 mod player;
+pub(crate) mod services;
 mod shortcut;
 mod streaming;
 pub(in crate::tv) use player::{Begin, Launch, Unfinished};
@@ -159,6 +160,8 @@ impl Visit {
         let previous = matches!(key, Key::Up | Key::Left);
         let next = if self.name == ROOT && self.on_cards() && !linear && self.focus.is_some() {
             self.card_focus(key, focus)
+        } else if self.on_services() && !linear && self.focus.is_some() {
+            self.service_focus(key, focus)
         } else if previous {
             // The rear buttons have no Back. Moving once more reaches
             // the title. At the root, Input opens the source chooser.
@@ -472,6 +475,9 @@ impl Tv {
             && visit.locks.is_none()
             && visit.sheet.is_none()
         {
+            if visit.on_services() {
+                return self.refresh_services();
+            }
             let name = visit.name.clone();
             self.request_hub(&name, Move::Refresh, None, now);
         }
@@ -638,6 +644,9 @@ impl Tv {
     }
 
     fn back_hub(&mut self, now: Instant) {
+        if self.leave_choice() {
+            return;
+        }
         let Some(visit) = self.hub.as_mut() else {
             return;
         };
@@ -776,8 +785,14 @@ impl Tv {
                 visit.show_locks();
                 self.hub_ticket = self.hub_ticket.wrapping_add(1);
             }
+            services::LINK if name == ROOT && id == services::ALL => {
+                self.open_services(services::ALL)
+            }
+            services::CHOOSE if name == services::ALL => self.open_services(services::CHOICE),
+            services::SWITCH if name == services::CHOICE => self.switch_service(&id, now),
             web::LINK
-                if matches!(name.as_str(), ROOT | "apps") && visit.web_offers.contains(&id) =>
+                if matches!(name.as_str(), ROOT | "apps" | services::ALL)
+                    && visit.web_offers.contains(&id) =>
             {
                 self.hub_ticket = self.hub_ticket.wrapping_add(1);
                 visit.web = Some(web::Visit::open(self.hub_ticket, &id, now));
@@ -847,7 +862,8 @@ impl Tv {
             || frame.covered
             || scene.pin.is_some()
             || frame.pending
-            || visit.read_web && (visit.shortcut.is_some() || visit.on_cards())
+            || visit.read_web
+                && (visit.shortcut.is_some() || visit.on_cards() || visit.on_services())
             || visit.busy()
             || self.listening
             || self.asleep
@@ -932,6 +948,7 @@ impl Tv {
         }
         self.describe_desktop(&mut page);
         self.describe_cards(visit, &mut page);
+        self.describe_services(visit, &mut page);
         let player = self.player_picture();
         let opening = player.as_ref().is_some_and(|p| p.first) || visit.photo_opens();
         let photo = visit.photo();

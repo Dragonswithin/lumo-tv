@@ -9,6 +9,7 @@ mod thumbnail;
 
 use super::{Area, Content, Hub, Item, picture::Picture};
 use crate::keys::Key;
+use crate::tv::services;
 use lumo_line::player::{
     ROOT,
     browse::{Section, Source},
@@ -27,6 +28,8 @@ enum Page {
     Shelf(Section),
     Record(Section),
     Title,
+    /// All streaming apps, as tiles with their names.
+    Services,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -127,8 +130,11 @@ impl Layout {
         if hub.name.is_empty() {
             return None;
         }
-        let cards = hub.name == lumo_line::hub::ROOT;
         let rows = &hub.page.rows;
+        if matches!(hub.name.as_str(), services::ALL | services::CHOICE) {
+            return Self::services(rows);
+        }
+        let cards = hub.name == lumo_line::hub::ROOT;
         let tools = usize::from(cards && rows.last().is_some_and(|row| row.id == "settings"));
         let cells = rows.len() - tools;
         Some(Self {
@@ -142,9 +148,31 @@ impl Layout {
         })
     }
 
+    /// The tiles of the streaming apps, and above them the button for the choice, if there is one.
+    pub(crate) fn services(rows: &[Item]) -> Option<Self> {
+        let tools = usize::from(rows.last()?.id == services::CHOOSE);
+        let cells = rows.len() - tools;
+        (cells > 0).then_some(Self {
+            page: Page::Services,
+            hub: true,
+            cells,
+            tools,
+            featured: 0,
+            across: 4,
+            down: 5,
+        })
+    }
+
     fn window(self, focus: usize) -> Range<usize> {
         let size = self.across * self.down;
         let focus = if focus < self.cells { focus } else { 0 };
+        if self.page == Page::Services {
+            // The focus stays in the middle line, and the tiles move past it by one line at a time.
+            let lines = self.cells.div_ceil(self.across);
+            let line = (focus / self.across).saturating_sub(self.down / 2);
+            let first = line.min(lines.saturating_sub(self.down)) * self.across;
+            return first..(first + size).min(self.cells);
+        }
         if self.hub && self.page == Page::Sources {
             // With more than four cards, bring one neighbour into view at
             // a time. Keep a full row even at the last card.
@@ -207,7 +235,10 @@ impl Layout {
                 (self.featured + at).min(last)
             }
             Key::Up if at >= self.across => at - self.across,
-            Key::Up if matches!(self.page, Page::Home(_) | Page::Shelf(_)) && self.tools > 0 => {
+            Key::Up
+                if matches!(self.page, Page::Home(_) | Page::Shelf(_) | Page::Services)
+                    && self.tools > 0 =>
+            {
                 self.cells + at.min(self.tools - 1)
             }
             Key::Down
@@ -218,7 +249,11 @@ impl Layout {
                 (at + self.across).min(last)
             }
             // A held Down stops at the end of a long list.
-            Key::Down if self.tools > 0 && !matches!(self.page, Page::Shelf(_)) => self.cells,
+            Key::Down
+                if self.tools > 0 && !matches!(self.page, Page::Shelf(_) | Page::Services) =>
+            {
+                self.cells
+            }
             _ => at,
         }
     }

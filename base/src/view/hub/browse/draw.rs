@@ -11,6 +11,7 @@ use super::{
 };
 use crate::language::say;
 use crate::text::{Font, LABEL};
+use crate::tv::services;
 use crate::view::style::RIM;
 use std::borrow::Cow;
 
@@ -60,6 +61,7 @@ impl Layout {
             Page::Sources => Area::new(SAFE.right() - 264, 923, 264, 80),
             // It says the order, in any of the three languages.
             Page::Shelf(_) => Area::new(SAFE.right() - 720, 157, 720, 72),
+            Page::Services => Area::new(SAFE.right() - 440, 157, 440, 72),
             _ => Area::new(
                 SAFE.right() - 440 + 228 * (at - self.cells) as i32,
                 157,
@@ -93,6 +95,7 @@ impl Layout {
             Page::Home(_) => Area::new(x, 269 + line * 324, width, 290),
             Page::Shelf(_) if self.down == 1 => Area::new(x, 275, width, 542),
             Page::Shelf(_) => Area::new(x, 263 + line * 326, width, 300),
+            Page::Services => Area::new(x, 268 + line * 126, width, 100),
             Page::Title => Area::new(772, 273 + line * 102, 1052, 86),
             Page::Record(_) => Area::new(772, 259 + line * 80, 1052, 70),
         }
@@ -209,6 +212,7 @@ impl Browse {
                 Page::Home(_) if at < layout.featured => highlight(c, cell, hub, at, active),
                 Page::Home(source) => home(c, cell, hub, source, at, active),
                 Page::Shelf(section) => cover(c, cell, hub, section, at, active),
+                Page::Services => tile(c, cell, row, at, active),
                 Page::Record(_) | Page::Title => {
                     let current_input = hub.name == "devices" && row.id == "lumohub";
                     choice(c, cell, row, active, current_input)
@@ -388,7 +392,8 @@ fn hub_help<'a>(hub: &'a Hub, row: &Item) -> &'a str {
         "devices" => say("OK Switch input · Back Lumo Hub"),
         "edit" if !hub.page.about.is_empty() => &hub.page.about,
         "edit" if row.id != "defaults" => say("OK Move · Back Settings"),
-        "tools" => say("OK Open · Back Lumo Hub"),
+        "tools" | services::ALL => say("OK Open · Back Lumo Hub"),
+        services::CHOICE => say("OK Add or remove · Back Previous page"),
         "guide" | "assistant" => say("Up/Down Steps · Back Previous page"),
         page if page.starts_with("run.") => say("OK Choose · Back Lumo Hub"),
         _ => say("OK Select · Back Previous page"),
@@ -494,6 +499,29 @@ fn source_card(c: &mut Canvas, a: Area, row: &Item, active: bool, hub: bool) {
 const PALETTES: [u32; 6] = [
     0xff2e4273, 0xff215565, 0xff604477, 0xff305868, 0xff6d434c, 0xff375771,
 ];
+
+/// Our own picture for a streaming app: its name on a color. The note is there only if it matters.
+fn tile(c: &mut Canvas, a: Area, row: &Item, at: usize, active: bool) {
+    if active {
+        focus(c, a, 20);
+    }
+    // One color more in each line than it has tiles, so that no two neighbors are the same.
+    c.rounded(a, 20, PALETTES[(at + at / 4) % PALETTES.len()]);
+    let note = note(row);
+    let mut line = |font: &Font, y: i32, color: u32, words: &str| {
+        let words = font.fit(words, a.width - 36);
+        let x = a.x + (a.width - font.width(&words)) / 2;
+        c.text(font, x, a.y + y, color, &words);
+    };
+    let fits = BODY.width(&row.title) <= a.width - 36;
+    let name = if fits { &BODY } else { &SMALL };
+    if note.is_empty() {
+        line(name, (a.height + name.capital) / 2, WHITE, &row.title);
+    } else {
+        line(name, 46, WHITE, &row.title);
+        line(&SMALL, 84, MINT, note);
+    }
+}
 
 /// Keep the saved place legible on both light and dark covers.
 /// The strip stays inside the artwork's existing repaint area.

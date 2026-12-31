@@ -22,7 +22,7 @@ impl super::Visit {
     pub(super) fn offer_streaming(&mut self, apps: &[App]) {
         for app in apps {
             let id = format!("web.{}", app.id);
-            if self.page.rows.len() >= 24 || self.page.rows.iter().any(|row| row.id == id) {
+            if self.page.rows.iter().any(|row| row.id == id) {
                 continue;
             }
             self.web_offers.push(id.clone());
@@ -112,6 +112,9 @@ mod tests {
             visible: true,
             ..Default::default()
         }));
+        for app in streaming {
+            tv.settings.put_on_hub(&app.id, true);
+        }
         tv.streaming_found(streaming.to_vec());
         tv.web_offers(web);
         tv
