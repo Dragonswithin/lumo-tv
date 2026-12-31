@@ -1,0 +1,23 @@
+Let a secure page load a script from the machine that it is shown on.
+
+Applies to WPE WebKit 2.54.6 after webkit-network.patch, as listed in prepare.py.
+The pages that streaming services made for this TV load their helper script from
+http://localhost:12345, where Lumo answers them on the TV itself, see streaming/src/answers.rs.
+WebKit lets a page with https take pictures and films from there, and blocks everything else as
+insecure. The W3C's Mixed Content rules and Chromium, which these pages were made with, count the
+machine itself as trustworthy for all of it, because nobody on the network can change what it says.
+
+* Nothing changes for any other address: only localhost, names below it and the loopback addresses.
+* Which of the TV's ports a page can reach is not decided here. The rules in net/src/going.rs leave
+  a website only the four where such a page asks.
+* The desktop's browser has a loopback of its own, on which nothing of the TV listens.
+
+--- a/Source/WebCore/loader/MixedContentChecker.cpp
++++ b/Source/WebCore/loader/MixedContentChecker.cpp
+@@ -135,4 +135,6 @@
+     if (RefPtr localFrame = dynamicDowncast<const LocalFrame>(frame); localFrame && protect(localFrame->document())->quirks().shouldAllowMixedContentConnectionToLoopback(url))
+         return true;
++    if (url.protocolIs("http"_s) && SecurityOrigin::isLocalHostOrLoopbackIPAddress(url.host()))
++        return true;
+     return (LegacySchemeRegistry::schemeIsHandledBySchemeHandler(url.protocol()) || shouldTreatAsPotentiallyTrustworthy(url)) && isUpgradable == MixedContentChecker::IsUpgradable::Yes;
+ }
