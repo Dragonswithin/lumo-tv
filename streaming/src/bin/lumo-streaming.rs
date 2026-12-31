@@ -166,7 +166,12 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     // SAFETY: the call changes one number of this process.
     unsafe { libc::umask(0o022) };
     // Before anything else is open, so that the numbers are free.
-    let opener = base_opener()?;
+    // A trial has no base and no film, but its pages can still ask for a licence. The process for
+    // protected films then gets a connection that is closed at the other end.
+    let opener = match base_opener()? {
+        None if time.is_some() => Some(above(pair()?.0.into_raw_fd())?),
+        opener => opener,
+    };
     let handed = for_the_media_library()?;
     // A connection that nobody answers, so that nothing else gets the number.
     let nobody = above(pair()?.0.into_raw_fd())?;

@@ -143,7 +143,10 @@ fn shut_in(files: &[std::path::PathBuf]) -> Result<()> {
     }
     mount("tmpfs", "/dev", "tmpfs", quiet, "size=64k,mode=755")?;
     for (name, number) in DEVICES.iter().zip(numbers) {
-        cage::device(&format!("/dev/{name}"), number?, USER)?;
+        match number {
+            Ok(number) => cage::device(&format!("/dev/{name}"), number, USER)?,
+            Err(error) => eprintln!("lumo-streaming: no /dev/{name}: {error}"),
+        }
     }
     mount("tmpfs", "/tmp", "tmpfs", own, "size=16k,mode=755")?;
     mount("tmpfs", "/data", "tmpfs", own, ROOM)?;
