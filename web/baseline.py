@@ -276,6 +276,9 @@ LICENSED_WORKERS = {
     # 4a6ae3f56fa0, films with sound in the browser, Netflix and a new Web Engine.
     "5d7084015c7c3955a236469834ac646224cef1375932a1fcdbcbfa2ed11e293a":
         "bcd40020a99fbb41dc6eed17f2eff4c888aebd6a108a9e78a14469c702445c38",
+    # c2598d0851e8, films with PlayReady's keys.
+    "25268ccc792f0f889637ff13a6fe980e550bbc1767b20c633beaceade5422438":
+        "e5620d773ec40c421682d6d101ab8c6f0f6d37578c9d5aa0c1f55c9db799db3a",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
