@@ -149,6 +149,13 @@ Nothing of it exists yet. A separate
 [Lumo Player](roadmap.md#lumo-player) is planned for media from the owner's
 own server.
 
+**Stock software only where copy protection forces it.** The owner set this rule on December 30,
+2026. What works with Lumo's own browser, Lumo Player or another program of Lumo has to use that.
+A service gets the original's browser only if its films need the TV's licensed path, and this is
+checked in Lumo's browser first. The parts that stay for it are as few as possible: the browser,
+the libraries it can't start without and the signed programs. The menu, picture, sound, remote,
+network and start around it are Lumo's own. If a service later works without them, it moves over.
+
 Secure boot does not protect these files, so managing them is possible. A
 rewritten version would most likely be refused:
 

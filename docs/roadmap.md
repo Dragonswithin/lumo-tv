@@ -414,6 +414,12 @@ protected films. The browser stays unchanged and closed in, only opens the servi
 is never in a download of Lumo. Nothing of it runs yet, and each service decides whether it
 accepts a changed TV. Netflix and YouTube were programs of their own.
 
+**Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
+Tubi falls under it, because 15 of 18 films from its front page needed a license. Its live TV and
+open films also played in the Web Engine's version on a computer, but opening the page would take
+the TV about 40 s or more by estimate. Pluto TV ended with an error there, and it isn't known
+yet whether its films are protected.
+
 **A fresh installation must keep these parts,** as the owner decided. An installation deletes
 nothing by itself, but `clean now` does, and [its list](../start/src/clean.rs) doesn't name
 them yet. The browser, its libraries and what it uses as its identity stay in their places, and
