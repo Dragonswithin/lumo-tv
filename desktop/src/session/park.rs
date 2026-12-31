@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Pause and end of a `Session`: the freezer group, the reserve of memory for the next app
-//! and the question about unsaved work. Base shows the question, `visit` carries the answer.
+//! and closing the windows. Base asks about unsaved work, `visit` carries the answer.
 use super::*;
 use crate::channel::Sender;
 pub use lumo_line::desktop::{Decision, End};
@@ -8,39 +8,6 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 pub const PRESSURE_MIB: u32 = 250;
-
-#[derive(Clone, Copy, Debug)]
-pub struct Prompt {
-    reason: End,
-    since: Instant,
-}
-
-impl Prompt {
-    pub const MESSAGE: &'static str = "Desktop has unsaved changes.";
-    pub const BUTTONS: [&'static str; 2] = ["Open Desktop", "Close Anyway"];
-    pub fn initial(&self) -> Decision {
-        Decision::OpenDesktop
-    }
-    /// Only pressing Power has a destructive timeout. For a timer the screen goes dark and
-    /// the TV stays on until somebody answers.
-    pub fn timeout(&self, now: Instant) -> Option<Decision> {
-        (self.reason == End::Power
-            && now.saturating_duration_since(self.since) >= Duration::from_secs(30))
-        .then_some(Decision::CloseAnyway)
-    }
-    pub fn help(&self) -> &'static str {
-        match self.reason {
-            End::Memory => "Lumo Player needs the memory.",
-            End::Web => "A web app needs the memory.",
-            End::Update => "An update is waiting.",
-            End::Power => "The TV is about to turn off.",
-            End::Timer => "The TV wants to turn off.",
-        }
-    }
-    pub fn reason(&self) -> End {
-        self.reason
-    }
-}
 
 pub(super) fn pressure(reserve: u32) -> bool {
     let needed = (u64::from(PRESSURE_MIB) + u64::from(reserve)) * MIB;
@@ -146,7 +113,8 @@ impl Session {
     }
     /// Only a positive empty-window reply permits automatic teardown.
     /// An unresponsive client or any missing reply must preserve the session.
-    pub fn ask_end(&self, keys: &mut Sender, reason: End) -> Result<Option<Prompt>> {
+    /// The reason comes back if a window stays. The desktop is paused then.
+    pub fn ask_end(&self, keys: &mut Sender, reason: End) -> Result<Option<End>> {
         if self.visible() {
             self.park(keys)?;
         }
@@ -156,10 +124,7 @@ impl Session {
             return Ok(None);
         }
         self.freeze()?;
-        Ok(Some(Prompt {
-            reason,
-            since: Instant::now(),
-        }))
+        Ok(Some(reason))
     }
     pub fn choose(&self, decision: Decision) -> Result<()> {
         match decision {
@@ -171,22 +136,5 @@ impl Session {
         self.hidden.store(true, Ordering::Release);
         self.thaw()?;
         self.stop.shutdown(Shutdown::Write)
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn only_pressing_power_discards_work_unattended() {
-        for reason in End::ALL {
-            let since = Instant::now();
-            let p = Prompt { reason, since };
-            assert_eq!(p.initial(), Decision::OpenDesktop);
-            assert_eq!(p.timeout(since + Duration::from_millis(29999)), None);
-            assert_eq!(
-                p.timeout(since + Duration::from_secs(30)),
-                (reason == End::Power).then_some(Decision::CloseAnyway)
-            );
-        }
     }
 }

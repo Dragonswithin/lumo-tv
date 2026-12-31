@@ -192,6 +192,19 @@ impl Menu {
         }
     }
 
+    /// Ask only what happens to the unsaved work in the desktop.
+    pub fn unsaved(now: Instant) -> Self {
+        Self {
+            pages: vec![(Place::Desktop(desktop::Sheet::Unsaved), Some(0))],
+            ..Self::open(now)
+        }
+    }
+
+    pub fn asks_about_work(&self) -> bool {
+        let place = self.pages.last().map(|(place, _)| *place);
+        place == Some(Place::Desktop(desktop::Sheet::Unsaved))
+    }
+
     /// Whether a person can accept Google's terms on this page, and has not done it yet.
     pub fn asks_for_terms(&self, tv: &Tv) -> bool {
         let place = self.pages.last().map(|(place, _)| *place);
@@ -436,6 +449,7 @@ impl Menu {
                         | Entry::Accept
                         | Entry::NotHeard(_)
                         | Entry::Heard(_)
+                        | Entry::Desktop(desktop::Action::Return | desktop::Action::GiveUp)
                 );
                 self.choose(entry, tv, now)
             }
@@ -625,10 +639,7 @@ impl Menu {
                 action.choose(self, tv, now);
                 None
             }
-            Entry::Desktop(action) => {
-                action.choose(self, tv, now);
-                None
-            }
+            Entry::Desktop(action) => action.choose(self, tv, now),
             Entry::Setup(row) => {
                 row.choose(self, tv, now);
                 None
@@ -721,9 +732,9 @@ impl Menu {
                 tv.is_heard(format);
                 None
             }
-            Entry::Restart => Some(Order::Restart),
-            Entry::OriginalOnce => Some(Order::Original { once: true }),
-            Entry::OriginalForGood => Some(Order::Original { once: false }),
+            Entry::Restart => tv.restart(Order::Restart, now),
+            Entry::OriginalOnce => tv.restart(Order::Original { once: true }, now),
+            Entry::OriginalForGood => tv.restart(Order::Original { once: false }, now),
             Entry::ResetEverything if tv.has_pin() => {
                 self.ask_for_pin(Goal::Reset, tv, now);
                 None

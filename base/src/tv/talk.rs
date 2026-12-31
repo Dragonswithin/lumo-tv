@@ -447,6 +447,7 @@ impl Tv {
             // phone's regular "do" request through the updater's path.
             TRIAL if fields.0.len() == 1 => Ok(None),
             UPDATE if self.listening => Err("the screen is off"),
+            UPDATE if self.desktop_stops_update(now) => Err("Desktop is open"),
             UPDATE if fields.0.len() == 1 => Ok(None),
             UPDATE
                 if fields.0.len() == 2
@@ -727,7 +728,7 @@ impl Tv {
             RESET_TV => Ok(Some(Order::Reset)),
             // It would come back with a picture, although somebody has switched it off.
             RESTART_TV if self.asleep => Err("the TV is off"),
-            RESTART_TV => Ok(Some(Order::Restart)),
+            RESTART_TV => Ok(self.restart(Order::Restart, now)),
             SAVE_MODE => {
                 let name = value.unwrap_or_default();
                 let saved = self.save_mode(name);

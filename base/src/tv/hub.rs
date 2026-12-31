@@ -15,6 +15,8 @@ mod cards;
 mod desktop;
 pub(in crate::tv) use desktop::Desktop;
 pub use desktop::Wish as DesktopWish;
+pub(crate) use desktop::leave::Cause as OffCause;
+pub use desktop::leave::Leave as DesktopLeave;
 mod locks;
 mod player;
 mod shortcut;

@@ -22,7 +22,7 @@ fn row(id: &str, target: &str) -> Row {
 }
 
 /// The Hub's first page, as it is after a visit to another input too.
-fn show_hub(tv: &mut Tv, name: &str, now: Instant) {
+pub(super) fn show_hub(tv: &mut Tv, name: &str, now: Instant) {
     tv.hub = None;
     tv.select_hub(now);
     tv.hub = Some(Box::new(Visit {

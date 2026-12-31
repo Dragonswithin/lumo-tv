@@ -5,9 +5,13 @@
 //! A page asks before anything is deleted, and its first row changes nothing. Whatever deletes
 //! a person's files also needs the PIN if there is one, like a reset of the TV.
 //! `tv/hub/desktop/work.rs` keeps the work, which goes on when the menu closes.
-use super::{Entry, Menu, Place, Tv};
+//!
+//! The question about unsaved work comes up by itself, over whatever is on the screen, when the
+//! TV wants to turn off. `tv/hub/desktop/leave.rs` opens it and says what follows.
+use super::{Entry, Menu, Order, Place, Tv};
 use crate::language::say;
 use crate::settings::desktop;
+use crate::tv::OffCause;
 use crate::tv::locks::Goal;
 use crate::view::Value;
 use lumo_line::desktop::Job;
@@ -19,6 +23,8 @@ pub(super) enum Sheet {
     /// The questions.
     Remove,
     DeleteFiles,
+    /// The TV can't turn off yet.
+    Unsaved,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,6 +34,9 @@ pub(super) enum Action {
     Install,
     Ask(Sheet),
     Do(Job),
+    /// The answers to `Sheet::Unsaved`.
+    Return,
+    GiveUp,
 }
 
 impl Sheet {
@@ -36,6 +45,7 @@ impl Sheet {
             Self::Main => lumo_line::desktop::NAME,
             Self::Remove => "Remove Desktop?",
             Self::DeleteFiles => "Delete Files?",
+            Self::Unsaved => "Unsaved Changes",
         }
     }
 
@@ -65,6 +75,7 @@ impl Sheet {
                 rows.extend(found.has_files.then_some(do_it(Job::RemoveAll)));
             }
             Self::DeleteFiles => rows.extend([Entry::Leave, do_it(Job::DeleteFiles)]),
+            Self::Unsaved => rows.extend([Action::Return, Action::GiveUp].map(Entry::Desktop)),
         }
         rows
     }
@@ -98,13 +109,15 @@ impl Action {
             Self::Do(Job::RemoveAll) => "Remove and Delete Files",
             Self::Do(Job::Remove) => "Remove",
             Self::Do(_) => "Delete",
+            Self::Return => "Open Desktop",
+            Self::GiveUp => "Close Without Saving",
         };
         (say(title).into(), Value::Action)
     }
 
     pub(super) fn obstacle(self, tv: &Tv) -> Option<&'static str> {
         match self {
-            Self::Working(..) => None,
+            Self::Working(..) | Self::Return | Self::GiveUp => None,
             _ => tv.desktop_obstacle(),
         }
     }
@@ -127,11 +140,30 @@ impl Action {
                 "You can install it again from a USB drive."
             }
             Self::Ask(_) | Self::Do(_) => DELETES,
+            Self::Return => match tv.desktop_leaves_for() {
+                Some(OffCause::Power) => {
+                    "Desktop has unsaved changes. Without an answer, it closes in 30 seconds and \
+                     they are lost."
+                }
+                Some(OffCause::Timer) => {
+                    "Desktop has unsaved changes. Without an answer, the screen goes dark and they \
+                     stay."
+                }
+                _ => "Desktop has unsaved changes. Without an answer, the TV doesn’t restart.",
+            },
+            Self::GiveUp => match tv.desktop_leaves_for() {
+                Some(OffCause::Restart(_)) => {
+                    "Restarts the TV. The unsaved changes in Desktop are lost."
+                }
+                _ => "Turns off the TV. The unsaved changes in Desktop are lost.",
+            },
         }
     }
 
-    pub(super) fn choose(self, menu: &mut Menu, tv: &mut Tv, now: Instant) {
+    pub(super) fn choose(self, menu: &mut Menu, tv: &mut Tv, now: Instant) -> Option<Order> {
         match self {
+            Self::Return => return tv.return_to_work(now),
+            Self::GiveUp => return tv.give_up_work(now),
             Self::Working(..) => {}
             Self::Install => tv.begin_desktop_work(Job::Install),
             Self::Ask(sheet) => menu.show(Place::Desktop(sheet), tv, now),
@@ -143,6 +175,7 @@ impl Action {
                 tv.begin_desktop_work(job);
             }
         }
+        None
     }
 }
 

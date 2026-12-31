@@ -14,7 +14,7 @@ mod mounts;
 pub(crate) use mounts::expose;
 use mounts::{enter, mount, prepare};
 mod park;
-pub use park::{Decision, End, PRESSURE_MIB, Prompt};
+pub use park::{Decision, End, PRESSURE_MIB};
 use std::env;
 use std::ffi::CStr;
 use std::fs::{self, File};

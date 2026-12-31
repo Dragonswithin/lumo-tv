@@ -12,8 +12,10 @@
 //! dies: it notices that its socket has closed, ends the desktop and writes Home out.
 //! `work` runs the same program to install, repair or delete the desktop.
 use lumo_base::note;
-use lumo_base::tv::{DesktopWish, Tv};
-use lumo_line::desktop::{self, Access, Ask, End, Found, HEIGHT, News, Outcome, Rect, WIDTH, Why};
+use lumo_base::tv::{DesktopLeave, DesktopWish, Tv};
+use lumo_line::desktop::{
+    self, Access, Ask, Decision, End, Found, HEIGHT, News, Outcome, Rect, WIDTH, Why,
+};
 use lumo_line::hid::Input;
 use lumo_line::web::{Frame, MAGIC, Message};
 use std::fs::File;
@@ -59,6 +61,8 @@ struct Line {
     access: Option<Access>,
     /// It has been asked to make room, and nobody has seen it since.
     makes_room: bool,
+    /// What it has last heard about closing, because the TV turns off.
+    leave: Option<DesktopLeave>,
 }
 
 impl Drop for Line {
@@ -126,6 +130,8 @@ impl Owner {
                     note!("Desktop has ended: {why:?}");
                 }
                 self.line.take_if(|line| line.ticket == ticket);
+                // The first visit has made Home, and a failed update has gone back.
+                tv.desktop_found(self.look());
                 return tv.desktop_ended(ticket, why, now);
             }
         };
@@ -145,6 +151,7 @@ impl Owner {
         let done = self.obey(wish, || tv.clock_for_programs());
         let done = done.and_then(|()| self.allow(wish));
         let done = done.and_then(|()| self.pass_on(reports));
+        let done = done.and_then(|()| self.close(wish));
         if let (Some(wish), Err(why)) = (wish, done) {
             tv.desktop_ended(wish.ticket, Some(why), now);
         }
@@ -208,6 +215,23 @@ impl Owner {
         match line.map(|line| line.access.replace(access)) {
             Some(before) if before != Some(access) => self.tell(ticket, Ask::Network(access)),
             _ => Ok(()),
+        }
+    }
+
+    /// Ask it to close, after its pause. The picture that it still shows is Base's own copy.
+    fn close(&mut self, wish: Option<DesktopWish>) -> std::result::Result<(), Why> {
+        let Some(DesktopWish { ticket, leave, .. }) = wish else {
+            return Ok(());
+        };
+        let line = self.line.as_mut().filter(|line| line.ticket == ticket);
+        let Some(line) = line else { return Ok(()) };
+        if std::mem::replace(&mut line.leave, leave) == leave {
+            return Ok(());
+        }
+        match leave {
+            Some(DesktopLeave::Close(why)) => self.tell(ticket, Ask::Close(why)),
+            Some(DesktopLeave::GiveUp) => self.tell(ticket, Ask::Choose(Decision::CloseAnyway)),
+            None => Ok(()),
         }
     }
 
@@ -275,6 +299,7 @@ impl Owner {
             has_keys: false,
             access: None,
             makes_room: false,
+            leave: None,
         });
         Ok(())
     }

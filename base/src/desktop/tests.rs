@@ -2,7 +2,7 @@
 //! The visit from Base's side, with a thread or a small script as the desktop's program.
 use super::*;
 use lumo_base::settings::Settings;
-use lumo_line::desktop::{FRAME_BYTES, Job};
+use lumo_line::desktop::{FRAME_BYTES, HOME, Job};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
@@ -71,6 +71,7 @@ fn linked(ticket: u64) -> (Owner, UnixStream) {
         has_keys: false,
         access: None,
         makes_room: false,
+        leave: None,
     });
     (owner, other)
 }
@@ -81,6 +82,7 @@ fn wish(ticket: u64, is_visible: bool) -> Option<DesktopWish> {
         is_visible,
         has_keys: false,
         access: Access::Nothing,
+        leave: None,
     })
 }
 
@@ -261,6 +263,32 @@ fn it_makes_room_once_and_only_while_nobody_sees_it() {
 }
 
 #[test]
+fn it_hears_once_that_the_tv_turns_off_and_after_its_pause() {
+    let (mut owner, program) = linked(7);
+    let with = |leave| wish(7, false).map(|wish| DesktopWish { leave, ..wish });
+    let close = DesktopLeave::Close(End::Timer);
+    owner.obey(with(Some(close)), clock).unwrap();
+    assert!(asked(&program) == Some(Ask::Pause));
+    for (leave, ask) in [
+        (Some(close), Some(Ask::Close(End::Timer))),
+        (None, None),
+        (Some(close), Some(Ask::Close(End::Timer))),
+        (
+            Some(DesktopLeave::GiveUp),
+            Some(Ask::Choose(Decision::CloseAnyway)),
+        ),
+    ] {
+        owner.close(with(leave)).unwrap();
+        owner.close(with(leave)).unwrap();
+        assert!(asked(&program) == ask);
+        assert!(asked(&program).is_none());
+    }
+    // It goes on when somebody wants to save.
+    owner.obey(wish(7, true), clock).unwrap();
+    assert!(asked(&program) == Some(Ask::Resume));
+}
+
+#[test]
 fn a_program_that_does_not_listen_loses_its_line() {
     let (mut owner, program) = linked(7);
     // A child of another test can hold a copy for a moment, so closing it is not enough.
@@ -286,6 +314,22 @@ fn a_program_that_dies_or_is_missing_says_so_and_can_start_again() {
             owner.line = None;
         }
     }
+}
+
+#[test]
+fn the_menu_knows_the_files_that_a_visit_has_made() {
+    let folder = Folder::new("desktop-files");
+    let now = Instant::now();
+    let mut tv = Tv::new(Settings::default(), now);
+    let mut owner = Owner {
+        folder: folder.0.clone(),
+        ..owner(&folder.script("exit 0")).0
+    };
+    owner.follow(&mut tv, now);
+    assert!(tv.desktop().has_program && !tv.desktop().has_files);
+    fs::write(folder.0.join(HOME), "").unwrap();
+    owner.hear(Event::Ended(7, None), &mut tv, now);
+    assert!(tv.desktop().has_files);
 }
 
 #[test]

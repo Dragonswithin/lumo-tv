@@ -11,7 +11,7 @@ use lumo_line::desktop::{Job, Outcome, Why};
 use std::time::Instant;
 
 const BUSY: &str = "Lumo is still working on Desktop.";
-const OPEN: &str = "Desktop is open. Choose Return to Hub in its start menu first.";
+pub(super) const OPEN: &str = "Desktop is open. Choose Return to Hub in its start menu first.";
 const DELETED: &str = "The files of Desktop are deleted.";
 
 #[derive(Clone, Debug)]

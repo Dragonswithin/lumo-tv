@@ -104,6 +104,7 @@ impl Tv {
     pub(super) fn desktop_has_keys(&self) -> bool {
         let run = self.desktop.run.as_ref();
         run.is_some_and(|run| run.until.is_none())
+            && self.desktop.leaving.is_none()
             && self.desktop_shown()
             && self.hub_ready()
             && !self.library_open()

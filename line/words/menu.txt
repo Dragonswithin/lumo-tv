@@ -3336,6 +3336,46 @@ Unsaved changes
 Cambios sin guardar
 Non enregistré
 
+Closing Desktop
+Cerrando el escritorio
+Fermeture du bureau
+
+The TV didn’t restart, because Desktop has unsaved changes.
+El televisor no se reinició porque el escritorio tiene cambios sin guardar.
+Le téléviseur n’a pas redémarré, car le bureau contient des changements non enregistrés.
+
+Unsaved Changes
+Cambios sin guardar
+Non enregistré
+
+Open Desktop
+Abrir el escritorio
+Ouvrir le bureau
+
+Close Without Saving
+Cerrar sin guardar
+Fermer sans enregistrer
+
+Desktop has unsaved changes. Without an answer, it closes in 30 seconds and they are lost.
+El escritorio tiene cambios sin guardar. Sin respuesta, se cierra en 30 segundos y se pierden.
+Le bureau contient des changements non enregistrés. Sans réponse, il se ferme dans 30 secondes et ils sont perdus.
+
+Desktop has unsaved changes. Without an answer, the screen goes dark and they stay.
+El escritorio tiene cambios sin guardar. Sin respuesta, la pantalla se apaga y los cambios se conservan.
+Le bureau contient des changements non enregistrés. Sans réponse, l’écran s’éteint et ils sont conservés.
+
+Desktop has unsaved changes. Without an answer, the TV doesn’t restart.
+El escritorio tiene cambios sin guardar. Sin respuesta, el televisor no se reinicia.
+Le bureau contient des changements non enregistrés. Sans réponse, le téléviseur ne redémarre pas.
+
+Restarts the TV. The unsaved changes in Desktop are lost.
+Reinicia el televisor. Los cambios sin guardar del escritorio se pierden.
+Redémarre le téléviseur. Les changements non enregistrés du bureau sont perdus.
+
+Turns off the TV. The unsaved changes in Desktop are lost.
+Apaga el televisor. Los cambios sin guardar del escritorio se pierden.
+Éteint le téléviseur. Les changements non enregistrés du bureau sont perdus.
+
 Desktop isn’t installed.
 El escritorio no está instalado.
 Le bureau n’est pas installé.

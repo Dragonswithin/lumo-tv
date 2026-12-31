@@ -11,10 +11,12 @@
 //! `controls` decides which reports of a keyboard and a mouse the desktop gets. `sheet` has the
 //! pages before it opens: `controls` that about a missing keyboard, `repair` those about a
 //! damaged file. `internet` has the question for a page that needs the Internet. `work` keeps
-//! what is done to the installed desktop, such as an update.
+//! what is done to the installed desktop, such as an update. `leave` closes it before the TV
+//! turns off, and asks about unsaved work.
 use super::{HUB, Input, Key, Row, Tv, Value};
 use crate::language;
 use crate::view::WebView;
+use leave::Leave;
 use lumo_line::desktop::{Access, CARD, Found, Job, NAME, Why};
 use lumo_line::web::Frame;
 use std::time::{Duration, Instant};
@@ -32,6 +34,10 @@ pub(in crate::tv) struct Desktop {
     found: Found,
     run: Option<Run>,
     work: Option<work::Work>,
+    /// The TV wants to turn off or to start again.
+    leaving: Option<leave::Leaving>,
+    /// Somebody is on the way back to it, until then.
+    wanted: Option<Instant>,
     /// A keyboard or a mouse is connected over USB.
     is_wired: bool,
     reports: controls::Reports,
@@ -62,6 +68,8 @@ pub struct Wish {
     pub has_keys: bool,
     /// What its pages may reach, always the present answer.
     pub access: Access,
+    /// It has to close, because the TV turns off or starts again.
+    pub leave: Option<Leave>,
 }
 
 impl super::Visit {
@@ -121,7 +129,7 @@ impl Tv {
     }
 
     /// What is there, for the menu.
-    pub(crate) fn desktop(&self) -> Found {
+    pub fn desktop(&self) -> Found {
         self.desktop.found
     }
 
@@ -173,7 +181,9 @@ impl Tv {
     pub fn desktop_wish(&mut self) -> Option<Wish> {
         // It goes on below the question, like below a menu.
         let is_asked = self.hub.as_ref().is_some_and(|v| v.asks_about_internet());
-        let is_visible = self.desktop_shown() || is_asked && self.hub_shown();
+        let leave = self.desktop.leaving.map(leave::Leaving::words);
+        let is_seen = self.desktop_shown() || is_asked && self.hub_shown();
+        let is_visible = is_seen && leave.is_none();
         let access = self.desktop_access();
         let has_keys = self.desktop_has_keys();
         let has_way_back = self.parts.contains(&&HUB) && self.value(&HUB) != 0;
@@ -186,6 +196,7 @@ impl Tv {
             is_visible,
             has_keys,
             access,
+            leave,
         })
     }
 
@@ -203,7 +214,7 @@ impl Tv {
         }
     }
 
-    /// It should have closed for want of memory, but a window has unsaved work.
+    /// It should have closed, but a window has unsaved work.
     pub fn desktop_unsaved(&mut self, ticket: u64) {
         if let Some(run) = self.desktop.run.as_mut().filter(|run| run.ticket == ticket) {
             run.is_unsaved = true;
@@ -286,6 +297,7 @@ impl Tv {
 
 mod controls;
 mod internet;
+pub(crate) mod leave;
 mod repair;
 pub(super) mod sheet;
 #[cfg(test)]

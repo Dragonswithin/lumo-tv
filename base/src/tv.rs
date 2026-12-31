@@ -50,7 +50,8 @@ mod clock;
 mod film;
 mod hid;
 mod hub;
-pub use hub::{DesktopWish, PhotoWords, PlayerPhoto, PlayerPicture};
+pub(crate) use hub::OffCause;
+pub use hub::{DesktopLeave, DesktopWish, PhotoWords, PlayerPhoto, PlayerPicture};
 pub(crate) mod locks;
 mod missing;
 mod radio;
@@ -487,18 +488,25 @@ impl Tv {
         };
     }
 
-    /// Off in the way that a person has chosen. The state is the same for both ways.
+    /// Off in the way that a person has chosen. The state is the same for both ways. Without
+    /// power an open desktop would lose its work, so `turn_off` comes first.
     fn switch_off(&mut self, now: Instant) -> Order {
+        let order = self.look_off(now);
+        match self.value(&POWER_MODE) {
+            0 => Order::Off,
+            _ => order,
+        }
+    }
+
+    /// Off for everybody, but with power, whatever a person has chosen.
+    fn look_off(&mut self, now: Instant) -> Order {
         self.pointer.hide();
         self.leave_sound_bar();
         self.players.leave();
         self.note_time();
         self.forget_visit(now);
         self.start_again(true, now);
-        match self.value(&POWER_MODE) {
-            0 => Order::Off,
-            _ => Order::Sleep,
-        }
+        Order::Sleep
     }
 
     fn wake(&mut self, input: Option<Input>, now: Instant) -> Order {
@@ -778,6 +786,9 @@ impl Tv {
                 _ => None,
             };
         }
+        if self.leaving_takes(key, now) {
+            return None;
+        }
         if self.app_activity(now) && !matches!(key, Key::Power | Key::Off) {
             self.say("The TV stays on.", now);
             return None;
@@ -842,7 +853,16 @@ impl Tv {
         self.volume_until = over(self.volume_until);
         self.label_until = over(self.label_until);
         if let Some(mut menu) = self.menu.take() {
-            self.menu = menu.pass(self, now).then_some(menu);
+            if menu.pass(self, now) {
+                self.menu = Some(menu);
+            } else if menu.asks_about_work()
+                && let Some(off) = self.nobody_answers(now)
+            {
+                return Some(off);
+            }
+        }
+        if let Some(order) = self.pass_leaving(now) {
+            return Some(order);
         }
         match &self.menu {
             Some(menu) => {
@@ -870,8 +890,10 @@ impl Tv {
             self.ensure_input_choice(now);
         }
         self.timers.unneeded(self.casting.unneeded());
-        if self.timers.pass(&self.settings, now) {
-            return Some(self.switch_off(now));
+        if self.timers.pass(&self.settings, now)
+            && let Some(off) = self.turn_off(OffCause::Timer, now)
+        {
+            return Some(off);
         }
         let order = order
             .or_else(|| self.touchpad_frame(now))
@@ -921,6 +943,7 @@ impl Tv {
             self.missing.next(),
             self.choice.map(|choice| choice.until),
             self.hub_deadline(),
+            self.leaving_until(),
             self.library_deadline(),
             self.library_jobs.next(),
             self.movie_deadline(),
@@ -1014,7 +1037,7 @@ impl Tv {
         let is_channel = matches!(key, Key::ChannelUp | Key::ChannelDown);
         let key = self.meaning(key);
         match key {
-            Key::Power | Key::Off => return Some(self.switch_off(now)),
+            Key::Power | Key::Off => return self.turn_off(OffCause::Power, now),
             Key::On => return None,
             Key::Back | Key::Exit if self.pin.is_some() => {
                 self.held = None;

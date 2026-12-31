@@ -4,7 +4,7 @@
 //!
 //! `player` knows the devices and finds the right one for a key. What a sound bar changes
 //! about the rest of the state is in `bar`.
-use super::{Order, Tv};
+use super::{OffCause, Order, Tv};
 use crate::cec::{Place, Say};
 use crate::controller::Talk;
 use crate::keys::Key;
@@ -29,7 +29,7 @@ impl Tv {
                 note!("{input}: its device has begun and wants to be shown");
                 self.show(input, now)
             }
-            Want::Off => Some(self.switch_off(now)),
+            Want::Off => self.turn_off(OffCause::Timer, now),
             Want::NoKey => {
                 self.say_deaf(now);
                 None

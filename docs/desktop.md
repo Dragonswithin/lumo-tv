@@ -175,7 +175,8 @@ Phones and assistants have no order for any of this.
 | No picture after 45 s | It ends | "Desktop didn't start" |
 | Pause | Base hides it at once. Keys are released and all its processes are frozen | Hub |
 | Resume | Everything goes on, Base draws the last picture | The same windows |
-| Memory is short while paused | Base asks to close the windows | **Open Desktop** or **Close Anyway** |
+| Memory is short while paused | Base asks to close the windows. If one has unsaved work, all stays as it is | "Unsaved changes" on the card |
+| The TV turns off or restarts | The windows close first. If one has unsaved work, the TV asks | See [turning the TV off](#turning-the-tv-off) |
 | A page needs the Internet and nobody has allowed it | The question covers the desktop, which goes on below it without the keyboard and the mouse. For the first second no key answers it, because somebody may be typing | **Not Now** or **Allow Internet**, then the desktop again |
 | End | Windows close, the session ends, Home is written out | Save dialogs, then the Hub |
 | A tab crashes | Only that tab ends | **Reload** |
@@ -183,9 +184,33 @@ Phones and assistants have no order for any of this.
 | Window manager, helper, monitor or `lumo-desktop` crashes | The session ends, Home stays | "Desktop closed unexpectedly" |
 | Base crashes | The desktop ends with it | The Hub, with the same message |
 
-A window with unsaved work stays open and the desktop asks. A timer in Eco Mode
-never discards such work. The screen goes dark and the TV stays on until
-somebody answers. After pressing Power the desktop closes 30 seconds later.
+## Turning the TV off
+
+In Quick Start the TV keeps its power, so the desktop is only paused. In Eco Mode,
+and before a restart from the menu or a phone, its windows close first. They have
+two seconds. If one stays open, it has unsaved work, and the question
+**Unsaved Changes** comes up over whatever is on the screen. **Open Desktop** is
+selected and leads back to it, with the PIN if the Hub or the card has one.
+**Close Without Saving** closes the desktop and does what was asked for. Any other
+way out of the question, such as Back, keeps the TV on.
+
+If nobody answers for 30 seconds, it depends on who wanted the TV off:
+
+| Who | Without an answer |
+| --- | --- |
+| Power on the remote, a phone or Home Assistant | The desktop closes, its unsaved work is lost and the TV turns off |
+| The sleep timer, ten minutes without a key, a cast that is over, a player that turns off | The TV looks switched off, without picture and sound, but keeps its power. The desktop waits, and its card says "Unsaved changes" |
+| A restart | It doesn't happen, and the TV says why |
+
+If the screen is off already, a timer doesn't light it up for the question. A
+desktop that doesn't answer within ten seconds is taken for one with unsaved
+work. After **Close Without Saving** it has ten seconds more, and then the TV
+turns off anyway. A factory reset doesn't ask, because its page says that
+everything goes.
+
+An update can't restart the TV while the desktop is open, not even in standby.
+The TV asks to close it first. [`leave.rs`](../base/src/tv/hub/desktop/leave.rs)
+has these rules.
 
 ## A damaged Home
 
@@ -277,12 +302,11 @@ program in its place.
 
 ## What comes next
 
-1. The messages above that need an answer. The TV also still turns off after ten
-   minutes without a key, like with any other page of the Hub.
+1. The touchpad of Lumo Remote as the mouse.
 2. `lumo-desktop` in a release, and installing from a download. Desktop must stay
    out of Base's table of programs, because Base deletes the folder of a missing
    one.
-3. Memory questions, standby and waiting updates.
+3. A question when Lumo Player or a web app needs the memory of a paused desktop.
 4. The address field and the buttons of the browser's window.
 5. The browser on the open web.
 6. Sound through Base, settings, and a small MCP server for assistants. Reading
@@ -417,7 +441,27 @@ seconds. Now it does so at once.
 A paused program that waits for something is frozen only when it wakes up. None
 of its own code runs then, but it can use up to 10 ms once.
 
+**Installing and repairing** in the same kind of guest, with virtual USB drives
+and an owner's key that was made for the run.
+
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| **Install From USB** without a drive, and with a file that somebody else has signed | Refused with a message, nothing written |
+| Drive pulled out after 20 percent | "The USB drive can't be read", nothing left |
+| Install the image of 165 MB | 11.6 s, then the card is there and the desktop opens |
+| Install the same image again | "Already installed" after 1.8 s |
+| An update with an image that can't start | "The one before is back" after 0.9 s, and the desktop from before opens |
+| No superblock in Home, not even a copy | The page asks to restart the TV first, and offers nothing else |
+| The same after another start of the TV, simulated by its note | **Delete Files** with a question of its own, then the desktop opens with new files |
+
+The second of two guests found a fault. The menu didn't know about files that
+the first visit had made, so it offered to remove the desktop without a word
+about them. Now Base looks again after each visit.
+
+**Removing the desktop and turning the TV off with unsaved work** have only their
+tests on a computer so far.
+
 Not tested: a real keyboard, mouse or Bluetooth radio, the browser's tabs from
-the mounted image, sound, unsaved work, a real power cut, the PIN lock and
+the mounted image, sound, a real power cut, the PIN lock and
 standby outside the unit tests, and how fast any of this is on the TV. The
 guest's storage isn't the TV's, so its times say little about it.

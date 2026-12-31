@@ -25,7 +25,7 @@
 //! What begins within `GAP` still belongs to the same cast. If a cast comes later than that, but
 //! soon after the TV has gone back, the TV waits twice as long the next time.
 use super::missing::CHANGE_TAKES;
-use super::{NOTICE_STAYS, Order, Tv};
+use super::{NOTICE_STAYS, OffCause, Order, Tv};
 use crate::input::Input;
 use crate::settings::cast::{SHOW_CASTS, WAKE_FOR_CASTS};
 use std::time::{Duration, Instant};
@@ -326,7 +326,7 @@ impl Tv {
             self.casting.returned = Some(now);
         }
         if self.casting.has_woken {
-            return Some(self.switch_off(now));
+            return self.turn_off(OffCause::Timer, now);
         }
 
         let order = self.restore_before_cast(failed_receiver, now);
