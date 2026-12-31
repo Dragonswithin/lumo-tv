@@ -376,6 +376,9 @@ The owner tried the first installed version on December 30, 2026: a little slow,
 work, and a page can be opened when the computer is down. That is enough for now. The rest of
 this list waits until the owner needs it.
 
+One thing the owner wants before that: a paused desktop that hibernates. When memory gets short,
+its state has to leave the memory without any loss, and come back when it is opened again.
+
 1. An image with the helper for typing on a phone. It has interface number 2, and
    an image with number 1 doesn't open any more.
 2. Installing from a download. Desktop must stay out of Base's table of programs,
