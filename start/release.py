@@ -61,6 +61,8 @@ PAIRING_BUILD = frozenset({
     # 9aa2726e6e5c, the next one for the same installed release.
     "0bb08a19c83d1b3c9b8999a83a856c288a62902efb3a9ce9328e2e14cfe2412c",
     "d184a63729cd3f906e330240ca2075620ca71b9a80885c146154b3aac0dff76f",
+    # 28548f311912, web apps from USB. Phone Control is the same as before.
+    "1c860591ef2fe18388334fd1a164acff181012230444907c604f11f22cf4b992",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

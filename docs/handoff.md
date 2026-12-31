@@ -1,6 +1,20 @@
 # Lumo TV handoff
 ## December 30 closeout
 
+**Ready, not installed** `28548f311912` for `9aa2726e6e5c`, with the same Web Engine `6e339987bf8d`. Built from `340324b3`.
+Only for the reference TV, because it has Add a Phone. New since `9aa2726e6e5c`:
+
+- [Web apps from a USB drive](../web/README.md#install-an-app-from-a-usb-drive), under System, Apps, Web Apps. Base and `lumo-web` belong together for this.
+- Player reads 4K films over HTTPS with ChaCha20 first, keeps up to 48 MiB ready, and a pause no longer ends a film with a very high bitrate.
+- [Player's title page](lumo-player.md) says what picture will arrive when the server converts it.
+- The menu keeps its first page ready on HDMI and Chromecast, and the page for the order of a library fits without scrolling.
+
+Base, Player, `lumo-web` and `lumo-desktop` changed. Everything else is byte for byte as installed. In a closed guest the package opened HDMI-5,
+paired a virtual phone and played a film from USB in Player, with a pause of ten seconds, a jump and the end. Its `lumo-web` then installed the
+same engine and verified it. The page Web Apps was not seen in this guest, because its Base had started without an engine. It passed in the guest
+of `41dbda25`, before the package was built. A film in 4K, a film over HTTPS and Lumo Desktop did not run with the package. The guest started directly with the new
+version, so the update itself has only been checked with `release.py --plan-update`. `f4cfa775`, films in 4K with filled last rows, came later and is not in it.
+
 **Installed and kept** `9aa2726e6e5c` with Web Engine `6e339987bf8d`, December 30, 2026, 18:32 PST. Built from `ce4c60fa`.
 The release before it is `def49b8095b7`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.1 s after the start.
 Only for the reference TV, because it has Add a Phone. It took the place of `da87d665e288`, which was never installed.
@@ -25,7 +39,7 @@ New since `def49b8095b7`:
 Base, Player and Phone Control changed, and `lumo-desktop` was added. The starter differs only in shared code for very long
 answers, which it never sends. Everything else is byte for byte as installed.
 
-**On `main` and not installed yet:** [web apps from a USB drive](../web/README.md#install-an-app-from-a-usb-drive), under System, Apps,
+**Ready in `28548f311912`:** [web apps from a USB drive](../web/README.md#install-an-app-from-a-usb-drive), under System, Apps,
 Web Apps. Base and `lumo-web` belong together for this (`PART=web` for the second), and the engine stays. One guest start with virtual
 drives and a small app of our own refused a foreign signature, then installed, opened, updated, turned off, turned on and removed the app.
 
