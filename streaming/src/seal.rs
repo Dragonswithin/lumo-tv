@@ -11,9 +11,14 @@
 //! All of the maker's files are read where the original has them. Without one of them, or without the
 //! base's connection, there are no protected films and everything else is as it was.
 //!
+//! The box of keys lies on the TV's protected partition, which the TV does not mount. The process
+//! gets it mounted in its own mount space, only to read, takes the one file and lets go of the rest,
+//! see `cast/src/protected.rs`. The browser and its helpers never have the partition.
+//!
 //! The receiver's process of this kind can only run after this one is gone. The base lets only one of
 //! the two apps run.
 use crate::cage::{self, check, mount};
+use crate::protected;
 use lumo_line::streaming;
 use std::fs::{self, DirBuilder, File};
 use std::io::{ErrorKind, Result};
@@ -72,12 +77,7 @@ pub fn start(
         .collect();
     files.push(original.join("misc/xtask").join(PROGRAM));
     files.push(Path::new(folder).join(OURS));
-    if let Some(file) = files
-        .iter()
-        .map(|file| file.as_path())
-        .chain([Path::new(KEYS)])
-        .find(|file| !file.is_file())
-    {
+    if let Some(file) = files.iter().find(|file| !file.is_file()) {
         eprintln!(
             "lumo-streaming: no protected films without {}",
             file.display()
@@ -124,6 +124,10 @@ fn shut_in(files: &[std::path::PathBuf]) -> Result<()> {
     // The files are taken hold of here, because a mount cannot come from another space, and before
     // the folders that they are in get covered.
     let held = files.iter().map(File::open).collect::<Result<Vec<_>>>()?;
+    let is_mounted = !Path::new(KEYS).is_file();
+    if is_mounted {
+        protected::show()?;
+    }
     let keys = File::open(KEYS)?;
     let numbers = DEVICES.map(|name| fs::metadata(format!("/dev/{name}")).map(|it| it.rdev()));
     let quiet = libc::MS_NOSUID | libc::MS_NOEXEC;
@@ -155,6 +159,11 @@ fn shut_in(files: &[std::path::PathBuf]) -> Result<()> {
     let at = format!("{BOX}/kbox.bin.enc");
     File::create(&at)?;
     cage::read_only(&format!("/proc/self/fd/{}", keys.as_raw_fd()), &at)?;
+    if is_mounted {
+        // The one file stays, and the rest of the partition is gone from here.
+        // SAFETY: the name ends with a 0.
+        check(unsafe { libc::umount2(c"/protected".as_ptr(), libc::MNT_DETACH) })?;
+    }
     DirBuilder::new().mode(0o700).create(TABLE)?;
     chown(TABLE, Some(USER), Some(USER))?;
     // Every other folder of the TV, `/protected` among them.

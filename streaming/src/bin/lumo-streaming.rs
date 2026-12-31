@@ -43,6 +43,8 @@ mod look;
 mod nfseal;
 #[path = "../program.rs"]
 mod program;
+#[path = "../../../cast/src/protected.rs"]
+mod protected;
 #[path = "../prseal.rs"]
 mod prseal;
 #[path = "../seal.rs"]

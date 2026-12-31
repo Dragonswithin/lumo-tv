@@ -24,7 +24,7 @@
 //!   registers of the chip. Three other processes have those, see `helper`: one makes the signature
 //!   that a phone wants to see, one has the sealed part of the chip open protected movies, see `seal`,
 //!   and one shows the finished pictures.
-//! - `/protected` is the TV's own data for Cast, see `certificate`. Only this program sees it.
+//! - `/protected` is the TV's own data for Cast, see `protected`. Only this program sees it.
 //!
 //! The first process in there is this program again, see `first`. When it ends, the kernel ends
 //! every process of the receiver and takes all of these mounts away. Before that the receiver has a
@@ -45,6 +45,7 @@ mod paint;
 mod pictures;
 #[cfg(feature = "software-video")]
 mod player;
+mod protected;
 mod screen;
 mod seal;
 #[cfg(feature = "software-video")]
@@ -812,7 +813,7 @@ fn shut_in(
     settings: &str,
     #[cfg(feature = "gpu-video")] graphics: &mut Option<(gpu::Service, gpu::Pipes)>,
 ) -> Result<bool> {
-    if let Err(error) = certificate() {
+    if let Err(error) = protected::show() {
         eprintln!("lumo-cast: no certificate, so phones will refuse the receiver: {error}");
     }
     let folder = folder
@@ -869,23 +870,6 @@ fn shut_in(
     symlink("/cast/xtask", "/system/misc/xtask")?;
     fs::create_dir("/system/etc")?;
     Ok(playback)
-}
-
-/// Show the TV's data for Cast. The partition belongs to this one TV and must never change.
-///
-/// It was in use when the TV was last switched off, so it has an open journal. An ordinary
-/// read-only mount writes that into the partition first. So the kernel gets the order to refuse
-/// every write to it, which holds until the next start, and the mount leaves the journal alone.
-fn certificate() -> Result<()> {
-    const PARTITION: &str = "/dev/block/platform/sigma-sdhci.0/by-name/protected";
-    /// `BLKROSET` of linux/fs.h.
-    const FORBID_WRITING: libc::c_int = 0x125d;
-    let partition = File::open(PARTITION)?;
-    let yes: libc::c_int = 1;
-    // SAFETY: the kernel reads one number.
-    check(unsafe { libc::ioctl(partition.as_raw_fd(), FORBID_WRITING as _, &raw const yes) })?;
-    let flags = libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
-    mount(PARTITION, "/protected", "ext4", flags, "noload")
 }
 
 fn device(path: &str, number: u64) -> Result<()> {
