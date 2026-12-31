@@ -73,6 +73,8 @@ PAIRING_BUILD = frozenset({
     # 2f38f24bd713, more streaming apps than a phone's list could take: Base and Phone Control.
     "9308ad42706b1d2978a5820fca3bd5e5527ce89e9042310d1796f831103b4f5b",
     "4763459b0ed8048b00c1e4a0b4a51cf13d0840a1fe7a8fcb4398ccb6fb5d7f18",
+    # 4a6ae3f56fa0, films with sound in the browser, Netflix and a new Web Engine. Phone Control is the same as before.
+    "5d7084015c7c3955a236469834ac646224cef1375932a1fcdbcbfa2ed11e293a",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

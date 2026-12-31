@@ -1,8 +1,30 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed**: `2f38f24bd713`, for `0941c4bf5fe8`, with the same Web Engine `1f6ad788b166`. Built from `cbf8dc7b`. Only for the reference TV,
-because it has Add a Phone. New since `0941c4bf5fe8`:
+**Ready, not installed**: `4a6ae3f56fa0`, for `2f38f24bd713`, with the new Web Engine `8916d705ab14`. Built from `576f92e4`. Only for the reference TV,
+because it has Add a Phone. New since `2f38f24bd713`:
+
+- A streaming app can open in [Lumo's own engine](../web/README.md), which has WebGL, lets a page load its helper script from the TV itself and keeps
+  a page's timers running while it draws.
+- Encrypted sound in the TV's browser goes to the TV's decoder, and the browser's question about HDCP to the maker's library.
+- Netflix's program reaches the maker's PlayReady library through a process of its own, and YouTube's program can ask for protected films.
+  What the library writes stays in the folder `home-playready`. No update touches it, and Lumo's reset removes it.
+- `lumo-start parts` knows `libcutils.so`, which Amazon's server needs, and gives that server the right to start, also if it is there already.
+
+Base, `lumo-start`, `lumo-streaming` and `lumo-web` changed. Everything else is byte for byte as installed. Install it without `--from`, then the engine with
+`web/install.py root@TV FOLDER --upgrade`. The folder `streaming` comes along as before. Lumo Remote up to 1.9.0 refuses a list with more than 21 entries.
+Player and web apps count too, so the folder for the reference TV has 18 services.
+
+In one closed guest `lumo-start parts` brought the open parts back on a cleaned system, and a second run gave Amazon's server its right to start again. The server
+then answered its own check with 101, ran beside the browser and was gone after Home. A page of our own played a film with a silent sound track in the
+TV's browser, and the phone's list had the apps of both kinds once the engine was in. **Not shown:** an app in Lumo's own engine. The guest's name
+service did not work because of a mistake in the test, so the page had no address. The TV's browser closed for it, and Hub came back. Also not shown: the step from the
+installed engine to the new one, because the guest had none before, a protected film, a page of a service, Netflix and YouTube. The guest had none of
+the maker's signed programs.
+
+**On the TV and kept** since December 31: `2f38f24bd713`, before it `0941c4bf5fe8`, with the same Web Engine `1f6ad788b166`. Built from `cbf8dc7b`. Only for the
+reference TV, because it has Add a Phone. YouTube, Pluto TV and Tubi open there, films in the browser play without a dropped picture, and the keys and
+Home work. New since `0941c4bf5fe8`:
 
 - A phone gets its whole list of apps with [more than 21 of them](phone-api.md), and it can go from one streaming app straight to another.
   Only an app that is still opening, a web app, Player and Lumo Desktop have to be left first.
@@ -21,7 +43,7 @@ list of 83 apps, opened one, and went from there to another, whose picture came 
 build from `a0eb4654` showed no streaming app at all, which `cbf8dc7b` corrects. No protected film, no page of a service, neither Prime Video's server
 nor Netflix has run with this package. The guest had none of the maker's signed programs.
 
-**On the TV and kept** since December 31: `0941c4bf5fe8`, before it `b3b4855222ae`, with the same Web Engine `1f6ad788b166`. Built from `aef7f6da`. Only for the
+**Replaced** `0941c4bf5fe8`, on the TV since December 31, before it `b3b4855222ae`, with the same Web Engine `1f6ad788b166`. Built from `aef7f6da`. Only for the
 reference TV, because it has Add a Phone. YouTube, YouTube TV, Tubi, Pluto TV and Disney+ show their own pages there. New since `b3b4855222ae`:
 
 - [Info in Player](lumo-player.md) says what a film plays as, such as 4K HDR10, with its sound and whether the server converts it.

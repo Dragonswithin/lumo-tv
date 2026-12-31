@@ -273,6 +273,9 @@ LICENSED_WORKERS = {
     # 2f38f24bd713, a phone goes from one streaming app to another.
     "9308ad42706b1d2978a5820fca3bd5e5527ce89e9042310d1796f831103b4f5b":
         "58a2b1fba1255d29c92c3bb988d03e91ea51c69c6f2c49d4eb37e06e9306d0d6",
+    # 4a6ae3f56fa0, films with sound in the browser, Netflix and a new Web Engine.
+    "5d7084015c7c3955a236469834ac646224cef1375932a1fcdbcbfa2ed11e293a":
+        "bcd40020a99fbb41dc6eed17f2eff4c888aebd6a108a9e78a14469c702445c38",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
