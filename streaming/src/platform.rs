@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The browser's `ChromiumPlatform`: the object through which it asks the TV for the screen and the
-//! sound, and hears that it has them.
+//! sound, hears that it has them, and reads the keys of the page, see `keys`.
 //!
 //! The browser does not wait for an answer to a question. It gives a file descriptor with
 //! `notifier`, this writes a byte to it for each notification, and the browser then fetches the
@@ -11,9 +11,9 @@
 //!
 //! The order of the table is how the browser calls it. A call that nobody has seen yet does nothing.
 use crate::cxx::{Object, Table, Text, This, end};
-use crate::{keep, say};
+use crate::{keep, keys, say};
 use std::collections::VecDeque;
-use std::ffi::c_void;
+use std::ffi::{c_int, c_void};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 
@@ -42,8 +42,9 @@ struct Platform {
     stop: Unused,
     confirm_start: Yes,
     confirm_name: Yes,
-    unknown: [Unused; 2],
-    input_events: Unused,
+    key_file: unsafe extern "C" fn(This) -> c_int,
+    close_key_file: Unused,
+    read_key: unsafe extern "C" fn(This, c_int, *mut c_int, *mut c_int) -> bool,
     ask_focus: Yes,
     give_focus: Yes,
     ask_resources: Yes,
@@ -104,8 +105,9 @@ static PLATFORM: Table<Platform> = Table {
         stop: nothing,
         confirm_start: yes,
         confirm_name: grant_resources,
-        unknown: [nothing; 2],
-        input_events: nothing,
+        key_file: keys::open,
+        close_key_file: nothing,
+        read_key: keys::read,
         ask_focus: grant_focus,
         give_focus: yes,
         ask_resources: grant_resources,

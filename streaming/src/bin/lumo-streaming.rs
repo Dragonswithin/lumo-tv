@@ -2,7 +2,8 @@
 //! Runs the TV's own browser, shut in: `lumo-streaming FOLDER SECONDS ADDRESS [OPTION...]`.
 //!
 //! This is a trial at the login, not yet the extra that a person turns on. It shows one page and
-//! ends after the seconds. FOLDER is what the browser sees of the TV:
+//! ends after the seconds. Each of the letters `UDLROB` on standard input is one press of an arrow,
+//! OK or Back, which the page receives through `keys` in the library. FOLDER is what the browser sees of the TV:
 //!
 //! - `browser` is the folder of the TV's browser, unchanged. It appears at `/system/bin/chromium`,
 //!   where the program looks for its own files.
@@ -33,7 +34,7 @@ use shared::{frames, screen};
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, File};
 use std::io::{Error, ErrorKind, Result, Write};
-use std::os::fd::{FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown, symlink};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
@@ -52,6 +53,10 @@ const GO_FIRST: &str = "800";
 /// Where FOLDER appears. It is inside the new `/system`, so no folder has to exist for it.
 const HERE: &str = "/system/stream";
 const HOME: &str = "/data/chromium";
+/// Where the browser's end of the pipe for keys is, `keys::FILE` of the library.
+const KEYS: libc::c_int = 5;
+/// The letters that are passed on.
+const LETTERS: &[u8] = b"UDLROB";
 /// The argument that makes this program the first process of the browser's namespace.
 const FIRST: &str = "first";
 const MYSELF: &str = "/proc/self/exe";
@@ -95,6 +100,8 @@ fn usage() -> ExitCode {
 fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Result<()> {
     // SAFETY: the call changes one number of this process.
     unsafe { libc::umask(0o022) };
+    // Before anything else is open, so that `KEYS` is free.
+    let mut keys = key_pipe()?;
     let screen_number = fs::metadata(format!("/dev/{SCREEN_DEVICE}"))?.rdev();
     let mut names = Names::find();
     // SAFETY: this program has one thread. The call only changes what it and its children see.
@@ -131,9 +138,14 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
     let mut words = File::from(words);
     words.write_all(&[1])?;
     let end = Instant::now() + time;
+    let mut typed = true;
     while Instant::now() < end && first.try_wait()?.is_none() {
         names.follow()?;
-        sleep(Duration::from_millis(200));
+        if typed {
+            typed = pass_keys(&mut keys)?;
+        } else {
+            sleep(Duration::from_millis(200));
+        }
     }
     if let Some(status) = first.try_wait()? {
         eprintln!("lumo-streaming: the browser ended by itself: {status}");
@@ -146,6 +158,50 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
     Ok(())
 }
 
+/// The pipe through which the browser gets its keys. The end it reads stays open at `KEYS`.
+fn key_pipe() -> Result<File> {
+    let mut ends = [0; 2];
+    // SAFETY: the kernel writes two numbers, and nobody else has these files yet.
+    let (read, write) = unsafe {
+        check(libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC))?;
+        (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1]))
+    };
+    // The writing end must not be in the way of `KEYS`, where a plain copy would go.
+    // SAFETY: the call makes one more number for the same pipe, which nobody else has.
+    let write = unsafe {
+        let number = libc::fcntl(write.as_raw_fd(), libc::F_DUPFD_CLOEXEC, KEYS + 1);
+        check(number)?;
+        OwnedFd::from_raw_fd(number)
+    };
+    // SAFETY: nothing of this program uses the number yet. The copy stays open over `exec`.
+    check(unsafe { libc::dup2(read.as_raw_fd(), KEYS) })?;
+    Ok(File::from(write))
+}
+
+/// Wait a moment for letters and pass them on. False when no more can come.
+fn pass_keys(keys: &mut File) -> Result<bool> {
+    let mut wait = libc::pollfd {
+        fd: 0,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one entry is given.
+    if unsafe { libc::poll(&raw mut wait, 1, 200) } <= 0 {
+        return Ok(true);
+    }
+    let mut typed = [0; 64];
+    // Not through `stdin()`, which would read ahead of what `poll` sees.
+    // SAFETY: at most as many bytes are written as `typed` has.
+    let count = unsafe { libc::read(0, typed.as_mut_ptr().cast(), typed.len()) };
+    check(count as libc::c_int)?;
+    let count = count as usize;
+    for letter in typed[..count].iter().filter(|it| LETTERS.contains(it)) {
+        keys.write_all(&[*letter, 1])?;
+        keys.write_all(&[*letter, 0])?;
+    }
+    Ok(count > 0)
+}
+
 /// Build what the browser sees of the TV.
 fn shut_in(folder: &str) -> Result<()> {
     let numbers = DEVICES.map(|name| fs::metadata(format!("/dev/{name}")).map(|it| it.rdev()));
@@ -154,7 +210,7 @@ fn shut_in(folder: &str) -> Result<()> {
     let seen = libc::MS_NOSUID | libc::MS_NODEV;
     // FOLDER can be in one of the places that get covered, so it is taken hold of first.
     let kept = File::open(folder)?;
-    let kept = format!("/proc/self/fd/{}", std::os::fd::AsRawFd::as_raw_fd(&kept));
+    let kept = format!("/proc/self/fd/{}", kept.as_raw_fd());
     // Of the system partition only what is put here. `/etc` leads to `/system/etc`.
     mount("tmpfs", "/system", "tmpfs", seen, "size=64k,mode=755")?;
     for name in [HERE, "/system/bin", "/system/bin/chromium", "/system/etc"] {
@@ -193,6 +249,8 @@ fn screen_space(number: u64) -> Result<()> {
     let quiet = libc::MS_NOSUID | libc::MS_NOEXEC;
     mount("tmpfs", "/dev", "tmpfs", quiet, "size=64k,mode=755")?;
     device(&format!("/dev/{SCREEN_DEVICE}"), number)?;
+    // SAFETY: the helper has no use for the browser's keys.
+    unsafe { libc::close(KEYS) };
     drop_rights()?;
     end_with_parent()
 }

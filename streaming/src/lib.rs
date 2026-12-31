@@ -6,7 +6,8 @@
 //! messages between programs. This one file stands in for all of them but the media library, which
 //! is in `media/`, and `lumo-streaming` shows it to the browser under each of their names:
 //!
-//! - `platform` starts an app and grants it the screen and the sound.
+//! - `platform` starts an app and grants it the screen and the sound, and hands it the keys of
+//!   `keys`.
 //! - `graphics` and `directfb` are those of the Cast receiver, `cast/src`, which this browser's
 //!   interface still matches. So is `sys_info`.
 //! - `av_settings` tells the size of the screen.
@@ -28,6 +29,7 @@ mod shared {
 }
 
 mod av_settings;
+mod keys;
 mod platform;
 mod refuse;
 
