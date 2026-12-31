@@ -60,6 +60,21 @@ impl Receiver {
 mod tests {
     use super::*;
     use std::io::Write;
+    use std::time::{Duration, Instant};
+
+    /// The next block once the writer is gone. Another test can be starting a program, which keeps a
+    /// copy of the writer until it runs. The pipe only ends then, and is just empty before.
+    fn at_the_end(r: &mut Receiver) -> Result<Option<Vec<u8>>> {
+        let until = Instant::now() + Duration::from_secs(5);
+        loop {
+            match r.next_block() {
+                Err(e) if e.raw_os_error() == Some(libc::EAGAIN) && Instant::now() < until => {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                answer => return Ok(answer?.map(<[u8]>::to_vec)),
+            }
+        }
+    }
 
     #[test]
     fn bounded_blocks_and_exact_stereo_tail() -> Result<()> {
@@ -75,8 +90,8 @@ mod tests {
         assert_eq!(data.len(), BYTES);
         assert_eq!(&data[..4], &pair);
         assert_eq!(r.next_block().unwrap_err().kind(), ErrorKind::WouldBlock);
-        assert_eq!(r.next_block()?, Some([0; FRAME].as_slice()));
-        assert!(r.next_block()?.is_none());
+        assert_eq!(at_the_end(&mut r)?, Some(vec![0; FRAME]));
+        assert!(at_the_end(&mut r)?.is_none());
         Ok(())
     }
 
@@ -86,7 +101,8 @@ mod tests {
         w.write_all(&[1; 3])?;
         drop(w);
         assert_eq!(r.next_block().unwrap_err().kind(), ErrorKind::WouldBlock);
-        assert_eq!(r.next_block().unwrap_err().kind(), ErrorKind::UnexpectedEof);
+        let cut = at_the_end(&mut r).unwrap_err();
+        assert_eq!(cut.kind(), ErrorKind::UnexpectedEof);
         Ok(())
     }
 }
