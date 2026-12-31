@@ -10,10 +10,11 @@
 //! - `oem` has Lumo's library under the names of the maker's ones, and the few libraries of the TV
 //!   that the browser and the graphics chip need.
 //! - `fonts` and `etc/fonts.conf` are what it writes with.
+//! - `home` is made here and stays: what a service keeps in the browser, such as who is signed in.
 //!
 //! The browser is from 2019 and opens pages of others. So, like Google's receiver in `cast/src`, it
-//! runs as a user without rights in mounts of its own, see `cage`. Nothing of it stays. Its own
-//! sandbox is off, as the original started it.
+//! runs as a user without rights in mounts of its own, see `cage`. Its own sandbox is off, as the
+//! original started it. `answers` gives its pages what they ask about the TV.
 //!
 //! Three processes: this one mounts and watches, a helper shows the finished pictures on the screen
 //! layer, with the only other device, see `cast/src/screen.rs`, and the first process in a namespace
@@ -21,6 +22,8 @@
 //! of the browser.
 /// The parts of the Cast receiver's program that this one shares. They are declared inside one
 /// module so that `screen` finds its own parts, and are named at the root as they expect.
+#[path = "../answers.rs"]
+mod answers;
 #[path = "../cage.rs"]
 mod cage;
 #[path = "../../../cast/src"]
@@ -52,12 +55,14 @@ const MYSELF: &str = "/proc/self/exe";
 /// Without the first, the browser drops every key. The second keeps the server for developer tools shut,
 /// which would answer the whole network: only root may open port 1, and the browser is not root. (0 does
 /// not mean none, but any free port.) The third keeps reports of crashes on the TV.
-const CLOSED: [&str; 4] = [
+const CLOSED: [&str; 5] = [
     "--enable-input=true",
     "--remote-debugging-port=1",
     "--disable-crash-reporter",
     // The packet filter lets no other traffic of this kind out than a name search.
     "--disable-quic",
+    // What it keeps of the pages has a place on the TV, so it gets a limit.
+    "--disk-cache-size=33554432",
 ];
 /// Draw with the graphics chip, in the size of the frames in `frames`.
 const PICTURE: [&str; 6] = [
@@ -106,6 +111,7 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
     // SAFETY: this program has one thread. The call only changes what it and its children see.
     check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWIPC) })?;
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
+    let versions = answers::Versions::read();
     cage::shut_in(folder)?;
     names.follow()?;
 
@@ -124,15 +130,24 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
     // SAFETY: as above.
     check(unsafe { libc::unshare(libc::CLONE_NEWPID) })?;
     let mut first = Command::new(MYSELF);
+    let name = versions.user_agent().map(|words| {
+        [
+            format!("--user-agent={words}"),
+            "--user-agent-append-or-replace=append".into(),
+        ]
+    });
     first
         .arg(FIRST)
         .arg(address)
+        .args(name.iter().flatten())
         .args(options)
         .env_clear()
         .stdin(Stdio::from(browser_end));
     // SAFETY: one system call in the child.
     unsafe { first.pre_exec(cage::end_with_parent) };
     let mut first = first.spawn()?;
+    // After the helpers, because a program with threads cannot start them.
+    answers::start(&versions)?;
 
     let mut words = File::from(words);
     words.write_all(&[1])?;

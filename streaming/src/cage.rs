@@ -35,6 +35,12 @@ pub fn shut_in(folder: &str) -> Result<()> {
     let seen = libc::MS_NOSUID | libc::MS_NODEV;
     // FOLDER can be in one of the places that get covered, so it is taken hold of first.
     let kept = File::open(folder)?;
+    let home = format!("{folder}/home");
+    if !fs::exists(&home)? {
+        DirBuilder::new().mode(0o700).create(&home)?;
+        chown(&home, Some(USER), Some(USER))?;
+    }
+    let home = File::open(home)?;
     let kept = format!("/proc/self/fd/{}", kept.as_raw_fd());
     // Of the system partition only what is put here. `/etc` leads to `/system/etc`.
     mount("tmpfs", "/system", "tmpfs", seen, "size=64k,mode=755")?;
@@ -56,8 +62,12 @@ pub fn shut_in(folder: &str) -> Result<()> {
     mount("tmpfs", "/dev/shm", "tmpfs", shared, "size=64m,mode=1777")?;
     mount("tmpfs", "/tmp", "tmpfs", own, "size=16m,mode=1777")?;
     mount("tmpfs", "/data", "tmpfs", own, "size=100m,mode=755")?;
-    DirBuilder::new().mode(0o700).create(HOME)?;
-    chown(HOME, Some(USER), Some(USER))
+    fs::create_dir(HOME)?;
+    // What a service keeps stays from one visit to the next. Nothing there can be run.
+    let home = format!("/proc/self/fd/{}", home.as_raw_fd());
+    mount(&home, HOME, "", libc::MS_BIND, "")?;
+    let flags = libc::MS_BIND | libc::MS_REMOUNT | quiet | libc::MS_NODEV;
+    mount("", HOME, "", flags, "")
 }
 
 fn read_only(what: &str, at: &str) -> Result<()> {
