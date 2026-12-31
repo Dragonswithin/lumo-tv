@@ -8,7 +8,13 @@
 //! as `{"id":"test","name":"Test","start":"https://a.example/tv","hosts":"a.example b.example"}`.
 //! Base shows the name and `lumo-streaming` opens the address. An app can only start at one of its
 //! hosts. What its pages load after that is free, because a service has its parts in many places. A
-//! line that isn't valid counts as absent. Two more fields may be there:
+//! line that isn't valid counts as absent.
+//!
+//! Instead of `start` and `hosts` an app can have `"number":"9"`, the maker's number of it, which counts
+//! apart for Cobalt. Then the address comes from the TV's own list, see `addresses`, and an app that is
+//! not in there is absent. Every app that Lumo ships is named this way, so that none of the maker's
+//! addresses is in Lumo.
+//! Two more fields may be there:
 //!
 //! - `"browser":"cobalt"` for YouTube's pages, in the TV's own program for them.
 //! - `"browser":"lumo"` for a service that needs no licensed path and opens in Lumo's own Web
@@ -24,8 +30,11 @@
 //! for each press of a key, like `web::Input::Key`. On standard output comes `web::Message::Below`
 //! once the first picture is on the screen. The end of the input or SIGTERM ends the app. If it
 //! has closed itself, the exit status is 0.
+mod addresses;
+
 use crate::json::Value;
 use crate::web::{self, service_host, valid_id, valid_title};
+use std::cell::OnceCell;
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Read, Result};
 use std::os::unix::fs::OpenOptionsExt;
@@ -188,9 +197,15 @@ fn can_open(mut apps: Vec<App>, ways: &[Way]) -> Vec<App> {
 
 /// The apps of the list in `folder`, or none.
 pub fn apps(folder: &Path) -> Vec<App> {
-    let text = read(&folder.join(LIST)).unwrap_or_default();
+    let text = read(&folder.join(LIST), LONGEST).unwrap_or_default();
+    // Only a list with a number needs them.
+    let known = OnceCell::new();
+    let address = |browser, number: &str| {
+        let known = known.get_or_init(|| addresses::read(folder));
+        known.of(browser, number)
+    };
     let mut apps: Vec<App> = Vec::new();
-    for app in text.lines().filter_map(App::read) {
+    for app in text.lines().filter_map(|line| App::read(line, address)) {
         if apps.len() < LIMIT && apps.iter().all(|other| other.id != app.id) {
             apps.push(app);
         }
@@ -198,17 +213,17 @@ pub fn apps(folder: &Path) -> Vec<App> {
     apps
 }
 
-fn read(path: &Path) -> Result<String> {
+fn read(path: &Path, longest: u64) -> Result<String> {
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
     let about = file.metadata()?;
-    if !about.is_file() || about.len() > LONGEST {
+    if !about.is_file() || about.len() > longest {
         return Err(ErrorKind::InvalidData.into());
     }
     let mut text = String::new();
-    file.take(LONGEST).read_to_string(&mut text)?;
+    file.take(longest).read_to_string(&mut text)?;
     Ok(text)
 }
 
@@ -222,7 +237,8 @@ impl App {
         app.is_valid().then_some(app)
     }
 
-    fn read(line: &str) -> Option<Self> {
+    /// `address` finds the page of a browser's number.
+    fn read(line: &str, address: impl Fn(Browser, &str) -> Option<String>) -> Option<Self> {
         let mut fields = crate::json::read(line)?;
         let mut take = |name: &str| {
             let at = fields.iter().position(|(field, _)| field == name)?;
@@ -243,11 +259,28 @@ impl App {
             Some("1920x1080") => Size::FullHd,
             Some(_) => return None,
         };
+        let (start, hosts) = match take("number") {
+            Some(number) => {
+                let mut start = address(browser, &number)?;
+                if browser == Browser::Lumo {
+                    start = addresses::for_lumo(&start);
+                }
+                let host = start.split(['/', '?', '#', ':']).nth(3)?.to_owned();
+                (start, vec![host])
+            }
+            None => {
+                let hosts = take("hosts")?;
+                (
+                    take("start")?,
+                    hosts.split(' ').map(str::to_owned).collect(),
+                )
+            }
+        };
         let app = Self {
             id: take("id")?,
             name: take("name")?,
-            start: take("start")?,
-            hosts: take("hosts")?.split(' ').map(str::to_owned).collect(),
+            start,
+            hosts,
             browser,
             size,
         };
@@ -306,9 +339,43 @@ mod tests {
 
     const TEST: &str = r#"{"id":"test","name":"Streaming Test","start":"http://10.0.2.2:8080/tv?a=1","hosts":"10.0.2.2 a.example"}"#;
 
+    /// A line that has its address in it.
+    fn read_plain(line: &str) -> Option<App> {
+        App::read(line, |_, _| panic!("no number to look for"))
+    }
+
+    #[test]
+    fn an_app_can_have_the_makers_number_instead_of_an_address() {
+        let known = |browser, number: &str| match (browser, number) {
+            (Browser::Cobalt, "9") => Some("https://c.example/tv?d=e".to_owned()),
+            (_, "9") => Some("https://a.example".to_owned()),
+            (_, "12") => Some("http://b.example:8080/tv".to_owned()),
+            _ => None,
+        };
+        let read = |more: &str| {
+            let line = format!(r#"{{"id":"test","name":"Test",{more}}}"#);
+            App::read(&line, known).map(|app| (app.start, app.hosts.join(" ")))
+        };
+        let is = |start: &str, host: &str| Some((start.to_owned(), host.to_owned()));
+        assert_eq!(
+            read(r#""number":"9""#),
+            is("https://a.example", "a.example")
+        );
+        let lumo = r#""number":"9","browser":"lumo""#;
+        assert_eq!(read(lumo), is("https://a.example/", "a.example"));
+        assert_eq!(
+            read(r#""number":"12""#),
+            is("http://b.example:8080/tv", "b.example")
+        );
+        let cobalt = r#""number":"9","browser":"cobalt""#;
+        assert_eq!(read(cobalt), is("https://c.example/tv?d=e", "c.example"));
+        assert_eq!(read(r#""number":"7""#), None);
+        assert_eq!(read(r#""number":"12","browser":"lumo""#), None, "a port");
+    }
+
     #[test]
     fn an_app_has_a_name_an_address_and_the_host_of_that_address() {
-        let app = App::read(TEST).unwrap();
+        let app = read_plain(TEST).unwrap();
         assert_eq!((&*app.id, &*app.name), ("test", "Streaming Test"));
         assert_eq!(app.start, "http://10.0.2.2:8080/tv?a=1");
         assert_eq!(app.hosts, ["10.0.2.2", "a.example"]);
@@ -327,7 +394,7 @@ mod tests {
             ("\"hosts\"", "\"places\""),
         ] {
             assert!(TEST.contains(good), "{good}");
-            assert_eq!(App::read(&TEST.replacen(good, bad, 1)), None, "{bad}");
+            assert_eq!(read_plain(&TEST.replacen(good, bad, 1)), None, "{bad}");
         }
     }
 
@@ -335,7 +402,7 @@ mod tests {
     fn the_browser_and_the_size_are_optional() {
         let with = |more: &str| {
             let start = r#"{"id":"arts","name":"A&E: Arts!","start":"https://a.example/tv","hosts":"a.example""#;
-            App::read(&format!("{start}{more}}}"))
+            read_plain(&format!("{start}{more}}}"))
         };
         let app = with("").unwrap();
         assert_eq!(
@@ -356,7 +423,7 @@ mod tests {
         }
         // The Web Engine takes no port, no device at home and nothing that ends an argument.
         let lumo = TEST.replace('}', r#","browser":"lumo"}"#);
-        assert_eq!(App::read(&lumo), None);
+        assert_eq!(read_plain(&lumo), None);
         assert!(fits_lumo("https://a.example/tv?a=%2F%2Fb#home"));
         for wrong in [
             "http://a.example/",
@@ -373,7 +440,7 @@ mod tests {
 
     #[test]
     fn an_app_shows_only_with_the_browser_that_it_needs() {
-        let test = App::read(TEST).unwrap();
+        let test = read_plain(TEST).unwrap();
         let lumo = App {
             id: "lumo".into(),
             browser: Browser::Lumo,
@@ -401,13 +468,17 @@ mod tests {
     #[test]
     fn every_app_that_lumo_ships_is_valid() {
         let list = include_str!("../../streaming/apps");
-        let apps: Vec<_> = list.lines().map(App::read).collect();
+        let apps: Vec<_> = list
+            .lines()
+            .map(|line| App::read(line, |_, _| Some("https://a.example/tv?b=1".into())))
+            .collect();
         assert!(apps.len() >= 2 && apps.iter().all(Option::is_some));
+        assert!(!list.contains("://"), "an address belongs on the TV");
     }
 
     #[test]
     fn another_start_page_has_to_be_at_one_of_the_hosts() {
-        let app = App::read(TEST).unwrap();
+        let app = read_plain(TEST).unwrap();
         let other = app.at("https://a.example/film/7").unwrap();
         assert_eq!(other.start, "https://a.example/film/7");
         assert_eq!(app.at("https://b.example/"), None);

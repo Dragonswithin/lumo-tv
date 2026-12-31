@@ -1,5 +1,40 @@
-{"id":"youtube","name":"YouTube","start":"https://www.youtube.com/tv?launch=menu","hosts":"www.youtube.com","browser":"cobalt"}
-{"id":"youtube-tv","name":"YouTube TV","start":"https://www.youtube.com/tv/upg?launch=menu","hosts":"www.youtube.com","browser":"cobalt"}
-{"id":"prime-video","name":"Prime Video","start":"https://atv-ext.amazon.com/blast-app-hosting/html5/index.html?deviceTypeID=A3OI4IHTNZQWDD","hosts":"atv-ext.amazon.com"}
-{"id":"tubi","name":"Tubi","start":"https://ott-vizio.tubitv.com","hosts":"ott-vizio.tubitv.com"}
-{"id":"pluto-tv","name":"Pluto TV","start":"https://pluto.example/","hosts":"pluto.example"}
+{"id":"youtube","name":"YouTube","number":"1","browser":"cobalt"}
+{"id":"youtube-tv","name":"YouTube TV","number":"3","browser":"cobalt"}
+{"id":"prime-video","name":"Prime Video","number":"4"}
+{"id":"tubi","name":"Tubi","number":"61"}
+{"id":"pluto-tv","name":"Pluto TV","number":"65"}
+{"id":"bally-sports","name":"Bally Sports","number":"629","browser":"lumo","size":"1920x1080"}
+{"id":"canela-tv","name":"Canela.TV","number":"397","browser":"lumo","size":"1920x1080"}
+{"id":"cbs-news","name":"CBS News","number":"432","browser":"lumo","size":"1920x1080"}
+{"id":"cbs-sports","name":"CBS Sports","number":"431","browser":"lumo","size":"1920x1080"}
+{"id":"cocomelon","name":"CoComelon","number":"123","browser":"lumo","size":"1920x1080"}
+{"id":"estrella-tv","name":"Estrella TV","number":"390","browser":"lumo","size":"1920x1080"}
+{"id":"family-feud","name":"Family Feud","number":"560","browser":"lumo"}
+{"id":"filmrise","name":"FilmRise","number":"24","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-action","name":"FilmRise Action","number":"196","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-anime","name":"FilmRise Anime","number":"280","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-black-tv","name":"FilmRise Black TV","number":"197","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-british-tv","name":"FilmRise British TV","number":"198","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-classic-tv","name":"FilmRise Classic TV","number":"276","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-comedy","name":"FilmRise Comedy","number":"279","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-documentary","name":"FilmRise Documentary","number":"281","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-espanol","name":"FilmRise Español","number":"287","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-horror","name":"FilmRise Horror","number":"272","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-mysteries","name":"FilmRise Mysteries","number":"278","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-sci-fi","name":"FilmRise Sci-Fi","number":"277","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-true-crime","name":"FilmRise True Crime","number":"199","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise-western","name":"FilmRise Western","number":"200","browser":"lumo","size":"1920x1080"}
+{"id":"happykids","name":"HappyKids","number":"85","browser":"lumo","size":"1920x1080"}
+{"id":"haystack-news","name":"Haystack News","number":"60","browser":"lumo"}
+{"id":"iheartradio","name":"iHeartRadio","number":"6","browser":"lumo","size":"1920x1080"}
+{"id":"lego-tv","name":"LEGO TV","number":"122","browser":"lumo","size":"1920x1080"}
+{"id":"music-choice","name":"Music Choice","number":"308","browser":"lumo","size":"1920x1080"}
+{"id":"newson","name":"NewsON","number":"396","browser":"lumo","size":"1920x1080"}
+{"id":"nfl","name":"NFL","number":"297","browser":"lumo","size":"1920x1080"}
+{"id":"ninja-kidz-tv-plus","name":"Ninja Kidz TV+","number":"450","browser":"lumo"}
+{"id":"plex","name":"Plex","number":"9","browser":"lumo","size":"1920x1080"}
+{"id":"sesame-street","name":"Sesame Street","number":"68","browser":"lumo"}
+{"id":"toon-goggles","name":"Toon Goggles","number":"21","browser":"lumo","size":"1920x1080"}
+{"id":"tv-games","name":"TV Games","number":"56","browser":"lumo"}
+{"id":"vix","name":"ViX","number":"120","browser":"lumo","size":"1920x1080"}
+{"id":"zoneify","name":"Zoneify","number":"593","browser":"lumo","size":"1920x1080"}

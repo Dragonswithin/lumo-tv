@@ -367,6 +367,23 @@ engine whose launcher knows `LUMO_WEB_TV`. With an older engine it stays hidden.
 The script needs an engine whose WebKit lets a page with https load it from the TV itself. Without
 that the page opens, but many stop at their logo.
 
+Lumo's list has the name, the size and the maker's number of each service, not its address. The address
+comes from the list that the TV's first system downloaded, which the cleaner now keeps
+([addresses.rs](../line/src/streaming/addresses.rs)). For a TV that was cleaned before,
+[streaming_addresses.py](../tools/streaming_addresses.py) takes the addresses out of the owner's saved
+copy, before `tools/streaming_put.sh` brings the folder. A service without an address stays hidden.
+
+[The first 35 for this engine](../streaming/apps) are the ones that played a film, a live channel, radio or a game
+without an account, in this engine on a PC on December 31, 2026. NFL got as far as its first advert.
+None of them has run on the TV yet. The others of about 160 are not in the list, for these reasons:
+
+- **An account.** The engine keeps nothing between two visits, so a sign-in would be gone the next time.
+- **Protected films.** This engine can't show them. They need the TV's own browser.
+- **Terms or an age.** Only the person at the TV can accept those, so what comes after is not known.
+- **They stop** at a logo or an error, refuse, or their service has ended.
+
+FilmRise, HappyKids, CoComelon, LEGO TV and Bally Sports need an engine with WebGL.
+
 ### Recreate the reviewed packages
 
 [trials.py](trials.py) knows the two [reviewed downloads](../docs/changes/web.md#packages).

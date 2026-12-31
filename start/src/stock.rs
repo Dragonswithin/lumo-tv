@@ -69,10 +69,12 @@ pub const SYSTEM: &[&str] = &[
     "lib/libwpa_client.so",
 ];
 
-/// On the data partition: the browser and Cobalt, each one image with its version beside it.
+/// On the data partition: the browser and Cobalt, each one image with its version beside it, and the
+/// maker's list with the addresses of the streaming apps, see `lumo_line::streaming`.
 pub const DATA: &[&str] = &[
     "Demo/apps/conjure.sx7.img",
     "Demo/apps/conjure.sx7.img.ver",
     "apps/cobalt/cobalt.63bebd137ba35cb6ee80fbae39fee9d4bc29e218.img",
     "apps/cobalt/cobalt.63bebd137ba35cb6ee80fbae39fee9d4bc29e218.ver",
+    "tv/save/sc-config.json",
 ];

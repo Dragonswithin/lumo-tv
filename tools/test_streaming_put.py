@@ -63,6 +63,7 @@ class StreamingPut(unittest.TestCase):
                 "etc/fonts.conf": "new",
                 "fonts/A.ttf": "font",
                 "programs/libprograms.so": "library",
+                "addresses": '{"9":"https://a.example"}',
             }
             write(release, new)
             links = {"oem/libipc.so": "libstreaming.so", "programs/libam.so": "libprograms.so"}
@@ -95,7 +96,10 @@ class StreamingPut(unittest.TestCase):
                 for name in before:
                     if not name.endswith(".new"):
                         self.assertEqual(after[name], before[name], name)
-            for _ in range(2):
+            for again in range(2):
+                if again:
+                    # The next release has no addresses, and the TV keeps its own.
+                    (release / "addresses").unlink()
                 done = put()
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertIn("One, Two.", done.stdout)

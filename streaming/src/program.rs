@@ -217,6 +217,12 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("lumo-program-{}", std::process::id()));
         std::fs::create_dir(&folder).unwrap();
         std::fs::write(folder.join(streaming::LIST), apps).unwrap();
+        // The addresses are on the TV and not in Lumo. Made-up ones do here.
+        let numbers = (1..=99).map(|number| format!(r#""{number}":"https://a.example/tv""#));
+        let table = numbers.collect::<Vec<_>>().join(",");
+        let tables =
+            format!(r#"{{"ChromiumHtmlAppUris":{{{table}}},"CobaltAppUris":{{{table}}}}}"#);
+        std::fs::write(folder.join("addresses"), tables).unwrap();
         let listed = streaming::apps(&folder);
         std::fs::remove_dir_all(folder).unwrap();
         let names = |program| -> Vec<&str> {

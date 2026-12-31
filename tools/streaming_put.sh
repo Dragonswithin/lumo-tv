@@ -13,10 +13,13 @@
 # The TV has no tar, so each file goes over by itself, as a draft `NAME.new` beside its place, and is
 # read back and compared. The drafts take their places only when all have arrived, the list of apps
 # last. If the copy stops, run it again. Close a streaming app first.
+#
+# FOLDER can also have `addresses` from tools/streaming_addresses.py, for a TV that no longer has the
+# maker's list. It is the owner's and never in a release. Without it, the TV keeps the one it has.
 set -euo pipefail
-[[ $# == 2 && -f $2/apps && -f $2/oem/libstreaming.so ]] || { sed -n '3,15s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+[[ $# == 2 && -f $2/apps && -f $2/oem/libstreaming.so ]] || { sed -n '3,18s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 tv=$1 from=$(realpath -e "$2") to=/data/lumo-extras/streaming
-ours=' apps oem etc fonts programs '
+ours=' apps addresses oem etc fonts programs '
 on_tv() {
     # shellcheck disable=SC2086 # SSH can have options.
     ${SSH:-ssh} -o ConnectTimeout=5 "$tv" "PATH=/sbin; $1" <"${2:-/dev/null}"
@@ -43,7 +46,7 @@ while read -r target link; do
     take+="; toolbox rm $to/$link.new 2>/dev/null || :; toolbox ln -s $target $to/$link.new"
 done < <(find . -type l -printf '%l %P\n' | sort)
 take+='; toolbox sync'
-for name in $(find . -mindepth 2 ! -type d -printf '%P\n' | sort) apps; do
+for name in $(find . -mindepth 2 ! -type d -printf '%P\n' | sort) $(find . -maxdepth 1 -name addresses -printf '%P\n') apps; do
     take+="; toolbox mv $to/$name.new $to/$name"
 done
 on_tv "$take; toolbox sync"
