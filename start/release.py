@@ -63,6 +63,8 @@ PAIRING_BUILD = frozenset({
     "d184a63729cd3f906e330240ca2075620ca71b9a80885c146154b3aac0dff76f",
     # 39fe327d0157, web apps from USB. Phone Control is the same as before.
     "1c860591ef2fe18388334fd1a164acff181012230444907c604f11f22cf4b992",
+    # c7db3b347bfb, web apps get ready when Hub opens. Phone Control is the same as before.
+    "87aa694a72c834cc120b0235f3a6198ff25ba73c0c00cb34d184fbb60693ebc0",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

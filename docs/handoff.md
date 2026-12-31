@@ -1,6 +1,25 @@
 # Lumo TV handoff
 ## December 30 closeout
 
+**Ready, not installed** `c7db3b347bfb` for `39fe327d0157`, with the same Web Engine `6e339987bf8d` and the same desktop image. Built from `0ceef73a`.
+Only for the reference TV, because it has Add a Phone. **Close Lumo Desktop before this update.** The version on the TV still refuses it
+while the desktop is open or paused. New since `39fe327d0157`:
+
+- [Web apps start faster](changes/web.md#where-the-start-of-a-web-app-goes), because the Web Engine is checked and read when Hub opens.
+  To be read on the TV: "Web apps got ready ahead" and "Web app: first picture after" in the log.
+- [A paused desktop leaves the memory](desktop.md#leaving-the-memory) when it gets short, instead of closing. Base and `lumo-desktop`
+  belong together for this. To be read on the TV: Base's lines "Desktop has left the memory" and "Desktop is back in the memory", with MiB and ms.
+- [An update closes a desktop](desktop.md#turning-the-tv-off) without unsaved work by itself, and only unsaved work refuses it. This needs
+  the new Base and `lumo-start`, so it works from the next update on.
+
+Base, `lumo-desktop`, `lumo-start`, `lumo-update` and `lumo-web` changed. Everything else is byte for byte as installed. In a closed guest the package
+opened HDMI-5, paired a virtual phone, installed and verified the same engine, and played a film from USB in Player with a pause of ten seconds,
+a jump and the end. Input, Menu and the page Web Apps opened. A small web app of our own opened from Hub, 1.8 s after OK the first time and
+0.8 s the second. The guest started directly with the new version, so the update itself has only been checked with `release.py --plan-update`.
+Lumo Desktop did not run with the package. In an earlier closed guest with the real desktop, an unsaved text refused the order for an update after 2.7 s, and
+a paused desktop without one was closed after 0.8 s and the TV restarted. The order came from a test program there. Not run so far: a whole
+`deploy` with a desktop open, and the order for a desktop that has left the memory, which has up to 25 seconds to come back and close.
+
 **Installed and kept** `39fe327d0157` with the same Web Engine `6e339987bf8d`, December 30, 2026, 21:57 PST. Built from `22a74d41`.
 The release before it is `9aa2726e6e5c`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.2 s after the start.
 The TV first refused the update because Lumo Desktop was paused, and took it after the owner had closed it.
@@ -18,14 +37,7 @@ paired a virtual phone and played a film from USB in Player, with a pause of ten
 installed the same engine and verified it, and Input, Menu and the page Web Apps opened. A film in 4K, a film over HTTPS and Lumo Desktop did not
 run with the package. The guest started directly with the new version. The update from `9aa2726e6e5c` ran on the TV at the first try and took 81 s.
 
-**On `main` and not installed yet:** [a paused desktop leaves the memory](desktop.md#leaving-the-memory) when it gets short, instead of
-closing. Base and `lumo-desktop` belong together for this, and the image stays. To be read on the TV: Base's lines "Desktop has left the memory"
-and "Desktop is back in the memory" in the log, with MiB and ms.
-[An update closes a desktop](desktop.md#turning-the-tv-off) without unsaved work by itself, and only unsaved work refuses it. This needs
-the new Base and `lumo-start` on the TV, so the update that brings them still wants the desktop closed. In a closed guest with the real
-desktop, an unsaved text refused the order after 2.7 s, and a paused desktop without one was closed after 0.8 s and the TV restarted.
-The order came from a test program there. Not run so far: a whole `deploy` with a desktop open, and the order for a desktop that has left
-the memory, which has up to 25 seconds to come back and close.
+**On `main` and in no package yet:**
 A web app's package can name [the website of a service](../web/README.md#install-an-app-from-a-usb-drive) with `opens`. The menu shows
 it before the installation. The viewer doesn't go there yet, so no package has it so far.
 
