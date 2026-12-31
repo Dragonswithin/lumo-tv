@@ -31,6 +31,17 @@ const ROTATED: &str = "This video needs a copy saved upright.";
 // three channels of output, the current folder and a movie index.
 const PICTURE: u64 = 10 << 20;
 
+/// What helps when the headers of a video do not fit.
+fn refusal(step: Step) -> &'static str {
+    match step {
+        Step::AvcSize => video::AVC_SIZE,
+        Step::HevcSize => "This HEVC video is too large. Use a copy up to 3840 x 2160.",
+        Step::Vision => crate::feed::VISION,
+        Step::Rate => "This TV needs a copy with a lower frame rate.",
+        _ => UNFIT,
+    }
+}
+
 pub(crate) fn owns(id: &str) -> bool {
     id.starts_with("u-")
 }
@@ -174,21 +185,12 @@ impl Drive {
         let (entry, file) = self.checked(id, Kind::Video)?;
         let (reader, file) = video::identify(file).map_err(|_| UNFIT)?;
         let mut step = Step::Container;
-        let (format, only_picture, duration) = reader
+        let preview = reader
             .preview(file, entry.length(), &mut step)
-            .map_err(|_| match step {
-                Step::AvcHeight => {
-                    "This H.264 video is too tall. Use a copy no taller than 1088 pixels."
-                }
-                Step::AvcWidth => {
-                    "This H.264 video is too wide. Use a copy no wider than 1920 pixels."
-                }
-                Step::Rate => "This TV needs a copy with a lower frame rate.",
-                _ => UNFIT,
-            })?
+            .map_err(|_| refusal(step))?
             .ok_or(ROTATED)?;
-        let mut title = video::title(entry.item(), format, only_picture, UNFIT)?;
-        title.item.length = duration;
+        let mut title = video::title(entry.item(), &preview);
+        title.item.length = preview.length;
         title.tracks = self.files.captions.tracks(&entry);
         Ok(title)
     }

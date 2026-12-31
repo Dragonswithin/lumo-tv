@@ -213,8 +213,35 @@ fn video_config<'a>(name: &[u8; 4], extra: &Boxes<'a>) -> Result<(video::Code, &
     match name {
         b"avc1" => Ok((video::Code::H264, extra.need(b"avcC")?)),
         b"hvc1" | b"hev1" => Ok((video::Code::Hevc, extra.need(b"hvcC")?)),
+        b"vp09" => Ok((video::Code::Vp9, vp9(extra.need(b"vpcC")?)?)),
         _ => Err(unsupported()),
     }
+}
+
+// VP Codec ISO Media File Format Binding, version 1.0. The decoder takes eight bits with
+// half the colours in both directions, and draws them as SDR. Every key picture repeats
+// its own header, so nothing of this box goes to it.
+fn vp9(record: &[u8]) -> Result<&[u8]> {
+    let [profile, _, format, primaries, transfer, matrix] = bytes(record, 4)?;
+    if word(record, 0)? != 1 << 24
+        || profile != 0
+        || format >> 4 != 8
+        || format >> 1 & 7 > 1
+        || !matches!(primaries, 1 | 2 | 5 | 6)
+        || !matches!(transfer, 1 | 2 | 6)
+        || !matches!(matrix, 1 | 2 | 5 | 6)
+    {
+        return Err(unsupported());
+    }
+    Ok(&[])
+}
+
+// Dolby Vision streams within the ISO base media file format, version 2.4, section 3.1.
+// Phones and some discs describe an ordinary HDR10, SDR or HLG picture further. That one
+// plays, too. Without such a picture the colours are only right with the description.
+fn has_base_picture(record: &[u8]) -> Result<bool> {
+    let [flags, compatible] = bytes(record, 3)?;
+    Ok(flags & 1 == 1 && matches!(compatible >> 4, 1 | 2 | 4 | 6))
 }
 
 fn entry(data: &[u8], video: bool, id: u32, brand: Brand, step: &mut Step) -> Result<Track> {
@@ -223,7 +250,15 @@ fn entry(data: &[u8], video: bool, id: u32, brand: Brand, step: &mut Step) -> Re
         let extra = Boxes::read(tail(entry, 78)?)?;
         let (code, config) = video_config(&name, &extra)?;
         *step = Step::Geometry;
-        extra.exclude(&[*b"clap", *b"dvcC", *b"dvvC", *b"st3d", *b"sv3d"])?;
+        extra.exclude(&[*b"clap", *b"st3d", *b"sv3d"])?;
+        for name in [b"dvcC", b"dvvC"] {
+            if let Some(record) = extra.get(name)?
+                && !has_base_picture(record)?
+            {
+                *step = Step::Vision;
+                return Err(unsupported());
+            }
+        }
         // The optional QuickTime field descriptor also explicitly
         // labels progressive material. No field pairing is needed.
         if extra.get(b"fiel")?.is_some_and(|fields| fields != [1, 0]) {
@@ -239,17 +274,15 @@ fn entry(data: &[u8], video: bool, id: u32, brand: Brand, step: &mut Step) -> Re
             return Err(bad());
         }
         if code.rate(size).is_none() {
-            *step = if code == video::Code::Hevc {
-                Step::HevcSize
-            } else if code.rate([size[0], 1]).is_none() {
-                Step::AvcWidth
-            } else {
-                Step::AvcHeight
+            *step = match code {
+                video::Code::H264 => Step::AvcSize,
+                video::Code::Hevc => Step::HevcSize,
+                _ => Step::Geometry,
             };
             return Err(unsupported());
         }
         *step = Step::VideoFormat;
-        if config.first() != Some(&1) {
+        if code != video::Code::Vp9 && config.first() != Some(&1) {
             return Err(unsupported());
         }
         (Format::Video(code, size), config)
@@ -272,7 +305,8 @@ fn entry(data: &[u8], video: bool, id: u32, brand: Brand, step: &mut Step) -> Re
             // No decoder on this path. Skip only a recognized clear
             // audio entry on the title check. Unknown boxes, malformed
             // descriptions and protected entries still stop the check.
-            b"Opus" | b"fLaC" | b"alac" | b".mp3" | b"lpcm" | b"sowt" | b"twos" => {
+            b"Opus" | b"fLaC" | b"alac" | b".mp3" | b"lpcm" | b"sowt" | b"twos" | b"dtsc"
+            | b"dtsh" | b"dtsl" | b"dtse" | b"mlpa" => {
                 *step = Step::SoundCodec;
                 return Err(unsupported());
             }
@@ -300,6 +334,30 @@ pub(super) struct Description<'a> {
 pub(super) fn is_sound(data: &[u8]) -> Result<bool> {
     let media = Boxes::read(Boxes::read(data)?.need(b"mdia")?)?;
     Ok(&bytes::<4>(media.need(b"hdlr")?, 8)? == b"soun")
+}
+
+/// Which track to hear in a file that nobody has listed: the first one with a decoder, or else
+/// the first one, whose format then says what is wrong. A disc often has two kinds of the same.
+pub(super) fn sound_choice(movie: &Boxes<'_>) -> Result<Option<usize>> {
+    let mut first = None;
+    for (i, track) in movie.all(b"trak").enumerate() {
+        if !is_sound(track)? {
+            continue;
+        }
+        if has_decoder(track).unwrap_or(false) {
+            return Ok(Some(i));
+        }
+        first.get_or_insert(i);
+    }
+    Ok(first)
+}
+
+fn has_decoder(track: &[u8]) -> Result<bool> {
+    let media = Boxes::read(Boxes::read(track)?.need(b"mdia")?)?;
+    let info = Boxes::read(media.need(b"minf")?)?;
+    let samples = Boxes::read(info.need(b"stbl")?)?;
+    let (name, _) = sample_entry(samples.need(b"stsd")?)?;
+    Ok(matches!(&name, b"mp4a" | b"ac-3" | b"ec-3"))
 }
 
 struct SampleTable<'a> {

@@ -3,9 +3,10 @@
 //! is an index among internal streams, including unselected tracks.
 use super::ebml::{Fields, real};
 use super::{HomeSound, bad, unsupported};
+use crate::mp4::Step;
 use lumo_line::cast::{sound, video};
 use std::collections::HashSet;
-use std::io::Result;
+use std::io::{Error, ErrorKind, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -34,6 +35,71 @@ pub(super) enum Selection {
     File(Option<usize>),
     Stream,
     Home(HomeSound),
+}
+
+/// A refusal with the reason for the title page. To everybody else it is `Unsupported`.
+#[derive(Debug)]
+pub(super) struct Refused(pub Step);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}", self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+fn refused(step: Step) -> Error {
+    Error::new(ErrorKind::Unsupported, Refused(step))
+}
+
+/// The sound of a file that nobody has listed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Choice {
+    /// This entry, which has a decoder or does not even belong into such a file.
+    Entry(usize),
+    /// There is sound, and all of it is in formats without a decoder.
+    Undecodable,
+    Nothing,
+}
+
+/// The first sound track is the main one. A copy of a disc often has it in TrueHD or DTS, and the
+/// same once more in AC-3 behind it. So the language counts, and a commentary never stands in.
+fn home_sound(entries: &[Fields<'_>]) -> Result<Choice> {
+    let mut sounds = Vec::new();
+    for (pos, entry) in entries.iter().enumerate() {
+        if entry.number(0x83)? == 2 && entry.optional(0xb9)?.unwrap_or(1) != 0 {
+            sounds.push(pos);
+        }
+    }
+    let Some(&main) = sounds.first() else {
+        return Ok(Choice::Nothing);
+    };
+    // Encrypted or unknown tracks are nothing to choose around. `Track::read` refuses the file.
+    let codec = entries[main].need(0x86)?;
+    if has_decoder(codec) || !codec.starts_with(b"A_") || entries[main].get(0x6d80).is_some() {
+        return Ok(Choice::Entry(main));
+    }
+    let language = |pos: usize| {
+        let entry: &Fields<'_> = &entries[pos];
+        entry.get(0x22b59c).unwrap_or(b"eng").to_ascii_lowercase()
+    };
+    let is_commentary = |pos: usize| {
+        let entry = &entries[pos];
+        let name = entry.get(0x536e).unwrap_or_default().to_ascii_lowercase();
+        entry.get(0x55af).is_some_and(|flag| flag.ends_with(&[1]))
+            || name.windows(7).any(|part| part == b"comment")
+    };
+    sounds.retain(|&pos| entries[pos].get(0x86).is_some_and(has_decoder) && !is_commentary(pos));
+    let same = sounds.iter().find(|&&pos| language(pos) == language(main));
+    Ok(match same.or(sounds.first()) {
+        Some(&pos) => Choice::Entry(pos),
+        None => Choice::Undecodable,
+    })
+}
+
+fn has_decoder(codec: &[u8]) -> bool {
+    matches!(codec, b"A_AAC" | b"A_AC3" | b"A_EAC3")
 }
 
 // Matroska Video and Colour elements (RFC 9559, section 5.1.4.1.28).
@@ -101,13 +167,21 @@ impl Track {
                     // this path. Reject a view that would come out wrong.
                     rectangle(&v, size)?;
                 }
-                let max = code.rate(size).ok_or_else(unsupported)?;
-                if v.optional(0x9a)? == Some(1)
-                    || entry
-                        .optional(0x23e383)?
-                        .is_some_and(|ns| ns.saturating_mul(u64::from(max)) < 999_000_000)
-                {
+                let max = code.rate(size).ok_or_else(|| {
+                    refused(match code {
+                        video::Code::H264 => Step::AvcSize,
+                        video::Code::Hevc => Step::HevcSize,
+                        _ => Step::Geometry,
+                    })
+                })?;
+                if v.optional(0x9a)? == Some(1) {
                     return Err(unsupported());
+                }
+                if entry
+                    .optional(0x23e383)?
+                    .is_some_and(|ns| ns.saturating_mul(u64::from(max)) < 999_000_000)
+                {
+                    return Err(refused(Step::Rate));
                 }
                 Format::Video(code, size)
             }
@@ -138,10 +212,21 @@ impl Tracks {
         let mut numbers = HashSet::new();
         let mut video = None;
         let mut sound = None;
-        let mut only_picture = false;
-        let home = matches!(want, Selection::Home(_));
-        for (pos, raw) in tracks.all(0xae).enumerate() {
-            let entry = Fields::read(raw)?;
+        let entries = tracks
+            .all(0xae)
+            .map(Fields::read)
+            .collect::<Result<Vec<_>>>()?;
+        // The title may offer such a film without sound. Play never drops the sound by itself.
+        let (home, choice) = match want {
+            Selection::Home(HomeSound::None) => (true, Choice::Nothing),
+            Selection::Home(_) => (true, home_sound(&entries)?),
+            _ => (false, Choice::Nothing),
+        };
+        let only_picture = choice == Choice::Undecodable;
+        if only_picture && matches!(want, Selection::Home(HomeSound::First)) {
+            return Err(refused(Step::SoundCodec));
+        }
+        for (pos, entry) in entries.iter().enumerate() {
             let number = entry.number(0xd7)?;
             if number == 0 || !numbers.insert(number) {
                 return Err(bad());
@@ -150,31 +235,16 @@ impl Tracks {
             let enabled = entry.optional(0xb9)?.unwrap_or(1) != 0;
             let asked = match want {
                 Selection::File(index) => index == Some(pos),
-                Selection::Home(HomeSound::None) => false,
-                Selection::Stream | Selection::Home(_) => {
-                    !only_picture && sound.is_none() && kind == 2 && enabled
-                }
+                Selection::Home(_) => choice == Choice::Entry(pos),
+                Selection::Stream => sound.is_none() && kind == 2 && enabled,
             };
             if asked {
                 if kind != 2 || !enabled {
                     return Err(unsupported());
                 }
-                // WebM commonly contains Opus. Check it only enough to
-                // offer a picture-only choice. This never selects a later
-                // audio track or removes one during ordinary playback.
-                if matches!(want, Selection::Home(HomeSound::Preview))
-                    && entry.get(0x6d80).is_none()
-                    && matches!(
-                        entry.need(0x86)?,
-                        b"A_OPUS" | b"A_VORBIS" | b"A_FLAC" | b"A_MPEG/L3"
-                    )
-                {
-                    only_picture = true;
-                } else {
-                    sound = Some(Track::read(number, kind, &entry, home)?);
-                }
+                sound = Some(Track::read(number, kind, entry, home)?);
             } else if kind == 1 && video.is_none() && enabled {
-                video = Some(Track::read(number, kind, &entry, home)?);
+                video = Some(Track::read(number, kind, entry, home)?);
             }
         }
         if matches!(want, Selection::File(Some(_))) && sound.is_none() {

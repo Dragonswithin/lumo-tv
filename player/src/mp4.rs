@@ -12,8 +12,9 @@ mod table;
 pub(crate) mod tests;
 use crate::library::File;
 use crate::matroska::{Format, Packet, Tracks};
+use crate::video::Preview;
 use boxes::{Boxes, Input};
-use description::{Description, SECOND, is_sound, movie_scale};
+use description::{Description, SECOND, movie_scale, sound_choice};
 use std::io::{Error, ErrorKind, Result};
 use std::time::Duration;
 use table::Index;
@@ -64,10 +65,11 @@ pub(crate) enum Brand {
 #[derive(Clone, Copy)]
 enum Sound {
     Ordinal(Option<usize>),
-    /// The server has not listed the tracks. A file without sound is fine, too.
+    /// The server has not listed the tracks. The first one that the TV can
+    /// decode, or none in a file without sound.
     First,
     /// The title of a home video can still offer the picture alone
-    /// when the first audio format has no decoder.
+    /// when no audio format has a decoder.
     Preview,
 }
 
@@ -90,9 +92,10 @@ pub(crate) enum Step {
     References,
     VideoFormat,
     Geometry,
-    AvcHeight,
-    AvcWidth,
+    AvcSize,
     HevcSize,
+    /// The colours of the picture need Dolby Vision.
+    Vision,
     Rate,
     SoundFormat,
     SoundCodec,
@@ -174,7 +177,7 @@ impl Movie {
         length: u64,
         brand: Brand,
         step: &mut Step,
-    ) -> Result<Option<(Format, bool, Duration)>> {
+    ) -> Result<Option<Preview>> {
         let mut check = Check {
             brand,
             ..Check::default()
@@ -182,12 +185,11 @@ impl Movie {
         let movie = Self::index(file, length, Sound::Preview, &mut check);
         *step = check.step;
         let movie = movie?;
-        let end = movie.video_end()?.max(0) as u64;
-        Ok(movie.can_present().then_some((
-            movie.tracks.video.format,
-            check.only_picture,
-            Duration::from_micros(end),
-        )))
+        if !movie.can_present() {
+            return Ok(None);
+        }
+        let end = Duration::from_micros(movie.video_end()?.max(0) as u64);
+        Preview::of(&movie.tracks.video, check.only_picture, end).map(Some)
     }
 
     fn upright(
@@ -221,11 +223,7 @@ impl Movie {
             Sound::Ordinal(selected) => selected,
             Sound::First | Sound::Preview => {
                 check.step = Step::Track;
-                let sounds = info
-                    .all(b"trak")
-                    .map(is_sound)
-                    .collect::<Result<Vec<_>>>()?;
-                sounds.into_iter().position(|is_sound| is_sound)
+                sound_choice(&info)?
             }
         };
         let mut video = None;

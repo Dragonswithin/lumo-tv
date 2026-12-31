@@ -415,12 +415,7 @@ fn only_a_checked_moving_picture_can_request_a_turn() {
 
 #[test]
 fn bytes_behind_a_complete_movie_do_not_matter_but_a_cut_file_says_so() {
-    let step = |file: Vec<u8>| {
-        let (size, mut step) = (file.len() as u64, Step::default());
-        let answer = Movie::preview(Box::new(Cursor::new(file)), size, Brand::Iso, &mut step);
-        (answer.map_err(|e| e.kind()), step)
-    };
-    let whole = step(example()).0.unwrap();
+    let whole = look(example()).0.unwrap();
     // What some phones append to a clip, an old tag of a song, filling, and a box that is too long.
     let long = [&99u32.to_be_bytes()[..], b"free"].concat();
     for more in [
@@ -431,7 +426,7 @@ fn bytes_behind_a_complete_movie_do_not_matter_but_a_cut_file_says_so() {
         &long,
     ] {
         let file = [&example()[..], more].concat();
-        assert_eq!(step(file.clone()).0.unwrap(), whole, "{more:?}");
+        assert_eq!(look(file.clone()).0.unwrap(), whole, "{more:?}");
         let mut movie = open(file).unwrap();
         for i in 0..4 {
             let packet = movie.packet().unwrap().unwrap();
@@ -447,7 +442,7 @@ fn bytes_behind_a_complete_movie_do_not_matter_but_a_cut_file_says_so() {
     set(&mut empty, b"co64", 5, 42);
     let again = [&example()[..], &example()[38..]].concat();
     for file in [empty, again] {
-        assert_eq!(step(file.clone()).0.unwrap(), whole);
+        assert_eq!(look(file.clone()).0.unwrap(), whole);
         assert_eq!(
             open(file).unwrap().packet().unwrap().unwrap().bytes(),
             b"ab"
@@ -455,14 +450,14 @@ fn bytes_behind_a_complete_movie_do_not_matter_but_a_cut_file_says_so() {
     }
     let pieces = [example(), atom(b"mdat", b"more")].concat();
     let refused = |kind: ErrorKind, step| (Err(kind), step);
-    assert_eq!(step(pieces), refused(ErrorKind::Unsupported, Step::Pieces));
+    assert_eq!(look(pieces), refused(ErrorKind::Unsupported, Step::Pieces));
     let mut kind = example();
     kind[4] = b'F';
-    assert_eq!(step(kind), refused(ErrorKind::Unsupported, Step::FileType));
+    assert_eq!(look(kind), refused(ErrorKind::Unsupported, Step::FileType));
     // The movie's own boxes still have to be complete. The example has its index at the end.
     let whole = example();
     for end in [30, 45, 60, whole.len() - 1] {
-        let answer = step(whole[..end].to_vec());
+        let answer = look(whole[..end].to_vec());
         assert_eq!(
             answer,
             refused(ErrorKind::InvalidData, Step::Ending),
@@ -475,7 +470,7 @@ fn bytes_behind_a_complete_movie_do_not_matter_but_a_cut_file_says_so() {
         (b"moof", ErrorKind::Unsupported),
     ] {
         let file = [example(), atom(tag, &[]), vec![1]].concat();
-        assert_eq!(step(file).0.unwrap_err(), kind);
+        assert_eq!(look(file).0.unwrap_err(), kind);
     }
 }
 
@@ -620,23 +615,13 @@ fn long_film_seeks_across_32_bit_offsets_and_sparse_cursors() -> Result<()> {
 
 #[test]
 fn the_video_preview_can_offer_a_soundless_copy_only_for_unsupported_audio() {
-    fn preview(data: Vec<u8>) -> Result<Option<(Format, bool, Duration)>> {
-        let len = data.len() as u64;
-        Movie::preview(
-            Box::new(Cursor::new(data)),
-            len,
-            Brand::Iso,
-            &mut Step::default(),
-        )
-    }
+    let length = Duration::from_millis(160);
+    let preview = |data| look(data).0;
     let good = preview(example()).unwrap().unwrap();
-    assert!(!good.1);
-    assert_eq!(good.2, Duration::from_millis(160));
+    assert_eq!((good.only_picture, good.length), (false, length));
     let audio = with_sound(Some(b"Opus"));
-    assert_eq!(
-        preview(audio.clone()).unwrap(),
-        Some((good.0, true, good.2))
-    );
+    let quiet = preview(audio.clone()).unwrap().unwrap();
+    assert_eq!((quiet.only_picture, quiet.length), (true, length));
     let len = audio.len() as u64;
     assert_eq!(
         Movie::home(Box::new(Cursor::new(audio.clone())), len, Brand::Iso, false)
@@ -653,29 +638,86 @@ fn the_video_preview_can_offer_a_soundless_copy_only_for_unsupported_audio() {
         .unwrap();
     bad_description[last + 11] = 2;
     assert_eq!(
-        preview(bad_description).unwrap_err().kind(),
+        preview(bad_description).unwrap_err(),
         ErrorKind::Unsupported
     );
     assert_eq!(
-        preview(with_sound(Some(b"????"))).unwrap_err().kind(),
+        preview(with_sound(Some(b"????"))).unwrap_err(),
         ErrorKind::Unsupported
     );
     let mut bad_picture = audio.clone();
     set(&mut bad_picture, b"co64", 3, 0);
-    assert_eq!(
-        preview(bad_picture).unwrap_err().kind(),
-        ErrorKind::InvalidData
-    );
+    assert_eq!(preview(bad_picture).unwrap_err(), ErrorKind::InvalidData);
     // The room for a soundless action must not also admit a protected entry.
     assert_eq!(
-        preview(with_sound(Some(b"enca"))).unwrap_err().kind(),
+        preview(with_sound(Some(b"enca"))).unwrap_err(),
         ErrorKind::InvalidInput
     );
     let mut rotated = audio;
     for (i, n) in [(10, 0), (11, 1 << 16), (13, (-65536i32) as u32), (14, 0)] {
         set(&mut rotated, b"tkhd", i, n);
     }
-    assert_eq!(preview(rotated).unwrap(), Some((good.0, true, good.2)));
+    let turned = preview(rotated).unwrap().unwrap();
+    assert_eq!((turned.only_picture, turned.length), (true, length));
+}
+
+/// What the title check says, and the step at which it stopped.
+fn look(file: Vec<u8>) -> (std::result::Result<Option<Preview>, ErrorKind>, Step) {
+    let (size, mut step) = (file.len() as u64, Step::default());
+    let answer = Movie::preview(Box::new(Cursor::new(file)), size, Brand::Iso, &mut step);
+    (answer.map_err(|e| e.kind()), step)
+}
+
+const VP9: [u8; 12] = [1, 0, 0, 0, 0, 50, 0x82, 2, 2, 2, 0, 0];
+
+#[test]
+fn vp9_with_eight_bits_in_an_mp4_is_a_picture_for_the_tv() {
+    let film = |record: &[u8]| configured(None, &[0, 1, 4, 40], b"vp09", b"vpcC", record);
+    let movie = open(film(&VP9)).unwrap();
+    let format = Format::Video(lumo_line::cast::video::Code::Vp9, [320, 180]);
+    assert_eq!(movie.tracks.video.format, format);
+    // Version, profile, ten bits, all colours, BT.2020, the curves of HDR10 and HLG, its matrix.
+    for (at, wrong) in [
+        (0, 0),
+        (4, 2),
+        (6, 0xa2),
+        (6, 0x86),
+        (7, 9),
+        (8, 16),
+        (8, 18),
+        (9, 9),
+    ] {
+        let mut record = VP9;
+        record[at] = wrong;
+        let refusal = open(film(&record)).err().unwrap();
+        assert_eq!(refusal.kind(), ErrorKind::Unsupported, "{at} {wrong}");
+    }
+}
+
+#[test]
+fn a_dolby_vision_record_only_refuses_a_picture_that_needs_it() {
+    // Profile, level and three flags in two bytes, then the kind of the ordinary picture.
+    let film = |flags: u8, compatible: u8| {
+        let mut data = example();
+        let at = data.windows(4).position(|w| w == b"avcC").unwrap() - 4;
+        let record = atom(b"dvvC", &[1, 0, 16, 0x30 | flags, compatible << 4, 0, 0, 0]);
+        data.splice(at..at, record.iter().copied());
+        for name in [
+            b"avc1", b"stsd", b"stbl", b"minf", b"mdia", b"trak", b"moov",
+        ] {
+            let at = data.windows(4).position(|w| w == name).unwrap() - 4;
+            let size = data[at..].first_chunk_mut().unwrap();
+            *size = (u32::from_be_bytes(*size) + record.len() as u32).to_be_bytes();
+        }
+        data
+    };
+    for compatible in [1, 2, 4, 6] {
+        assert!(open(film(5, compatible)).is_ok(), "{compatible}");
+    }
+    for (flags, compatible) in [(5, 0), (4, 1)] {
+        let (found, step) = look(film(flags, compatible));
+        assert_eq!((found, step), (Err(ErrorKind::Unsupported), Step::Vision));
+    }
 }
 
 #[test]
@@ -687,10 +729,10 @@ fn title_reports_size_and_rate_separately_and_keeps_phone_packet_times() {
         assert_eq!(result.unwrap_err().kind(), ErrorKind::Unsupported);
         stage
     };
-    for (width, height, reason) in [(1920, 1089, Step::AvcHeight), (1921, 1080, Step::AvcWidth)] {
+    for (width, height) in [(1920, 1089), (1921, 1080), (3840, 2160)] {
         let mut data = example();
         set(&mut data, b"avc1", 6, (width << 16) | height);
-        assert_eq!(check(data), reason);
+        assert_eq!(check(data), Step::AvcSize);
     }
     assert_eq!(check(timed(None, &[0, 1, 4, 15])), Step::Rate);
     let mut data = timed(None, &[0, 4, 1, 8, 1, 26, 1, 8, 1, 26]);

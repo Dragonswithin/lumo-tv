@@ -9,14 +9,16 @@ mod ebml;
 mod tests;
 mod tracks;
 use crate::library::{Data, File};
+use crate::mp4::Step;
+use crate::video::Preview;
 pub use block::Packet;
-use ebml::{Element, Fields, Reader, child, integer};
+use ebml::{Element, Fields, Reader, child, integer, real};
 use lumo_line::cast::media::PICTURE;
 use std::collections::VecDeque;
 use std::io::{Error, ErrorKind, Result};
 use std::time::Duration;
-use tracks::Selection;
 pub use tracks::{Format, Track, Tracks};
+use tracks::{Refused, Selection};
 
 const SEGMENT: u32 = 0x18538067;
 const INFO: u32 = 0x1549a966;
@@ -25,6 +27,8 @@ const SEEK_HEAD: u32 = 0x114d9b74;
 const CLUSTER: u32 = 0x1f43b675;
 const CUES: u32 = 0x1c53bb6b;
 const MAX_INDEX: usize = 4 * 1024 * 1024;
+/// Longer than any film. More is a mistake in the file.
+const LONGEST: Duration = Duration::from_secs(48 * 3600);
 
 fn bad() -> Error {
     ErrorKind::InvalidData.into()
@@ -47,6 +51,8 @@ pub struct Movie {
     first: u64,
     cues: Option<u64>,
     index: Vec<(u64, u64)>,
+    /// What the head of the file says. A running stream does not know it.
+    length: Option<Duration>,
     pub tracks: Tracks,
     cluster: Option<Cluster>,
     queued: VecDeque<Packet>,
@@ -85,8 +91,8 @@ fn index(mut data: &[u8], track: u64) -> Result<Vec<(u64, u64)>> {
     Ok(found)
 }
 
-/// Immich offers a file with no track listing. The title check
-/// distinguishes unsupported sound from a film with no sound.
+/// A drive or Immich offers a file with no track listing. The title
+/// check distinguishes unsupported sound from a film with no sound.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HomeSound {
     Preview,
@@ -97,6 +103,19 @@ pub(crate) enum HomeSound {
 impl Movie {
     pub(crate) fn home(file: Box<dyn File>, sound: HomeSound) -> Result<(Self, bool)> {
         Self::read(Selection::Home(sound), 0, ebml::Input::File(file))
+    }
+
+    /// The same look at the headers as before Play. A length means that jumps have an index, so
+    /// that one is read here, too. Without it the film still plays from its start.
+    pub(crate) fn preview(file: Box<dyn File>, step: &mut Step) -> Result<Preview> {
+        let (mut movie, only_picture) = Self::home(file, HomeSound::Preview).inspect_err(|e| {
+            if let Some(Refused(why)) = e.get_ref().and_then(|e| e.downcast_ref()) {
+                *step = *why;
+            }
+        })?;
+        let has_index = movie.read_index().is_ok() && !movie.index.is_empty();
+        let length = movie.length.filter(|_| has_index).unwrap_or_default();
+        Preview::of(&movie.tracks.video, only_picture, length)
     }
 
     pub fn open(data: Data) -> Result<Self> {
@@ -135,6 +154,7 @@ impl Movie {
         let start = input.at;
         let mut tracks = None;
         let mut scale = 1_000_000;
+        let mut length = None;
         let mut cues = None;
         for _ in 0..1024 {
             let field = input.head(segment.end)?.ok_or_else(bad)?;
@@ -152,6 +172,12 @@ impl Movie {
                     if !(1..=1_000_000_000).contains(&scale) {
                         return Err(bad());
                     }
+                    length = info
+                        .get(0x4489)
+                        .and_then(|ticks| real(ticks).ok())
+                        .map(|ticks| ticks * scale as f64 / 1e9)
+                        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+                        .filter(|length| !length.is_zero() && *length < LONGEST);
                 }
                 TRACKS => {
                     if tracks.is_some() {
@@ -184,6 +210,7 @@ impl Movie {
                         first: field.start,
                         cues,
                         index: Vec::new(),
+                        length,
                         tracks,
                         cluster: Some(Cluster {
                             end: field.end,
@@ -203,26 +230,33 @@ impl Movie {
         self.input.random()
     }
 
+    /// Once, and only for a jump. It leaves the file at the end of the index.
+    fn read_index(&mut self) -> Result<()> {
+        let Some(at) = self.cues.take() else {
+            return Ok(());
+        };
+        if at < self.segment || self.end.is_some_and(|end| at >= end) {
+            return Err(bad());
+        }
+        self.input.jump(at)?;
+        let field = self
+            .input
+            .head(self.end)?
+            .filter(|f| f.tag == CUES)
+            .ok_or_else(bad)?;
+        let data = self.input.take(field, MAX_INDEX)?;
+        self.index = index(&data, self.tracks.video.number)?;
+        Ok(())
+    }
+
     /// Start at the cluster containing the preceding keyframe. The
     /// decoder needs the intervening frames. Display waits for 'to'.
     pub fn seek(&mut self, to: Duration) -> Result<()> {
         if !self.input.random() {
             return Err(unsupported());
         }
-        if !to.is_zero()
-            && let Some(at) = self.cues.take()
-        {
-            if at < self.segment || self.end.is_some_and(|end| at >= end) {
-                return Err(bad());
-            }
-            self.input.jump(at)?;
-            let field = self
-                .input
-                .head(self.end)?
-                .filter(|f| f.tag == CUES)
-                .ok_or_else(bad)?;
-            let data = self.input.take(field, MAX_INDEX)?;
-            self.index = index(&data, self.tracks.video.number)?;
+        if !to.is_zero() {
+            self.read_index()?;
         }
         let until = to.as_nanos() / u128::from(self.scale);
         let entries = self

@@ -24,8 +24,7 @@ pub(crate) const UNFIT: &str = "This TV cannot play the form in which the server
 
 fn explanation(step: Step) -> &'static str {
     match step {
-        Step::AvcHeight => "This H.264 video is too tall. Use a copy no taller than 1088 pixels.",
-        Step::AvcWidth => "This H.264 video is too wide. Use a copy no wider than 1920 pixels.",
+        Step::AvcSize => video::AVC_SIZE,
         Step::HevcSize => "This HEVC video is too large. Use a smaller copy from Immich.",
         Step::Ending => "The video ends before its index or picture data is complete.",
         Step::Pieces => "This TV needs a copy with the video data in one piece.",
@@ -111,8 +110,8 @@ impl Active {
                 eprintln!("video check: Details Unavailable");
                 GONE
             })?;
-        let (format, only_picture, _) = self.movie(id, until, Container::preview)?;
-        video::title(item, format, only_picture, UNFIT)
+        let preview = self.movie(id, until, Container::preview)?;
+        Ok(video::title(item, &preview))
     }
 }
 
@@ -159,8 +158,7 @@ fn the_reason_fits_the_title_page() {
         Step::Ending,
         Step::Pieces,
         Step::Rate,
-        Step::AvcWidth,
-        Step::AvcHeight,
+        Step::AvcSize,
         Step::HevcSize,
     ] {
         assert!(explanation(reason).len() <= 80);

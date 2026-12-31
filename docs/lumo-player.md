@@ -116,6 +116,15 @@ turns [H.264 films](../player/README.md#films-filmed-upright) from a
 phone. Other films on their side need an upright copy. When offered,
 **Play Without Sound** plays just the video.
 
+A film in 4K needs HEVC, up to 60 pictures per second, or VP9 with 8 bits,
+up to 30. The TV decodes H.264 only up to 1920 × 1088, and the title page
+says so. It names HDR10 and HLG when the HEVC picture itself says so. A copy
+of a disc often has its main sound in TrueHD or DTS, which Player cannot
+decode. It then takes AAC, Dolby Digital or Dolby Digital Plus in the same
+language, never a track marked as commentary. Without any of these it offers
+**Play Without Sound**. An MKV or WebM needs its index for jumps. Without one it plays from the
+start and shows no length.
+
 Folders come first. [Numbers in names](changes/player-install.md#numbered-files-and-folders)
 keep their order in the queue, so Track 2 plays before Track 10.
 Choose Music to keep the folders and show only songs. In a folder
@@ -576,7 +585,8 @@ receiver still need independent measurements.
   files to its other parts. Offer resume, start from the beginning, sound and
   subtitles. Keep the focused row when returning.
 * Read compatible original Matroska and MP4 files in ranges.
-  [VP9 in Matroska and WebM](changes/player-install.md#original-vp9-in-player)
+  [VP9 in Matroska and WebM](changes/player-install.md#original-vp9-in-player),
+  and VP9 in MP4
   can keep its original pictures for supported 8-bit SDR titles.
   Ask Jellyfin to repackage other containers, convert unsupported tracks and supply text
   subtitles. Let it draw the subtitles of a disc into the picture, but only

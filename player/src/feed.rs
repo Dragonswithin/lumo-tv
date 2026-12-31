@@ -28,7 +28,7 @@ impl std::fmt::Display for NeedsVision {
 
 impl std::error::Error for NeedsVision {}
 
-const VISION: &str = "This video needs Dolby Vision. Choose an HDR10 or SDR version.";
+pub(crate) const VISION: &str = "This video needs Dolby Vision. Choose an HDR10 or SDR version.";
 
 pub(crate) fn reason(e: &Error, fallback: &'static str) -> &'static str {
     if e.get_ref().is_some_and(|e| e.is::<NeedsVision>()) {

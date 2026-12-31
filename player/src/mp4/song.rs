@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One AAC track in an M4A. Use the same bounds, clear track checks,
 //! sample index and ADTS writer as a movie, without needing pictures.
+use super::description::is_sound;
 use super::{
-    Boxes, Brand, Check, Description, Format, Index, Input, Packet, bad, is_sound, movie_scale,
-    unsupported,
+    Boxes, Brand, Check, Description, Format, Index, Input, Packet, bad, movie_scale, unsupported,
 };
 use crate::feed::sound::Sound;
 use crate::library::{File, Song};

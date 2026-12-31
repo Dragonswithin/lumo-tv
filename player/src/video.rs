@@ -1,11 +1,55 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Home videos from a server or a removable volume use the same
 //! container checks. There is no server conversion on either path.
-use crate::library::{Data, File, Item, Picture, Range, Result, Title};
-use crate::matroska::{self, Format, HomeSound};
+use crate::library::{Data, File, Item, Picture, Range, Title};
+use crate::matroska::{self, Format, HomeSound, Track};
 use crate::mp4::{Brand, Movie, Step};
+use lumo_line::cast::video::{Code, annex::AnnexB, hevc};
 use std::io::{self, BufReader, ErrorKind, Read};
 use std::time::Duration;
+
+/// Nobody converts these files. So the title page names the way out, within its 80 letters.
+pub(crate) const AVC_SIZE: &str =
+    "This TV plays H.264 only up to 1920 x 1088. Use an HEVC copy for 4K.";
+
+/// What the headers of a file tell before somebody presses Play.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Preview {
+    size: [u16; 2],
+    range: Range,
+    /// The TV has no decoder for any of its sound.
+    pub only_picture: bool,
+    /// Zero if it is unknown or if the file has no index for jumps.
+    pub length: Duration,
+}
+
+impl Preview {
+    pub fn of(track: &Track, only_picture: bool, length: Duration) -> io::Result<Self> {
+        let Format::Video(_, size) = track.format else {
+            return Err(ErrorKind::InvalidData.into());
+        };
+        Ok(Self {
+            size,
+            range: range(track),
+            only_picture,
+            length,
+        })
+    }
+}
+
+/// The decoder of the TV takes the colours from the sequence header, whatever the container says.
+fn range(track: &Track) -> Range {
+    if !matches!(track.format, Format::Video(Code::Hevc, _)) {
+        return Range::Sdr;
+    }
+    let framing = AnnexB::open(Code::Hevc, &track.private);
+    let curve = framing.and_then(|f| hevc::headers(f.parameter_sets()).flatten().next()?.transfer);
+    match curve {
+        Some(16) => Range::Hdr10,
+        Some(18) => Range::Hlg,
+        _ => Range::Sdr,
+    }
+}
 
 /// Look at the returned bytes. The name and MIME type in the catalog
 /// describe the original, which can be a completely different container.
@@ -34,18 +78,10 @@ impl Container {
         file: Box<dyn File>,
         length: u64,
         step: &mut Step,
-    ) -> io::Result<Option<(Format, bool, Duration)>> {
+    ) -> io::Result<Option<Preview>> {
         match self {
             Self::Mp4(brand) => Movie::preview(file, length, brand, step),
-            Self::Matroska => {
-                let (movie, only_picture) = matroska::Movie::home(file, HomeSound::Preview)?;
-                // The Matroska reader does not know the end or validate cues at preview.
-                Ok(Some((
-                    movie.tracks.video.format,
-                    only_picture,
-                    Duration::ZERO,
-                )))
-            }
+            Self::Matroska => matroska::Movie::preview(file, step).map(Some),
             _ => Err(ErrorKind::Unsupported.into()),
         }
     }
@@ -85,24 +121,16 @@ pub(crate) fn identify(file: impl File + 'static) -> io::Result<(Container, Box<
     Ok((Container::read(&header), Box::new(file)))
 }
 
-pub(crate) fn title(
-    item: Item,
-    format: Format,
-    only_picture: bool,
-    unfit: &'static str,
-) -> Result<Title> {
-    let Format::Video(_, [width, height]) = format else {
-        return Err(unfit);
-    };
-    Ok(Title {
-        only_picture,
+pub(crate) fn title(item: Item, file: &Preview) -> Title {
+    let [width, height] = file.size.map(u32::from);
+    Title {
+        only_picture: file.only_picture,
         about: item.note.clone().unwrap_or_default(),
         item,
         picture: Picture {
-            width: width.into(),
-            height: height.into(),
-            // The copies are. Nothing here says it of an original.
-            range: Range::Sdr,
+            width,
+            height,
+            range: file.range,
             is_original: true,
         },
         tracks: Vec::new(),
@@ -110,7 +138,7 @@ pub(crate) fn title(
         next: None,
         marks: Vec::new(),
         skips: Vec::new(),
-    })
+    }
 }
 
 #[cfg(test)]

@@ -250,3 +250,98 @@ fn home_webm_keeps_the_picture_without_trying_to_play_opus() {
         assert!(Movie::home(Box::new(Cursor::new(transformed)), HomeSound::None).is_err());
     }
 }
+
+/// The number of the sound track for Play, if there is one, and whether the title offers it at all.
+fn heard(sounds: &[(&[u8], &[Vec<u8>])]) -> (Option<u64>, bool) {
+    let picture = [field(0xb0, &[1, 64]), field(0xba, &[180])].concat();
+    let mut entries = [
+        field(0xd7, &[1]),
+        field(0x83, &[1]),
+        field(0x86, b"V_MPEG4/ISO/AVC"),
+        field(0xe0, &picture),
+    ]
+    .concat();
+    entries = field(0xae, &entries);
+    for (n, (codec, more)) in (2..).zip(sounds) {
+        let entry = [field(0xd7, &[n]), field(0x83, &[2]), field(0x86, codec)];
+        entries.extend(field(0xae, &[entry.concat(), more.concat()].concat()));
+    }
+    let (tracks, only_picture) =
+        Tracks::read(&entries, Selection::Home(HomeSound::Preview)).unwrap();
+    let play = Tracks::read(&entries, Selection::Home(HomeSound::First));
+    assert_eq!(play.is_err(), only_picture);
+    (tracks.sound.map(|sound| sound.number), only_picture)
+}
+
+#[test]
+fn a_disc_copy_plays_the_same_sound_in_a_format_with_a_decoder() {
+    let language = |code: &[u8; 3]| field(0x22b59c, code);
+    let french = [language(b"fre")];
+    let english = [language(b"eng")];
+    for main in [&b"A_TRUEHD"[..], b"A_DTS", b"A_PCM/INT/LIT", b"A_FLAC"] {
+        assert_eq!(heard(&[(main, &[]), (b"A_AC3", &[])]), (Some(3), false));
+        assert_eq!(heard(&[(main, &[])]), (None, true));
+    }
+    // Without a language it is English (RFC 9559, section 5.1.4.1.19).
+    let film = [
+        (&b"A_TRUEHD"[..], &[][..]),
+        (b"A_AC3", &french),
+        (b"A_EAC3", &english),
+    ];
+    assert_eq!(heard(&film), (Some(4), false));
+    assert_eq!(heard(&film[..2]), (Some(3), false));
+    // The first one stays the first one, whatever comes behind it.
+    let plain = [(&b"A_AC3"[..], &french[..]), (b"A_AAC", &english)];
+    assert_eq!(heard(&plain), (Some(2), false));
+    // People who talk about the film are no replacement for it.
+    for note in [field(0x55af, &[1]), field(0x536e, b"Director's Commentary")] {
+        let note = [note];
+        let film = [(&b"A_DTS"[..], &[][..]), (b"A_AC3", &note[..])];
+        assert_eq!(heard(&film), (None, true));
+        let film = [film[0], film[1], (b"A_AC3", &[])];
+        assert_eq!(heard(&film), (Some(4), false));
+    }
+    // One that is off does not count.
+    let off = [field(0xb9, &[0])];
+    let film = [(&b"A_TRUEHD"[..], &off[..]), (b"A_AAC", &[])];
+    assert_eq!(heard(&film), (Some(3), false));
+}
+
+#[test]
+fn a_file_on_a_drive_has_a_length_only_with_an_index_for_jumps() {
+    let file = |duration: &[u8], index: &[u8]| {
+        let mut data = camera_file(false, b"A_AAC", &[]);
+        let start = data.windows(4).position(|w| w == TRACKS.to_be_bytes());
+        let more = [field(INFO, &field(0x4489, duration)), field(CUES, index)].concat();
+        data.splice(start.unwrap()..start.unwrap(), more);
+        Movie::preview(Box::new(Cursor::new(data)), &mut Step::default()).unwrap()
+    };
+    let places = field(0xb7, &[field(0xf7, &[1]), field(0xf1, &[99])].concat());
+    let point = field(0xbb, &[field(0xb3, &[0]), places].concat());
+    let ticks = 5_400_000f64.to_be_bytes();
+    assert_eq!(file(&ticks, &point).length, Duration::from_secs(5400));
+    assert_eq!(file(&ticks, &[]).length, Duration::ZERO);
+    for wrong in [0f64, -1., f64::NAN, 1e300] {
+        assert_eq!(file(&wrong.to_be_bytes(), &point).length, Duration::ZERO);
+    }
+    assert_eq!(file(&[1], &point).length, Duration::ZERO);
+}
+
+#[test]
+fn a_picture_that_is_too_large_says_so() {
+    let look = |size: [u16; 2], codec: &[u8], extra: &[u8]| {
+        let [w, h] = size.map(u16::to_be_bytes);
+        let picture = field(0xe0, &[field(0xb0, &w), field(0xba, &h)].concat());
+        let entry = [field(0xd7, &[1]), field(0x83, &[1]), field(0x86, codec)];
+        let entry = field(0xae, &[&entry.concat()[..], &picture, extra].concat());
+        let e = Tracks::read(&entry, Selection::Home(HomeSound::Preview)).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Unsupported);
+        e.get_ref().unwrap().downcast_ref::<Refused>().unwrap().0
+    };
+    let avc = b"V_MPEG4/ISO/AVC";
+    let hevc = b"V_MPEGH/ISO/HEVC";
+    assert_eq!(look([3840, 2160], avc, &[]), Step::AvcSize);
+    assert_eq!(look([7680, 4320], hevc, &[]), Step::HevcSize);
+    let fast = field(0x23e383, &8_333_333u32.to_be_bytes());
+    assert_eq!(look([3840, 2160], hevc, &fast), Step::Rate);
+}

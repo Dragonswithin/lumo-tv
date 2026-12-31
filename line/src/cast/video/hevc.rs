@@ -27,6 +27,8 @@ pub struct Sequence {
     /// Pictures per second rounded up for decoder limits, when the
     /// header gives a picture duration as well as a clock.
     pub rate: Option<u32>,
+    /// The curve from numbers to light (H.265, table E.4). 16 is the one of HDR10 and 18 is HLG.
+    pub transfer: Option<u32>,
 }
 
 /// Every base layer sequence, including incomplete ones.
@@ -69,10 +71,14 @@ fn parse(set: &[u8]) -> Option<Sequence> {
     }
     let depth = (|| Some([b.number()?.checked_add(8)?, b.number()?.checked_add(8)?]))();
     let mut rate = None;
+    let mut transfer = None;
     let pixel = depth.and_then(|_| {
         vui(&mut b, further)?;
         let aspect = b.aspect();
-        rate = timing(&mut b, further);
+        // A set that is cut off here still has its size and the shape of its dots.
+        let colours = colours(&mut b);
+        transfer = colours.flatten();
+        rate = colours.and_then(|_| timing(&mut b, further));
         aspect
     });
     Some(Sequence {
@@ -81,6 +87,7 @@ fn parse(set: &[u8]) -> Option<Sequence> {
         pixel,
         depth,
         rate,
+        transfer,
     })
 }
 
@@ -125,18 +132,27 @@ fn vui(b: &mut Bits, further: u32) -> Option<()> {
     b.flag()?.then_some(())
 }
 
-/// Timing follows the aspect ratio in H.265 E.2.1. A clock frequency
-/// alone does not tell us how many ticks belong to a picture.
-fn timing(b: &mut Bits, further: u32) -> Option<u32> {
+/// The colours follow the aspect ratio in H.265 E.2.1. The inner value is the transfer curve, if
+/// the set names one.
+fn colours(b: &mut Bits) -> Option<Option<u32>> {
     if b.flag()? {
         b.skip(1)?; // overscan
     }
+    let mut transfer = None;
     if b.flag()? {
         b.skip(4)?; // video format and range
         if b.flag()? {
-            b.skip(24)?; // colour description
+            b.skip(8)?; // primaries
+            transfer = Some(b.read(8)?);
+            b.skip(8)?; // matrix
         }
     }
+    Some(transfer)
+}
+
+/// Timing comes behind the colours. A clock frequency alone does not
+/// tell us how many ticks belong to a picture.
+fn timing(b: &mut Bits, further: u32) -> Option<u32> {
     if b.flag()? {
         b.skip_numbers(2)?; // chroma locations
     }
@@ -239,15 +255,34 @@ fn skip_reference_sets(b: &mut Bits) -> Option<()> {
 mod tests {
     use super::*;
 
-    fn read(fields: &str, layers: u32) -> Option<u32> {
+    fn packed(fields: &str) -> Vec<u8> {
         let mut bytes = Vec::new();
         for (i, digit) in fields.bytes().filter(|&v| v != b' ').enumerate() {
             if i % 8 == 0 {
                 bytes.push(0);
             }
-            *bytes.last_mut()? |= (digit - b'0') << (7 - i % 8);
+            *bytes.last_mut().unwrap() |= (digit - b'0') << (7 - i % 8);
         }
-        timing(&mut Bits::plain(&bytes), layers)
+        bytes
+    }
+
+    fn read(fields: &str, layers: u32) -> Option<u32> {
+        let bytes = packed(fields);
+        let mut bits = Bits::plain(&bytes);
+        colours(&mut bits)?;
+        timing(&mut bits, layers)
+    }
+
+    #[test]
+    fn the_transfer_curve_names_the_kind_of_hdr() {
+        let curve = |fields: &str| colours(&mut Bits::plain(&packed(fields)));
+        for (number, words) in [(16, "HDR10"), (18, "HLG"), (1, "SDR")] {
+            let set = format!("1 1 1 1010 1 {:08b} {number:08b} {:08b}", 9, 9);
+            assert_eq!(curve(&set), Some(Some(number)), "{words}");
+        }
+        assert_eq!(curve("0 1 1010 0 0"), Some(None));
+        assert_eq!(curve("0 0 000000"), Some(None));
+        assert_eq!(curve("0 1 1010 1 00001001 0001"), None);
     }
 
     #[test]

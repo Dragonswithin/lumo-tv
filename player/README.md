@@ -403,8 +403,8 @@ Play. File names and catalog sizes can describe a different version.
   and VP9 WebM. AVI still needs a server copy. QuickTime AAC
   with a version 1 sound description uses the same decoder as
   AAC in MP4. AAC, Dolby Digital and
-  Dolby Digital Plus can play with the picture. When the player recognizes an unsupported sound format
-  such as Opus, a valid picture can still offer Play Without Sound.
+  Dolby Digital Plus can play with the picture. When the player recognizes
+  only unsupported sound formats such as Opus, a valid picture can still offer Play Without Sound.
   That choice omits the track from playback. Player does not ask for
   a conversion on demand.
 * Immich does not save a playback position.
@@ -506,6 +506,9 @@ The optional [field descriptor](https://developer.apple.com/library/archive/tech
 must describe progressive pictures. The movie and picture matrices must
 be identity transforms. A simple leading delay and media time offset
 are supported. More complex edits need server preparation.
+A [Dolby Vision record](https://professional.dolby.com/siteassets/content-creation/dolby-vision-for-content-creators/dolby_vision_bitstreams_within_the_iso_base_media_file_format_dec2017.pdf)
+is no obstacle if it names an ordinary HDR10, HLG or SDR picture, as on
+films from a phone. A picture that needs the description stays out.
 
 The metadata limit is 12 MiB, with at most 1,500,000 samples per
 selected track. Check every selected byte range before playback.
@@ -542,8 +545,15 @@ uses the [Matroska block and timestamp rules](https://www.rfc-editor.org/rfc/rfc
 and recognizes the [track identifiers](https://www.matroska.org/technical/codec_specs.html)
 for AVC, HEVC, VP9, AAC, AC-3 and E-AC-3. A recognized identifier alone
 does not establish playback. Unsupported transforms and encrypted
-tracks are refused. Reading a cue index is deferred until a seek.
+tracks are refused. A film from a server reads its cue index at the first
+seek. The title page of a home video reads it at once, because the length
+in the file only counts if there is a way to jump.
 A running stream needs a fresh server request to jump.
+
+Nobody has listed the tracks of a home video. If the first sound that is on
+has no decoder here, the reader takes the first one with a decoder in the
+same language, then any other. A track with the commentary flag or such a
+name never stands in. In an MP4 the first one with a decoder counts.
 
 Without a cue table a direct file can start from its first
 cluster for a jump of up to ten seconds. Beyond that, Player
@@ -567,22 +577,22 @@ run matched all 240 packets on each of the four reads. Seeks to
 8.3 s, 4.5 s and zero started at 8 s, 4 s and zero. The whole
 remainder matched after each jump. No panel or audio was used.
 
-### VP9 in Matroska and WebM
+### VP9 in Matroska, WebM and MP4
 
 In development, Jellyfin can send the original 8-bit Profile 0 SDR
-pictures in these two containers. Only a supported frame rate, size,
+pictures in these containers. Only a supported frame rate, size,
 pixel format and display layout qualify. A compatible file can seek
 locally. If an Opus track needs conversion, Jellyfin can send the
 original pictures with a new soundtrack in a Matroska stream.
 A jump in that stream makes a fresh request.
 
 The reader checks the [Matroska video and colour fields](https://www.rfc-editor.org/rfc/rfc9559.html#section-5.1.4.1.28)
+or the [record in an MP4](https://www.webmproject.org/vp9/mp4/)
 and every [VP9 block](../line/src/cast/video/vp9/kept.rs). Keep the
 coded size fixed. One new visible picture may depend on hidden pictures
 in the same block. Base still checks and prepares each one for the chip.
 The server handles ten-bit VP9, HDR, unsupported sizes or rates and
-files requiring presentation transforms. VP9 in MP4 still needs
-conversion. Check the [lab results](../docs/changes/player-install.md#original-vp9-in-player)
+files requiring presentation transforms. Check the [lab results](../docs/changes/player-install.md#original-vp9-in-player)
 with `make check-player-vp9` and the same isolated Jellyfin archives.
 
 ## Sending a film to Base
