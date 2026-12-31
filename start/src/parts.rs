@@ -14,7 +14,7 @@
 //! FILE is the line `HEADER` and then, for each part, a line `path size` and the bytes. The whole
 //! file is checked before anything is written, and so is the free space. A path that is there
 //! stays as it is, whatever is in it: nothing is overwritten or deleted, except this command's own
-//! unfinished drafts. A part arrives under a draft name and gets its own name when it is complete.
+//! unfinished drafts. Only a program of the list that nobody may start gets that right. A part arrives under a draft name and gets its own name when it is complete.
 use ring::digest::{Context, SHA256};
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -63,7 +63,8 @@ impl Part {
     /// Programs can be started, everything else only be read, whatever the caller's `umask` is: the
     /// users of the streaming apps are not the owner.
     fn mode(&self) -> u32 {
-        match self.path.starts_with("system/bin/netflix/bin/") {
+        let programs = ["system/bin/netflix/bin/", "system/bin/amazon/"];
+        match programs.iter().any(|folder| self.path.starts_with(folder)) {
             true => 0o755,
             false => 0o644,
         }
@@ -291,6 +292,8 @@ pub const LINKS: &[(&str, &str)] = &[
 pub struct Plan {
     /// Each missing part and where its bytes begin in FILE.
     add: Vec<(&'static Part, u64)>,
+    /// Each program that is there as listed, but that not every user may start.
+    allow: Vec<&'static Part>,
     /// What the command says before it changes anything.
     pub found: Vec<String>,
 }
@@ -324,7 +327,7 @@ pub fn plan(file: &Path, places: &Places, files: &'static [Part]) -> Result<Plan
         return Err(wrong("this is no file of parts"));
     }
     let mut seen = BTreeSet::new();
-    let (mut add, mut found) = (Vec::new(), Vec::new());
+    let (mut add, mut allow, mut found) = (Vec::new(), Vec::new(), Vec::new());
     loop {
         line.clear();
         if (&mut input).take(256).read_line(&mut line)? == 0 {
@@ -350,12 +353,15 @@ pub fn plan(file: &Path, places: &Places, files: &'static [Part]) -> Result<Plan
             add.push((part, at));
         } else if is_as_listed(&place, part) {
             found.push(format!("is there: /{}", part.path));
+            if part.mode() & !fs::metadata(&place)?.permissions().mode() & 0o111 != 0 {
+                allow.push(part);
+            }
         } else {
             let text = format!("is there but differs, left alone: /{}", part.path);
             found.push(text);
         }
     }
-    Ok(Plan { add, found })
+    Ok(Plan { add, allow, found })
 }
 
 fn is_as_listed(place: &Path, part: &Part) -> bool {
@@ -397,7 +403,8 @@ impl Plan {
                 .of(path)
                 .is_ok_and(|place| fs::symlink_metadata(place).is_err())
         };
-        self.add.iter().any(|(part, _)| is_system(part.path))
+        let added = self.add.iter().map(|(part, _)| part);
+        added.chain(&self.allow).any(|part| is_system(part.path))
             || links
                 .iter()
                 .any(|(path, _)| is_system(path) && missing(path))
@@ -456,6 +463,11 @@ impl Plan {
             fs::remove_file(&draft)?;
             done?;
             say(format!("added: /{}", part.path));
+        }
+        for part in &self.allow {
+            let rights = Permissions::from_mode(part.mode());
+            fs::set_permissions(places.of(part.path)?, rights)?;
+            say(format!("can be started now: /{}", part.path));
         }
         for (path, target) in links {
             let place = places.of(path)?;

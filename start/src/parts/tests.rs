@@ -125,4 +125,41 @@ fn netflix_comes_whole_without_an_identity_and_its_programs_can_start() {
     };
     assert_eq!(mode("netflix/bin/netflix"), 0o755);
     assert_eq!(mode("netflix/data/etc/conf/common.xml"), 0o644);
+    assert_eq!(mode("amazon/amazonHawaiiServer"), 0o755);
+    assert_eq!(mode("lib/libcutils.so"), 0o644);
+}
+
+#[test]
+fn only_a_program_as_listed_gets_the_right_to_start_later() {
+    const PROGRAM: &[Part] = &[Part {
+        path: "system/bin/amazon/one",
+        ..MADE_UP[0]
+    }];
+    let root = std::env::temp_dir().join(format!("lumo-parts-rights-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let (system, data) = (root.join("system"), root.join("data"));
+    let place = system.join("bin/amazon/one");
+    fs::create_dir_all(place.parent().unwrap()).unwrap();
+    let places = Places {
+        system: &system,
+        data: &data,
+    };
+    let file = root.join("file");
+    fs::write(&file, "lumo-parts 1\nsystem/bin/amazon/one 9\none of us").unwrap();
+    // As a version before this one has left it, and with something else in it.
+    for (text, after) in [("one of us", 0o755), ("one of as", 0o644)] {
+        fs::write(&place, text).unwrap();
+        fs::set_permissions(&place, Permissions::from_mode(0o644)).unwrap();
+        let first = plan(&file, &places, PROGRAM).unwrap();
+        assert_eq!(first.changes_system(&places, &[]), after == 0o755);
+        first.apply(&file, &places, &[], |_| ()).unwrap();
+        assert_eq!(fs::metadata(&place).unwrap().mode() & 0o777, after);
+        assert_eq!(fs::read_to_string(&place).unwrap(), text);
+        assert!(
+            !plan(&file, &places, PROGRAM)
+                .unwrap()
+                .changes_system(&places, &[])
+        );
+    }
+    fs::remove_dir_all(root).unwrap();
 }
