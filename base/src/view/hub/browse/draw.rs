@@ -501,6 +501,9 @@ const PALETTES: [u32; 6] = [
 ];
 
 /// Our own picture for a streaming app: its name on a color. The note is there only if it matters.
+/// So much stays free beside the longest name on a tile.
+pub(super) const TILE_EDGE: i32 = 10;
+
 fn tile(c: &mut Canvas, a: Area, row: &Item, at: usize, active: bool) {
     if active {
         focus(c, a, 20);
@@ -509,7 +512,7 @@ fn tile(c: &mut Canvas, a: Area, row: &Item, at: usize, active: bool) {
     c.rounded(a, 20, PALETTES[(at + at / 4) % PALETTES.len()]);
     let note = note(row);
     let mut line = |font: &Font, y: i32, color: u32, words: &str| {
-        let words = font.fit(words, a.width - 36);
+        let words = font.fit(words, a.width - 2 * TILE_EDGE);
         let x = a.x + (a.width - font.width(&words)) / 2;
         c.text(font, x, a.y + y, color, &words);
     };

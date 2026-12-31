@@ -220,6 +220,7 @@ impl Tv {
             visit.offer_player(enabled);
             visit.offer_desktop(desktop);
             visit.offer_locks(has_pin);
+            visit.put_streaming_last(streaming);
             visit.focus = visit.focus.filter(|&f| f < visit.page.rows.len());
             return;
         };
@@ -290,6 +291,7 @@ impl Tv {
         visit.offer_player(enabled);
         visit.offer_desktop(desktop);
         visit.offer_locks(has_pin);
+        visit.put_streaming_last(streaming);
         if let Some(id) = keep {
             visit.focus = visit
                 .page

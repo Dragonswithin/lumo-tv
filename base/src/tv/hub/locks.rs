@@ -129,7 +129,7 @@ impl Visit {
     }
 
     pub(super) fn offer_locks(&mut self, has_pin: bool) {
-        // One local control after the rows of the guest, the Web apps and the streaming apps.
+        // One local control after the other rows. The streaming apps come after it in the end.
         self.page.rows.retain(|r| r.id != LINK);
         if has_pin && !self.switches().is_empty() {
             self.page.rows.push(

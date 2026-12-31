@@ -27,8 +27,10 @@ pub(super) const REMOVE: (&str, &str) = (
 pub(super) const CLOSED: &str = "The app closed. Try opening it again.";
 
 impl super::Visit {
-    /// The rows on the page of all apps. Under an app in `kept` is one for its sign-in.
+    /// The rows on the page of all apps, from A to Z. Under an app in `kept` is one for its sign-in.
     pub(super) fn offer_streaming(&mut self, apps: &[App], kept: &[String]) {
+        let mut apps: Vec<_> = apps.iter().collect();
+        apps.sort_by_cached_key(|app| (app.name.to_lowercase(), app.id.clone()));
         for app in apps {
             let id = format!("web.{}", app.id);
             if self.page.rows.iter().any(|row| row.id == id) {
@@ -59,6 +61,17 @@ impl super::Visit {
                     .push(Row::new(&id, &title, value).with_help(HELP_KEPT));
             }
         }
+    }
+}
+
+impl super::Visit {
+    /// There can be a hundred of them. What else is on the page, such as the locks, comes before them.
+    pub(super) fn put_streaming_last(&mut self, apps: &[App]) {
+        self.page.rows.sort_by_key(|row| {
+            let id = row.id.strip_prefix("web.");
+            let id = id.or_else(|| row.id.strip_prefix("account."));
+            id.is_some_and(|id| apps.iter().any(|app| app.id == id))
+        });
     }
 }
 
@@ -279,6 +292,30 @@ pub(super) mod tests {
         failed.web_stopped(failed.web_visit().unwrap(), now);
         assert_eq!(scene(&failed, false).notice.as_deref(), Some(CLOSED));
         assert!(!failed.may_close_itself());
+    }
+
+    #[test]
+    fn a_hundred_apps_come_after_everything_else_on_the_page_of_all_apps() {
+        let now = Instant::now();
+        let mut apps: Vec<_> = (0..98)
+            .map(|n| app(&format!("a{n}"), &format!("Service {n:02}")))
+            .collect();
+        apps.reverse();
+        let mut tv = tv("apps", None, &apps, now);
+        tv.set_pin(Some("1919")).unwrap();
+        for installed in [None, Some([].as_slice())] {
+            tv.hub.as_mut().unwrap().read_web = true;
+            tv.streaming_kept(vec!["a7".into()]);
+            tv.web_offers(installed);
+            let first = row(&tv, "web.a0").unwrap();
+            assert!(row(&tv, super::super::locks::LINK).unwrap() < first);
+            // From A to Z, and what an app keeps stays under it.
+            assert_eq!(row(&tv, "web.a7"), Some(first + 7));
+            assert_eq!(row(&tv, "account.a7"), Some(first + 8));
+            assert_eq!(row(&tv, "web.a97"), Some(first + 98));
+            let rows = &tv.hub.as_ref().unwrap().page.rows;
+            assert_eq!(rows.len(), first + 99);
+        }
     }
 
     #[test]

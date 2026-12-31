@@ -574,20 +574,30 @@ fn preview_hub_pages() {
     let folder = std::path::PathBuf::from(std::env::var_os("LUMO_HUB_PAGES").unwrap());
     let streaming = [
         ("streaming", services(services::ALL, 98, 17)),
+        ("streaming-middle", services(services::ALL, 98, 49)),
+        ("streaming-end", services(services::ALL, 98, 97)),
         ("streaming-choice", services(services::CHOICE, 98, 0)),
     ];
     previews(&folder, hub_pages().into_iter().chain(streaming));
 }
 
+/// The names in the list of the streaming extra, in the order of the page.
+fn shipped() -> Vec<String> {
+    let list = include_str!("../../../../../streaming/apps");
+    let name = |line| serde_json::from_str::<serde_json::Value>(line).unwrap()["name"].take();
+    let mut names: Vec<_> = list
+        .lines()
+        .map(|line| name(line).as_str().unwrap().to_owned())
+        .collect();
+    names.sort_by_key(|name| name.to_lowercase());
+    names
+}
+
 fn services(name: &str, count: usize, focus: usize) -> Hub {
+    let names = shipped();
     let mut rows: Vec<_> = (0..count)
         .map(|n| {
-            let title = [
-                "Prime Video",
-                "A&E",
-                "Crunchyroll",
-                "The Criterion Channel for TVs",
-            ][n % 4];
+            let title = &names[n % names.len()];
             let note = if name == services::CHOICE && n % 3 == 0 {
                 "On Lumo Hub"
             } else {
@@ -615,6 +625,16 @@ fn the_card_of_the_streaming_apps_has_its_whole_name() {
     for language in lumo_line::language::Language::ALL {
         let name = speak(language, || say(services::CARD));
         assert!(LABEL.width(name) <= room, "{name}");
+    }
+}
+
+#[test]
+fn every_streaming_app_has_its_whole_name_on_its_tile() {
+    let hub = services(services::ALL, 1, 0);
+    let room = Layout::of(&hub).unwrap().cell(0, 0).width - 2 * draw::TILE_EDGE;
+    for name in shipped() {
+        let width = super::super::SMALL.width(&name);
+        assert!(width <= room, "{name}: {width} of {room}");
     }
 }
 
