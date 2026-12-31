@@ -1,6 +1,28 @@
 # Lumo TV handoff
 ## December 30 closeout
 
+**Ready, not installed**: `9c61df31690f`, for `c2598d0851e8`, with the new Web Engine `394ba9627308`. Built from `d1792b1b`. Only for the reference TV,
+because it has Add a Phone. `3a65571bba8e` was only for a guest. New since `c2598d0851e8`:
+
+- Amazon's server plays the films of Prime Video, with the keys of PlayReady, and stays for the page's second question. Its player reaches the internet through a
+  small process with a user of its own, so `lumo-net` has a rule for that one.
+- A streaming service may [play as soon as it is open](../web/movie/README.md#limits), before the first OK, and a page that shows nothing but its film is open, too.
+- A film in [Lumo's own engine](../web/README.md) goes on while one of the page's scripts takes long. Root can
+  [look at such a page](../web/README.md#look-at-such-a-page-from-afar) from afar.
+- Netflix's program gets answers about its secure stops and short licences, and its sound fades.
+
+Base, `lumo-net`, `lumo-streaming` and `lumo-web` changed. Everything else is byte for byte as installed. The folder of the streaming apps comes along with a new
+media library and has to be put on the TV as well. The one for the reference TV has 18 services: Fawesome and FreeTV instead of NFL and Toon Goggles. AMC+ is not in
+the list yet. No new parts of the original are needed.
+
+In one closed guest a page of our own played its film in Lumo's own engine by itself, before any key, and all 288 pictures were shown. The same film with its silent
+sound track played in the TV's browser. A phone went from one app to the other and back, each time nothing of the other one was left, and Home closed the last.
+The guest's engine differed from this one in its list of certificates, for the test's own page. Not shown: Prime Video and Netflix, whose signed programs the guest
+does not have, a protected film, Cast, a page of a service, a long script beside a film, and the step from the installed engine to the new one.
+
+The way back to `c2598d0851e8`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
+`start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
+
 **On the TV and kept** since December 31, 04:17: `c2598d0851e8`, before it `4a6ae3f56fa0`, with the new Web Engine `7ed80c9e455b`. Built from `49399051`. Only for
 the reference TV, because it has Add a Phone. `ef2b76496bc4` was skipped. There Netflix's own program plays its preview in 1080p at 24 pictures a second with
 Dolby Digital Plus, Pluto TV plays a protected channel, and CBS News plays in Lumo's own engine up to 768 x 432 with no picture left out. New since `4a6ae3f56fa0`:

@@ -77,6 +77,8 @@ PAIRING_BUILD = frozenset({
     "5d7084015c7c3955a236469834ac646224cef1375932a1fcdbcbfa2ed11e293a",
     # c2598d0851e8, films with PlayReady's keys. Phone Control is the same as before.
     "25268ccc792f0f889637ff13a6fe980e550bbc1767b20c633beaceade5422438",
+    # 9c61df31690f, services that play as soon as they are open. Phone Control is the same as before.
+    "53fa42ad19557eb7153b5c80106bcedcb0a5eb5f6152620262b6b7c808fbcb05",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

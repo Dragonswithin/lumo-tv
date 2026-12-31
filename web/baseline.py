@@ -279,6 +279,9 @@ LICENSED_WORKERS = {
     # c2598d0851e8, films with PlayReady's keys.
     "25268ccc792f0f889637ff13a6fe980e550bbc1767b20c633beaceade5422438":
         "e5620d773ec40c421682d6d101ab8c6f0f6d37578c9d5aa0c1f55c9db799db3a",
+    # 9c61df31690f, services that play as soon as they are open.
+    "53fa42ad19557eb7153b5c80106bcedcb0a5eb5f6152620262b6b7c808fbcb05":
+        "ce067bef9be5587605920e85f9ad8ac3c8263692d28fa8db4e030fa74a972beb",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
