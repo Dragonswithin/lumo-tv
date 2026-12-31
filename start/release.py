@@ -81,6 +81,8 @@ PAIRING_BUILD = frozenset({
     "53fa42ad19557eb7153b5c80106bcedcb0a5eb5f6152620262b6b7c808fbcb05",
     # 97cd415e6e64, the TV's time zone for the pages of apps. Phone Control is the same as before.
     "b8546b8b84b2ac9ef3f46924c90cf36ad54082db8e1dc092c22e265a959dd8bf",
+    # 9a8113f3b03d, a film's clock that waits for the decoder after a stop. Phone Control is the same as before.
+    "6008f095c05bbb5d04a2e5152cd65720c9b4d95ff1f952143123ed88709ddf8b",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

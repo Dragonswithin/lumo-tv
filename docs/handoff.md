@@ -1,8 +1,26 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed**: `97cd415e6e64`, for `58a96029a09d`, with the new Web Engine `546bf1dd238a`. Built from `1a17797f`. Only for the reference TV,
-because it has Add a Phone. New since `58a96029a09d`:
+**Ready, not installed**: `9a8113f3b03d`, for `97cd415e6e64`, with the new Web Engine `c1bcf7017a35`. Built from `2d7bbb7e`. Only for the reference TV,
+because it has Add a Phone. New since `97cd415e6e64`:
+
+- After a stop with late pictures, a film's clock goes on only when the decoder has the next picture, or after half a second. Before, the sound ran on and pictures were
+  left out. This is in Base, so it is for every film that Base plays.
+- [Lumo's own engine](../web/README.md) filters only what can be seen, and calculates a large gradient once. Plex's opening animation needs both.
+
+Base, `lumo-streaming` and `lumo-web` changed. Everything else is byte for byte as installed. The folder of the streaming apps comes along with the same 19 services and
+addresses. No new parts of the original are needed.
+
+In one closed guest a film of our own page played in the TV's browser with none left out. In Lumo's own engine the server held the film back for 12 s: the film stood still for
+about 7 s, went on by itself, and 1 of 1018 pictures was left out. Not shown in it: Plex, filters and gradients, which passed in a guest of their own with the same engine, a
+film in Player, a protected film, Cast, a page of a service, and the step from the installed engine to the new one.
+
+The way back to `97cd415e6e64`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
+`start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
+
+**On the TV and kept** since December 31, 06:38: `97cd415e6e64`, before it `58a96029a09d`, with the new Web Engine `546bf1dd238a`. Built from `1a17797f`. Only for the
+reference TV, because it has Add a Phone. The clocks are right there in both browsers, seen in Plex and Prime Video. Plex's logo is gone after 58 s instead of about
+118 s, and its rows are there after 95 s. PBS Kids plays its live programme at 768 x 432 with none left out. A phone's list has 21 entries. New since `58a96029a09d`:
 
 - The pages of apps have the TV's time zone in both browsers. Before, every page had UTC, so guides showed the wrong programs. Without a zone in the menu it stays UTC.
 - Base writes [one line into the log](../web/README.md#look-at-such-a-page-from-afar) when a web app ends by itself, with its name and how it ended.
@@ -20,7 +38,7 @@ installed engine to the new one.
 The way back to `58a96029a09d`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
 
-**On the TV and kept** since December 31, 05:33: `58a96029a09d`, before it `9c61df31690f`, with the new Web Engine `fe9857518c56`. Built from `39d0ef56`. Only for the
+**Replaced** `58a96029a09d`, on the TV since December 31, 05:33, before it `9c61df31690f`, with the new Web Engine `fe9857518c56`. Built from `39d0ef56`. Only for the
 reference TV, because it has Add a Phone. Seen there, without an account:
 
 - Prime Video no longer crashes. Its shop, rows and a title's page work. A free title asks for a sign-in, so none of its films has played.

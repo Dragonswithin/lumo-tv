@@ -285,6 +285,9 @@ LICENSED_WORKERS = {
     # 97cd415e6e64, the TV's time zone for the pages of apps.
     "b8546b8b84b2ac9ef3f46924c90cf36ad54082db8e1dc092c22e265a959dd8bf":
         "ce067bef9be5587605920e85f9ad8ac3c8263692d28fa8db4e030fa74a972beb",
+    # 9a8113f3b03d, a film's clock that waits for the decoder after a stop.
+    "6008f095c05bbb5d04a2e5152cd65720c9b4d95ff1f952143123ed88709ddf8b":
+        "135806a6c436729fb9f7e73fd1adee2854af95596c0e80fe0e3bc1e209a12305",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
