@@ -405,6 +405,13 @@ with. Lumo opens a service's own page for TVs in the [Web Engine](#lumo-web-engi
 honestly what it is. If a service refuses Lumo, it stays absent. Protected films need the TV's
 licensed path, which the Web Engine does not use yet.
 
+**Connecting the Web Engine to that path is in progress** and matters most for a public
+release, as the owner decided on the same day. The browser takes the way that Cast already
+uses, with the libraries that are on the TV and never in a download. The owner allowed one
+test with Google's public film, including the request for a certificate that names Lumo's
+browser. What each service answers, and what Google's terms say about a public release with
+this, is open.
+
 Lumo does not write its own version of any service. Each one is an extra, and the person using
 the TV decides about it on the Manage apps page with Lumo Remote.
 
