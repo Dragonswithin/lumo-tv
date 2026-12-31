@@ -39,3 +39,60 @@
 {"id":"tv-games","name":"TV Games","number":"56","browser":"lumo"}
 {"id":"vix","name":"ViX","number":"120","browser":"lumo","size":"1920x1080"}
 {"id":"zoneify","name":"Zoneify","number":"593","browser":"lumo","size":"1920x1080"}
+{"id":"a-and-e-crime-central","name":"A&E Crime Central","number":"453","browser":"lumo","size":"1920x1080"}
+{"id":"accuweather","name":"AccuWeather","number":"476","browser":"lumo","size":"1920x1080"}
+{"id":"angel-studios","name":"Angel Studios","number":"479","browser":"lumo","size":"1920x1080"}
+{"id":"arrow","name":"ARROW","number":"571","browser":"lumo","size":"1920x1080"}
+{"id":"b1g-plus","name":"B1G+","number":"565","browser":"lumo"}
+{"id":"bentkey","name":"Bentkey","number":"346","browser":"lumo","size":"1920x1080"}
+{"id":"bfi-player","name":"BFI Player","number":"551","browser":"lumo","size":"1920x1080"}
+{"id":"binge-korea","name":"BINGE Korea","number":"342","browser":"lumo","size":"1920x1080"}
+{"id":"bloomberg","name":"Bloomberg","number":"294","browser":"lumo","size":"1920x1080"}
+{"id":"cartoons-plus","name":"Cartoons Plus","number":"359","browser":"lumo","size":"1920x1080"}
+{"id":"chicago-sports-network","name":"Chicago Sports Network","number":"415","browser":"lumo"}
+{"id":"documentary-max","name":"Documentary Max","number":"306","browser":"lumo","size":"1920x1080"}
+{"id":"documentary-plus","name":"Documentary+","number":"651","browser":"lumo","size":"1920x1080"}
+{"id":"dropout","name":"Dropout","number":"493","browser":"lumo","size":"1920x1080"}
+{"id":"fandor","name":"Fandor","number":"154","browser":"lumo"}
+{"id":"flixlatino","name":"FlixLatino","number":"472","browser":"lumo","size":"1920x1080"}
+{"id":"flosports","name":"FloSports","number":"556","browser":"lumo","size":"1920x1080"}
+{"id":"fox-news","name":"Fox News","number":"293","browser":"lumo","size":"1920x1080"}
+{"id":"freetv","name":"FreeTV","number":"140","browser":"lumo","size":"1920x1080"}
+{"id":"full-moon-features","name":"Full Moon Features","number":"492","browser":"lumo","size":"1920x1080"}
+{"id":"history-vault","name":"History Vault","number":"452","browser":"lumo","size":"1920x1080"}
+{"id":"iqiyi","name":"iQIYI","number":"291","browser":"lumo","size":"1920x1080"}
+{"id":"kidstream","name":"Kidstream","number":"482","browser":"lumo","size":"1920x1080"}
+{"id":"kocowa-plus","name":"KOCOWA+","number":"261","browser":"lumo","size":"1920x1080"}
+{"id":"lifetime-movie-club","name":"Lifetime Movie Club","number":"454","browser":"lumo","size":"1920x1080"}
+{"id":"magellantv","name":"MagellanTV","number":"67","browser":"lumo","size":"1920x1080"}
+{"id":"monumental-plus","name":"Monumental+","number":"414","browser":"lumo"}
+{"id":"nature-relaxation","name":"Nature Relaxation","number":"569","browser":"lumo","size":"1920x1080"}
+{"id":"nesn-360","name":"NESN 360","number":"588","browser":"lumo"}
+{"id":"newsmax-plus","name":"Newsmax+","number":"344","browser":"lumo"}
+{"id":"pandora","name":"Pandora","number":"58","browser":"lumo","size":"1920x1080"}
+{"id":"party-tyme-karaoke","name":"Party Tyme Karaoke","number":"70","browser":"lumo","size":"1920x1080"}
+{"id":"pbs-kids","name":"PBS Kids","number":"117","browser":"lumo"}
+{"id":"playkids-learning","name":"PlayKids Learning","number":"438","browser":"lumo","size":"1920x1080"}
+{"id":"pure-flix","name":"Pure Flix","number":"474","browser":"lumo","size":"1920x1080"}
+{"id":"retrocrush","name":"RetroCrush","number":"275","browser":"lumo"}
+{"id":"row8","name":"ROW8","number":"102","browser":"lumo"}
+{"id":"siriusxm","name":"SiriusXM","number":"212","browser":"lumo","size":"1920x1080"}
+{"id":"tennis-channel","name":"Tennis Channel","number":"401","browser":"lumo"}
+{"id":"the-weather-channel","name":"The Weather Channel","number":"190","browser":"lumo","size":"1920x1080"}
+{"id":"triller-tv","name":"Triller TV","number":"82","browser":"lumo","size":"1920x1080"}
+{"id":"tv-one","name":"TV One","number":"263","browser":"lumo","size":"1920x1080"}
+{"id":"weathernation","name":"WeatherNation","number":"288","browser":"lumo","size":"1920x1080"}
+{"id":"wow-presents-plus","name":"WOW Presents Plus","number":"483","browser":"lumo","size":"1920x1080"}
+{"id":"wu-tang-collection","name":"Wu Tang Collection","number":"487","browser":"lumo","size":"1920x1080"}
+{"id":"cnn","name":"CNN","number":"604","browser":"lumo"}
+{"id":"fawesome","name":"Fawesome","number":"87","browser":"lumo","size":"1920x1080"}
+{"id":"flixfling","name":"FlixFling","number":"36","browser":"lumo","size":"1920x1080"}
+{"id":"liveone","name":"LiveOne","number":"458","browser":"lumo","size":"1920x1080"}
+{"id":"the-cw","name":"The CW","number":"402","browser":"lumo","size":"1920x1080"}
+{"id":"amazon-music","name":"Amazon Music","number":"156","browser":"lumo","size":"1920x1080"}
+{"id":"blackdove","name":"Blackdove","number":"66","browser":"lumo","size":"1920x1080"}
+{"id":"kidoodle-tv","name":"Kidoodle.TV","number":"418","browser":"lumo","size":"1920x1080"}
+{"id":"passionflix","name":"Passionflix","number":"176","browser":"lumo","size":"1920x1080"}
+{"id":"pbs","name":"PBS","number":"129","browser":"lumo","size":"1920x1080"}
+{"id":"very-local","name":"Very Local","number":"181","browser":"lumo","size":"1920x1080"}
+{"id":"zee5","name":"ZEE5","number":"354","browser":"lumo","size":"1920x1080"}

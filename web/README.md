@@ -364,8 +364,7 @@ the second. [`usb.rs`](src/usb.rs) has both, with the reasons in their exit stat
   its own for that, `/data/lumo-extras/streaming/home-lumo/ID` ([kept.rs](src/kept.rs)). Only the
   network process of that app's visit gets it. All other websites still start with nothing.
   **Settings → Manage apps** in Hub has a row for the sign-in under each such app, with
-  **Remove sign-in**. Lumo's reset
-  removes all of them, and updates leave them alone.
+  **Remove sign-in**. Lumo's reset removes all of them, and updates leave them alone.
 - An app may store 64 MB, and 12 MB in one file. If it stores more, it closes and starts with an empty
   folder the next time, so the person has to sign in again.
 
@@ -381,16 +380,22 @@ comes from the list that the TV's first system downloaded, which the cleaner now
 [streaming_addresses.py](../tools/streaming_addresses.py) takes the addresses out of the owner's saved
 copy, before `tools/streaming_put.sh` brings the folder. A service without an address stays hidden.
 
-[The first 35 for this engine](../streaming/apps) are the ones that played a film, a live channel, radio or a game
-without an account, in this engine on a PC on December 31, 2026. NFL got as far as its first advert.
-None of them has run on the TV yet. The others of about 160 are not in the list, for these reasons:
+[The list](../streaming/apps) has 92 services for this engine, as seen on a PC on December 31, 2026.
+None of them has run on the TV yet.
 
-- **An account.** They come next, now that the engine keeps a sign-in. Nobody has signed in to one yet.
-- **Protected films.** This engine can't show them. They need the TV's own browser.
-- **Terms or an age.** Only the person at the TV can accept those, so what comes after is not known.
-- **They stop** at a logo or an error, refuse, or their service has ended.
+- **35 play** a film, a live channel, radio or a game without an account. NFL got as far as its first
+  advert.
+- **57 open** their first page, their sign-in or their terms. In 51 of them the arrows work there. The
+  other six, Amazon Music, Blackdove, CNN, Passionflix, PBS and ZEE5, only have one button or a code for
+  a phone, so there was nothing for the arrows to do. What comes after an account, terms or an age is
+  not known, because only the person at the TV can answer that. Their films may be protected, and then
+  this engine can't show them.
 
-FilmRise, HappyKids, CoComelon, LEGO TV and Bally Sports need an engine with WebGL.
+Not in the list are services that refuse, have ended or stop with an error here, and those with
+protected films, which need the TV's own browser.
+
+FilmRise, HappyKids, CoComelon, LEGO TV, Bally Sports, Fawesome, Fandor and RetroCrush need an engine
+with WebGL.
 
 ### Recreate the reviewed packages
 
