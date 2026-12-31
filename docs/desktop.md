@@ -515,7 +515,7 @@ paired virtual phone over its network. The helper of the image was the present o
 | 690 characters in one batch | All there after 0.3 to 1.9 s |
 | Ctrl+C, and Ctrl+Alt with F2, Backspace or Home | Ends a program, and is refused |
 | Right click, then Escape | The menu of the desktop opens and closes |
-| The Start key | Nothing opened. A later image has a shortcut for it, which hasn't run yet |
+| The Start key | Nothing opened. The image had no shortcut for it yet, the finished package below has one |
 | Menu of the TV over the desktop | The touchpad works the menu, typing is refused |
 | Afterwards | The typed test word is neither in the kernel's log nor in the report of the screen |
 
@@ -562,10 +562,26 @@ kind of guest. The text editor had a text that nobody had saved.
 | Power afterwards, then the card | The editor with its text |
 | **Close Without Saving** | The TV is off after 2.5 s |
 
+**The finished package** `da87d665e288` with the image `774d467ac60d`, as they
+are meant for the TV. The guest ran the package's own programs and took the image
+from a virtual USB drive with FAT32. Only the keys for the signature and the
+login were made up. It started with the new version, so it doesn't show the
+update itself.
+
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| **Install From USB**, then the card | Installed after 12.5 s, the first picture after 3.6 s |
+| The Start key of a USB keyboard and of the phone | The start menu opens |
+| 4,344 characters pasted on the phone, more than can wait | Phone Control answered `BUSY` eight times, the virtual phone sent these batches again, and everything was there once and in order after 9.9 s |
+| An address typed in the browser, then **Allow Internet** | The page comes by itself after 1.4 s, over `http://` |
+| Power with an unsaved text, then **Open Desktop** | The question, then the editor with its own |
+| `desktop_health` and `desktop_verify` after two visits | Two visits, no crash, no failed start, and the image is whole |
+| **Remove and Delete Files** | Nothing is left, and the card is gone |
+
 **A known limit:** the image has no font for Chinese, Japanese and Korean or for
 emoji. Programs keep these characters and show boxes.
 
-Not tested: a real keyboard, mouse, phone or Bluetooth radio, the browser's tabs
-from the mounted image, sound, a real power cut, the PIN lock outside the unit
+Not tested: a real keyboard, mouse, phone or Bluetooth radio, a USB drive with
+exFAT, sound, a real power cut, the PIN lock outside the unit
 tests, and how fast any of this is on the TV. The
 guest's storage isn't the TV's, so its times say little about it.
