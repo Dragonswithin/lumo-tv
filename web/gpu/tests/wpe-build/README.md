@@ -36,8 +36,13 @@ eight jobs beside other work.
 **Long scripts beside a film.** In one guest each, with a page like
 [test_supply.html](test_supply.html), the film lost 22 pictures and stopped four times
 without webkit-supply.patch, and lost none and never stopped with it. The page had
-all of the film from the start. Not tried yet: a page that puts another quality in the
-place of what is in the queue, and a live channel on the TV.
+all of the film from the start. Not tried yet: a live channel on the TV.
+
+**Another quality for what waits.** A page can put other pictures in the place of
+those in the queue. WebKit then hands over everything again from the last key frame,
+and [door.c](../../../movie/door.c) leaves out what the base has. The longer queue makes this
+more frequent. `another_quality_for_what_waits` in [test.py](../../../movie/test.py) shows that no
+picture is lost if the base has none of the replaced ones.
 
 **What WebGL needed.** Mesa on a computer ran WebGL with the first library of
 this kind. The TV's own driver, in the emulator, didn't. It has no `highp` in

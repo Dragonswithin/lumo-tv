@@ -816,9 +816,35 @@ def a_track_repeats_itself(files):
         times = [m.pts for m in base.of(PICTURE)]
         assert len(times) == len(set(times)), "a picture came twice"
         assert len(base.numbers()) == 1
-        # It continues with the key frame at two seconds and lacks none after that.
-        assert sum(at >= 2 * SECOND for at in times) == (LENGTH - 2) * FPS
+        assert len(times) == LENGTH * FPS, "a picture is missing"
         assert abs(sum(len(m.data) for m in base.of(SOUND)) / 192_000 - LENGTH) < 0.1
+
+
+def another_quality_for_what_waits(files):
+    """A page puts another quality in the place of what the browser has, but the base has not."""
+    small, wide = samples(files / "plain.mp4", "video"), samples(files / "wide.mp4", "video")
+    replaced = small[:50] + [moved(sample, 2) for sample in wide] + small[100:]
+    # The base has pictures up to 1.6 or 2.4 seconds when others come from two seconds on. In the
+    # second case it has some that are replaced. The others there build on pictures that it never
+    # got, so it goes on with the next key frame.
+    for had, goes_on in [(40, 40), (60, 100)]:
+        with stage() as (base, _):
+            tracks = Tracks(files, sound=False)
+            tracks.push("video", small[:had])
+            tracks.line.set_state(Gst.State.PLAYING)
+            wait(lambda: len(base.of(PICTURE)) == had, what=f"{had} pictures")
+            tracks.flush("video", False)
+            tracks.push("video", replaced)
+            tracks.end("video")
+            message = tracks.bus.timed_pop_filtered(9 * Gst.SECOND,
+                                                    Gst.MessageType.EOS | Gst.MessageType.ERROR)
+            assert message and message.type == Gst.MessageType.EOS, base.error
+            tracks.line.set_state(Gst.State.NULL)
+            times = [m.pts for m in base.of(PICTURE)]
+            wanted = [sample.get_buffer().pts // 1000
+                      for sample in small[:had] + replaced[goes_on:]]
+            assert times == wanted, (had, len(times), sorted(set(wanted) ^ set(times))[:3])
+            assert len(base.numbers()) == 1
 
 
 class Source:
@@ -1346,7 +1372,7 @@ def main():
                  a_turn_is_not_a_change_of_size, a_film_with_too_many_references_ends_at_once,
                  measured_widths_with_the_same_picture_area,
                  the_number_of_references_is_read_right, says_what_fails,
-                 another_size_in_the_middle, a_track_repeats_itself,
+                 another_size_in_the_middle, a_track_repeats_itself, another_quality_for_what_waits,
                  a_seek_after_a_repeat_loses_nothing, a_pause_after_one_track_keeps_the_end,
                  more_pictures_after_the_end, the_same_end_comes_again, a_slow_source_holds_the_film,
                  loads_while_it_is_paused, the_sound_can_be_longer, the_pictures_can_be_longer,

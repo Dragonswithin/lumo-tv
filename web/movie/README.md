@@ -128,6 +128,9 @@ a few settings that cost the TV least. All of them can be changed in Litefin's o
   but its film is open, too. A Cast movie that waits behind the app ends when a film of the app begins.
 - A film always fills the screen, whatever the size of its element. The picture processor adds
   the black bars.
+- A page may replace the quality of what is still in the browser, and the film goes on without a gap.
+  If it replaces something that the base has already, about the next second, the picture stands still
+  until the next key frame, and the sound goes on.
 - Only the normal speed. A page that asks for another one keeps playing at the normal one.
 - The volume of a page is heard up to 0.4 s later. The TV's own volume acts at once.
 - A film has the picture settings of the input behind the app, and the menu names that input.

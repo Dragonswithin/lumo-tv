@@ -79,6 +79,9 @@ typedef struct {
     gboolean joined, flushing, ended;
     guint seek;       // which start or seek its data belongs to
     gboolean repeats; // it delivers again what the base has already
+    // The pictures from the last key frame on as one number, those in the base and those that came
+    // again. See `mark`.
+    guint64 sent, again;
     gboolean is_fed;  // the base has some of it since the last seek
     gboolean is_closed; // and knows its `end`. After that it takes sound, but no pictures
     gint64 last;      // the latest time in the base,
@@ -432,11 +435,28 @@ static gboolean has_room(Film *film, TrackKind kind, const Packet *packet, gint6
            !(film->ahead_size >= ENOUGH_BYTES && count >= FEW_LARGE_PICTURES);
 }
 
-// Whether the base has this already, after a flush without a seek.
-static gboolean is_repeated(Track *track, TrackKind kind, const Times *times) {
-    if (track->repeats)
-        track->repeats = kind == SOUND ? times->pts + MS < track->end
-                                       : !times->is_key || times->pts <= track->last;
+// Add a picture to such a number. Another quality has other sizes at the same times.
+static guint64 mark(guint64 before, const Times *times, gsize size) {
+    const guint64 prime = 0x100000001b3;
+    guint64 sum = times->is_key ? 0xcbf29ce484222325 : before;
+    sum = (sum ^ (guint64)times->pts) * prime;
+    return (sum ^ (sum >> 32) ^ size) * prime;
+}
+
+// Whether the base has this already, after a flush without a seek. Such pictures begin with a key
+// frame. If the same ones have come again up to the last that the base has, the next goes on from
+// there. If the page has replaced some of them, the next builds on pictures that the base never got.
+// Then only a later key frame helps.
+static gboolean is_repeated(Track *track, TrackKind kind, const Times *times, gsize size) {
+    if (!track->repeats)
+        return FALSE;
+    if (kind == SOUND) {
+        track->repeats = times->pts + MS < track->end;
+    } else {
+        track->repeats = track->again != track->sent &&
+                         (!times->is_key || times->pts <= track->last);
+        track->again = mark(track->again, times, size);
+    }
     return track->repeats;
 }
 
@@ -469,7 +489,7 @@ GstFlowReturn film_put(Film *film, TrackKind kind, Packet *packet, const Times *
             flow = GST_FLOW_CUSTOM_SUCCESS;
             break;
         }
-        if (is_repeated(track, kind, times))
+        if (is_repeated(track, kind, times, packet->size))
             break;
         if (kind == SOUND)
             skip(film, kind, times->pts);
@@ -491,6 +511,7 @@ GstFlowReturn film_put(Film *film, TrackKind kind, Packet *packet, const Times *
             g_array_append_val(film->ahead, picture);
             film->ahead_size += packet->size;
             film->pictures++;
+            track->sent = mark(track->sent, times, packet->size);
         }
         send_packet(film->number, kind == PICTURES ? PICTURE : SAMPLES, times->pts, packet);
         packet = NULL;
@@ -597,6 +618,7 @@ void film_flushed(Film *film, TrackKind kind, gboolean seeks) {
         track->seek = track->seek < film->seek ? film->seek : film->seek + 1;
     else
         track->repeats = track->is_fed;
+    track->again = 0;
     g_mutex_unlock(&door.lock);
 }
 
