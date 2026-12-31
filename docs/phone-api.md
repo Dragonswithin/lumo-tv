@@ -171,7 +171,8 @@ An assistant or an unpaired phone cannot use it. `GET` returns
 Check again when the screen changes. `URI_NOT_FOUND` means the TV
 does not support this feature.
 
-The touchpad works on the input cards, ordinary menu lists and Lumo Hub.
+The touchpad works on the input cards, ordinary menu lists, Lumo Hub and
+[Lumo Desktop](#the-touchpad-in-lumo-desktop).
 It stays out of PIN and text entry, Bluetooth setup, Lumo Player, other
 apps and the HDMI picture itself. In standby or on an unsupported screen,
 the TV still returns version 1 with availability set to false. These
@@ -193,6 +194,26 @@ A new visit releases the old one. While holding a button, send at
 least one batch every 400 ms. An empty array keeps the hold alive.
 One second of silence releases both buttons. The TV keeps only local
 counts, movement distance and timing summaries. The phone cannot read them.
+
+#### The touchpad in Lumo Desktop
+
+`AVAILABLE` is also true while [Lumo Desktop](desktop.md) is in front, from its
+first picture on and with nothing of the TV over it. `/app/current` then reports
+`web.desktop`. With a menu over the desktop, the touchpad works the menu. The
+requests are the same. In the desktop the touchpad is a mouse:
+
+* Button 1 is the left and button 2 the right mouse button. Button 2 is not Back
+  there. Back stays on its own key.
+* `M` and `W` keep their units. Holding a button, `SEQ`, `VISIT` and the limit of
+  one second don't change.
+* `X` or one second of silence releases the buttons where the pointer is. A drag
+  ends there and can't be undone.
+* Using the touchpad counts as using the TV, like a mouse, and postpones
+  automatic power off.
+* Movements and clicks are never logged or shown to an assistant. The TV only
+  counts them.
+
+An older TV answers `false` while the desktop is in front.
 
 ### Pairing a phone
 

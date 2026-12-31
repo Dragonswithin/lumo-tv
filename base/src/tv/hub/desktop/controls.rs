@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The keyboard and the mouse of the desktop. `Tv::hid_report` asks here first for each report
-//! from USB or Bluetooth. While somebody sees the desktop and nothing of the TV covers it,
+//! The keyboard and the mouse of the desktop, and the touchpad of a phone, which is a second
+//! mouse there. `Tv::hid_report` asks here first for each report from USB or Bluetooth, and
+//! `touchpad` beside `hid.rs` brings the phone's movements at their time. While somebody sees the desktop and nothing of the TV covers it,
 //! the desktop gets the report itself, in `Reports`, and `desktop.rs` beside `main.rs`
 //! sends it on in the same turn of the main loop. Nothing here keeps, counts or prints a key.
 //!
@@ -13,17 +14,24 @@
 use super::sheet::{self, Step};
 use super::{Key, Tv};
 use crate::controller::Press;
-use crate::hid::{Event, Local};
+use crate::hid::{Button, Event, Local};
 use crate::settings::general::BLUETOOTH;
 use lumo_line::hid::Input;
 use lumo_line::page::Page;
 use lumo_line::radio::{Kind, Link};
 use std::time::Instant;
 
+/// Linux numbers of the left and the right mouse button.
+const BUTTONS: [u16; 2] = [272, 273];
+
 /// What the desktop has to hear next, at most what one turn of the main loop brings. It has
 /// its own Debug because a key must never get into a message.
 #[derive(Clone, Default)]
-pub(super) struct Reports(Vec<Input>);
+pub(super) struct Reports {
+    waiting: Vec<Input>,
+    /// The buttons that a phone has pressed there and not released.
+    touched: [bool; 2],
+}
 
 impl std::fmt::Debug for Reports {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -101,7 +109,7 @@ impl Tv {
     }
 
     /// Not before its first picture, so that Back on a keyboard can still stop an opening.
-    pub(super) fn desktop_has_keys(&self) -> bool {
+    pub(in crate::tv) fn desktop_has_keys(&self) -> bool {
         let run = self.desktop.run.as_ref();
         run.is_some_and(|run| run.until.is_none())
             && self.desktop.leaving.is_none()
@@ -132,21 +140,65 @@ impl Tv {
             (Input::Key { value: 0, .. } | Input::Cancel, _) => false,
             _ => true,
         };
-        if is_use {
-            self.touchpad.clear();
-            if !matches!(local.report, Input::Motion { .. }) {
-                self.interrupt_launch(now);
+        if !is_use || !self.only_keeps_on(local.report, now) {
+            self.desktop.reports.waiting.push(local.report);
+        }
+        true
+    }
+
+    /// Somebody uses the desktop. Whether that only answered the warning.
+    fn only_keeps_on(&mut self, report: Input, now: Instant) -> bool {
+        if !matches!(report, Input::Motion { .. }) {
+            self.interrupt_launch(now);
+        }
+        if let Some(visit) = &mut self.hub {
+            visit.forget_shortcut();
+        }
+        let is_answer = self.app_activity(now);
+        if is_answer {
+            self.say("The TV stays on.", now);
+        }
+        is_answer
+    }
+
+    /// One step of a phone's touchpad, while the desktop has the keys. The second button is
+    /// a right click here and not Back. A key held on a keyboard stays down.
+    pub(in crate::tv) fn touch_in_desktop(&mut self, event: Event, now: Instant) {
+        let (report, button) = match event {
+            Event::Motion { dx: 0, dy: 0 } => return,
+            Event::Motion { dx, dy } => (Input::Motion { dx, dy }, None),
+            Event::Wheel { x, y } => (Input::Wheel { x, y }, None),
+            Event::Button(button @ (Button::Left | Button::Right), Press::Down) => {
+                let at = usize::from(button == Button::Right);
+                let code = BUTTONS[at];
+                (Input::Key { code, value: 1 }, Some(at))
             }
-            if let Some(visit) = &mut self.hub {
-                visit.forget_shortcut();
-            }
-            if self.app_activity(now) {
-                self.say("The TV stays on.", now);
-                return true;
+            // The touchpad has already noted what is up now.
+            _ => return self.release_touch(),
+        };
+        if self.only_keeps_on(report, now) {
+            return;
+        }
+        if let Some(at) = button
+            && std::mem::replace(&mut self.desktop.reports.touched[at], true)
+        {
+            let code = BUTTONS[at];
+            let up = Input::Key { code, value: 0 };
+            self.desktop.reports.waiting.push(up);
+        }
+        self.desktop.reports.waiting.push(report);
+    }
+
+    /// Release in the desktop what the phone doesn't hold any more, for whatever reason. That
+    /// is no `Input::Cancel`, which means there that the TV has taken the keys back.
+    fn release_touch(&mut self) {
+        for (at, code) in BUTTONS.into_iter().enumerate() {
+            if self.desktop.reports.touched[at] && !self.touchpad.holds(at) {
+                self.desktop.reports.touched[at] = false;
+                let up = Input::Key { code, value: 0 };
+                self.desktop.reports.waiting.push(up);
             }
         }
-        self.desktop.reports.0.push(local.report);
-        true
     }
 
     /// A key of the remote that a keyboard has too.
@@ -161,13 +213,19 @@ impl Tv {
         };
         if self.desktop_has_keys() {
             let press = [1, 0].map(|value| Input::Key { code, value });
-            self.desktop.reports.0.extend(press);
+            self.desktop.reports.waiting.extend(press);
         }
     }
 
     /// For the desktop that `desktop_wish` has just described.
     pub fn desktop_reports(&mut self) -> Vec<Input> {
-        std::mem::take(&mut self.desktop.reports.0)
+        if self.desktop_has_keys() {
+            self.release_touch();
+        } else {
+            // It lets go of everything itself when it loses the keys.
+            self.desktop.reports.touched = [false; 2];
+        }
+        std::mem::take(&mut self.desktop.reports.waiting)
     }
 }
 

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A phone supplies relative motion. The display's existing timer drives
 //! it between batches. No input, coordinates or visit numbers in reports.
+//! While the optional desktop has the keyboard and the mouse, each step goes
+//! there through `Tv::touch_in_desktop`. Otherwise it works the TV's own page.
 use super::{Button, Event, Order, Press, Source, Tv};
 use crate::refresh::PICTURE;
 use lumo_line::pointer::{Batch, Event as Sample};
@@ -103,6 +105,11 @@ impl Touchpad {
         self.due = None;
         self.expires = None;
         self.buttons = [false; 2];
+    }
+
+    /// Whether the phone holds the left (0) or the right (1) button.
+    pub(in crate::tv) fn holds(&self, button: usize) -> bool {
+        self.buttons[button]
     }
 
     fn push(&mut self, sample: Sample, now: Instant) {
@@ -218,14 +225,15 @@ impl Tv {
     }
 
     pub(in crate::tv) fn pointer_available(&self) -> bool {
-        self.accepts_pointer()
-            && self
-                .menu
-                .as_ref()
-                .is_none_or(|m| !m.is_opening() && !m.radio_open())
-            && (self.choice.is_some()
-                || self.menu.is_some()
-                || self.foreground().as_deref() == Some(lumo_line::hub::ID))
+        self.desktop_has_keys()
+            || self.accepts_pointer()
+                && self
+                    .menu
+                    .as_ref()
+                    .is_none_or(|m| !m.is_opening() && !m.radio_open())
+                && (self.choice.is_some()
+                    || self.menu.is_some()
+                    || self.foreground().as_deref() == Some(lumo_line::hub::ID))
     }
 
     fn release_touchpad(&mut self) {
@@ -316,6 +324,10 @@ impl Tv {
             return None;
         }
         while let Some(event) = self.touchpad.take(now) {
+            if self.desktop_has_keys() {
+                self.touch_in_desktop(event, now);
+                continue;
+            }
             let order = self.hid_from(Source::Touchpad, event, now);
             if order.is_some()
                 || matches!(
