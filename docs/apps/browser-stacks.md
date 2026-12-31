@@ -141,13 +141,12 @@ belong to it, too. sysapp draws the volume bar and the input list itself.
 - Its own app image, loop-mounted at `/system/bin/cobalt` (loop0).
   Contents: the `cobalt` binary, `cobalt.sh` launcher, `content/data`,
   `ReleaseApp.sh`.
-- **Era-pinned to Google Cobalt 21.lts.5 (2021-08-18):** 85 of the 93
-  `cobalt/` source paths embedded in the binary match the 21.lts.5 tree;
-  the rest are stale 19-era names Vizio kept. Two consequences: TV cobalt
-  runs **SpiderMonkey (mozjs)**, not V8 — its tree keeps the pre-19.lts.1
-  `script/mozjs/` path that upstream later renamed — and its Starboard
-  platform port is Vizio's private Sigma Designs fork, which was never
-  published upstream.
+- **It names itself Cobalt 9** (`Cobalt/9.174384-gold`, Starboard 4), seen on
+  December 31, 2026 in a run on stand-ins. The program file is from October
+  2021, and 85 of the 93 `cobalt/` source paths in it match the tree of
+  21.lts.5, so it was dated to that before. YouTube only sees the 9. It runs
+  **SpiderMonkey (mozjs)**, not V8, and its Starboard platform port is
+  Vizio's private Sigma Designs fork, which was never published upstream.
 - `cobalt.sh` sets `COBALT_SYSTEM_BRAND=VIZIO`, PlayReady paths
   (`/protected/netflix/playready/`, `/tmp/cobalt/playready/nvram/`),
   `COBALT_HOME_PATH=/data/cobalt`, then launches
