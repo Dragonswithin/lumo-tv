@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The HTTP client of all servers. The same origin supplies lists, remuxed
-//! streams, subtitle text, pictures and seekable files. No cookies or redirects.
+//! streams, subtitle text, pictures and seekable files. No cookies or redirects. Only `fetch`, which
+//! is for other programs of the TV, follows a redirect, with a new client.
 //! Jellyfin and Immich want to know in a field of each request who asks. A
 //! music server finds that in the path, so its client has no such field.
 mod cipher;
@@ -12,8 +13,8 @@ mod tests;
 use crate::library::PATIENCE;
 use cipher::{Speed, provider};
 pub(crate) use endpoint::{Origin, neighbor, quote};
-pub(crate) use http::Denial;
 use http::{Body, response};
+pub(crate) use http::{Denial, Moved};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned, pki_types::ServerName};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -317,6 +318,11 @@ impl Client {
     pub(crate) fn report<T: DeserializeOwned>(&self, path: &str, until: Instant) -> Result<T> {
         let data = self.once(path, Ask::Get, MAX_LIST, until)?;
         serde_json::from_slice(&data).map_err(|_| bad())
+    }
+
+    /// A file for `fetch`, over a connection of its own.
+    pub(crate) fn whole(&self, path: &str, most: u64, until: Instant) -> Result<Vec<u8>> {
+        self.once(path, Ask::Get, most, until)
     }
 
     fn once(&self, path: &str, ask: Ask, most: u64, until: Instant) -> Result<Vec<u8>> {

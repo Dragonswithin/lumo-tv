@@ -8,21 +8,30 @@
 //! turns off. A timer or another device never discards work: the TV looks switched off, as it
 //! does in Quick Start, and the desktop waits. A restart doesn't happen.
 //!
+//! An update asks for its restart itself, again and again while the windows close, and gives up
+//! after some seconds. So it gets no question, and only its own order restarts the TV.
+//!
 //! `Tv::pass` carries it on. `desktop_wish` has the words for the desktop's program. A factory
 //! reset doesn't come here, because its page says that everything goes.
-use super::{Key, Tv, work};
+use super::{Key, Tv};
 use crate::menu::Menu;
 use crate::settings::general::POWER_MODE;
 use crate::tv::Order;
 use crate::tv::hub::{CARD, ROOT};
 use lumo_line::desktop::End;
+use lumo_start::restart::CLOSING as ASK_AGAIN;
 use std::time::{Duration, Instant};
 
 /// The desktop gives its windows two seconds and answers. One that says nothing for this long
 /// is taken for one with unsaved work.
 const LIMIT: Duration = Duration::from_secs(10);
+/// The same for one that has left the memory. It first takes up to 20 seconds to come back.
+const FAR: Duration = Duration::from_secs(25);
 /// How long somebody may take for the PIN of the Hub on the way back to the desktop.
 const WAY_BACK: Duration = Duration::from_secs(60);
+/// How much longer the program of an update has for its next order. After that it is gone.
+const GONE: Duration = Duration::from_secs(5);
+const UNSAVED: &str = "Desktop has unsaved changes";
 const CLOSING: &str = "Closing Desktop";
 const NO_RESTART: &str = "The TV didn’t restart, because Desktop has unsaved changes.";
 
@@ -35,6 +44,8 @@ pub(crate) enum Cause {
     Timer,
     /// A person has chosen this order.
     Restart(Order),
+    /// The owner's updater, which asks again.
+    Update,
 }
 
 /// What the desktop's program has to hear about it.
@@ -96,14 +107,30 @@ impl Tv {
         self.desktop.leaving.map(|leaving| leaving.cause)
     }
 
-    /// Why an update can't restart the TV now, and the words on the screen for it. Nobody could
-    /// answer the question later, because the update goes on or is withdrawn at once.
-    pub(in crate::tv) fn desktop_stops_update(&mut self, now: Instant) -> bool {
-        let stops = self.desktop_can_lose_work();
-        if stops && self.screen_on() {
-            self.say(work::OPEN, now);
+    /// The restart for an update, or why it can't be now. All is decided here and not in
+    /// `pass_leaving`, because the TV can also be in standby.
+    pub(in crate::tv) fn restart_for_update(
+        &mut self,
+        now: Instant,
+    ) -> Result<Order, &'static str> {
+        let run = self.desktop.run.as_ref();
+        let is_unsaved = run.is_some_and(|run| run.is_unsaved);
+        match self.desktop.leaving {
+            _ if !self.desktop_can_lose_work() => Ok(self.go(Cause::Update, now)),
+            None => self.leave_for(Cause::Update, now).ok_or(ASK_AGAIN),
+            Some(Leaving {
+                cause: Cause::Update,
+                stage: Stage::Asked(until),
+            }) if is_unsaved || until <= now => {
+                self.desktop.leaving = None;
+                if self.screen_on() {
+                    self.say(NO_RESTART, now);
+                }
+                Err(UNSAVED)
+            }
+            Some(leaving) if matches!(leaving.stage, Stage::Question) => Err(UNSAVED),
+            Some(_) => Err(ASK_AGAIN),
         }
-        stops
     }
 
     fn leave_for(&mut self, cause: Cause, now: Instant) -> Option<Order> {
@@ -121,14 +148,16 @@ impl Tv {
             }
             return None;
         }
-        let stage = Stage::Asked(now + LIMIT);
-        self.desktop.leaving = Some(Leaving { cause, stage });
-        self.desktop.wanted = None;
+        let mut limit = LIMIT;
         if let Some(run) = &mut self.desktop.run {
             // It answers again.
             run.is_unsaved = false;
+            limit = if run.is_away { FAR } else { LIMIT };
         }
-        if cause != Cause::Timer {
+        let stage = Stage::Asked(now + limit);
+        self.desktop.leaving = Some(Leaving { cause, stage });
+        self.desktop.wanted = None;
+        if cause != Cause::Timer && (cause != Cause::Update || self.screen_on()) {
             self.say(CLOSING, now);
         }
         None
@@ -138,6 +167,7 @@ impl Tv {
         self.desktop.leaving = None;
         match cause {
             Cause::Restart(order) => order,
+            Cause::Update => Order::Restart,
             Cause::Power | Cause::Timer => self.switch_off(now),
         }
     }
@@ -147,6 +177,13 @@ impl Tv {
         let Some(Leaving { cause, stage }) = self.desktop.leaving else {
             return self.find_desktop(now);
         };
+        if cause == Cause::Update {
+            let until = self.leaving_until();
+            if self.desktop.run.is_none() || until.is_some_and(|until| until <= now) {
+                self.desktop.leaving = None;
+            }
+            return None;
+        }
         let Some(run) = &self.desktop.run else {
             return Some(self.go(cause, now));
         };
@@ -164,7 +201,9 @@ impl Tv {
 
     /// When `pass_leaving` has something to do again.
     pub(in crate::tv) fn leaving_until(&self) -> Option<Instant> {
-        match self.desktop.leaving?.stage {
+        let Leaving { cause, stage } = self.desktop.leaving?;
+        match stage {
+            Stage::Asked(until) if cause == Cause::Update => Some(until + GONE),
             Stage::Asked(until) | Stage::GivingUp(until) => Some(until),
             Stage::Question => None,
         }
@@ -191,7 +230,7 @@ impl Tv {
                 self.desktop.leaving = None;
                 Some(self.look_off(now))
             }
-            Cause::Restart(_) => {
+            Cause::Restart(_) | Cause::Update => {
                 self.desktop.leaving = None;
                 self.say(NO_RESTART, now);
                 None

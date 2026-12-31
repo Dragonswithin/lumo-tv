@@ -1,7 +1,25 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Installed and kept** `39fe327d0157` with the same Web Engine `6e339987bf8d`, December 30, 2026, 21:57 PST. Built from `22a74d41`.
+**Installed and kept** `c7db3b347bfb` with the same Web Engine `6e339987bf8d` and the same desktop image, December 30, 2026, 22:52 PST.
+Built from `0ceef73a`. The release before it is `39fe327d0157`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with
+1080p120 12.9 s after the start. Only for the reference TV, because it has Add a Phone. New since `39fe327d0157`:
+
+- [Web apps start faster](changes/web.md#where-the-start-of-a-web-app-goes), because the Web Engine is checked and read when Hub opens.
+  To be read on the TV: "Web apps got ready ahead" and "Web app: first picture after" in the log.
+- [A paused desktop leaves the memory](desktop.md#leaving-the-memory) when it gets short, instead of closing. Base and `lumo-desktop`
+  belong together for this. To be read on the TV: Base's lines "Desktop has left the memory" and "Desktop is back in the memory", with MiB and ms.
+- [An update closes a desktop](desktop.md#turning-the-tv-off) without unsaved work by itself, and only unsaved work refuses it. This needs
+  the new Base and `lumo-start`, so it works from the next update on.
+
+Base, `lumo-desktop`, `lumo-start`, `lumo-update` and `lumo-web` changed. Everything else is byte for byte as installed. In a closed guest the package
+opened HDMI-5, paired a virtual phone, installed and verified the same engine, and played a film from USB in Player with a pause of ten seconds,
+a jump and the end. Input, Menu and the page Web Apps opened. A small web app of our own opened from Hub, 1.8 s after OK the first time and
+0.8 s the second. The guest started directly with the new version. The update from `39fe327d0157` ran on the TV at the first try and took 82 s.
+A second closed guest ran the package with the real desktop image and [a whole `deploy` while the desktop had left the memory](desktop.md#checked-so-far).
+Unsaved text refused it and was still there. Without unsaved text the desktop came back, closed, and the next release ran 17 s after the order.
+
+**Replaced** `39fe327d0157` with the same Web Engine, on the TV from 21:57 to 22:50 PST on December 30, 2026. Built from `22a74d41`.
 The release before it is `9aa2726e6e5c`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.2 s after the start.
 The TV first refused the update because Lumo Desktop was paused, and took it after the owner had closed it.
 [Six 4K films](lumo-player.md#a-check-of-4k-on-the-tv) in HEVC and VP9, up to 60/s with HDR10 and 80 Mbit/s, then played from USB in Player with no picture left out.
@@ -18,9 +36,16 @@ paired a virtual phone and played a film from USB in Player, with a pause of ten
 installed the same engine and verified it, and Input, Menu and the page Web Apps opened. A film in 4K, a film over HTTPS and Lumo Desktop did not
 run with the package. The guest started directly with the new version. The update from `9aa2726e6e5c` ran on the TV at the first try and took 81 s.
 
-**On `main` and not installed yet:** [a paused desktop leaves the memory](desktop.md#leaving-the-memory) when it gets short, instead of
-closing. Base and `lumo-desktop` belong together for this, and the image stays. To be read on the TV: Base's lines "Desktop has left the memory"
-and "Desktop is back in the memory" in the log, with MiB and ms.
+**On `main` and in no package yet:**
+A web app's package can name [the website of a service](../web/README.md#install-an-app-from-a-usb-drive) with `opens`. The menu shows
+it before the installation. The viewer doesn't go there yet, so no package has it so far.
+
+The TV can get [web apps from the Internet](../web/README.md#get-an-app-from-the-internet): a signed list with Litefin and Immich Lite, under
+System, Apps, Web Apps and in Hub's App Store. Base, `lumo-web` and Player belong together for this. Before the first package with it, the
+key of the list has to be made and its public half committed in `web/list.pub`, which is still empty. Nothing is published yet.
+In a closed guest with a throwaway key and a local server in GitHub's place, the TV said that it can't reach the apps, refused a list with
+another key and an older list, installed a small app and Litefin, updated the small one, and opened both. Litefin showed its page for the
+server's address. Immich Lite was only in the list. The download itself also worked from GitHub, on the computer. A full storage was not tried with it.
 
 **Replaced** `9aa2726e6e5c` with the same Web Engine, on the TV from 18:32 to 21:56 PST on December 30, 2026. Built from `ce4c60fa`.
 The release before it is `def49b8095b7`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.1 s after the start.

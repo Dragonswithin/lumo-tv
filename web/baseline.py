@@ -261,6 +261,9 @@ LICENSED_WORKERS = {
     # 39fe327d0157, a pause no longer ends a film with a very high bitrate.
     "1c860591ef2fe18388334fd1a164acff181012230444907c604f11f22cf4b992":
         "d18252c980520dfdc99510ea3d12a28284a71d31b055d9f27b47883cf36ed21d",
+    # c7db3b347bfb, web apps get ready when Hub opens.
+    "87aa694a72c834cc120b0235f3a6198ff25ba73c0c00cb34d184fbb60693ebc0":
+        "d18252c980520dfdc99510ea3d12a28284a71d31b055d9f27b47883cf36ed21d",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}

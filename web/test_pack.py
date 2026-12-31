@@ -17,8 +17,8 @@ import baseline
 from test_support import kit
 from pack import digest, package, publish
 from install import FILMS, FONT_CACHE, FONTS, LIB, MONO, RETIRED, changed_files, send
-from trials import (TRIALS, adapt_library, build, defer_preloads, keep_audio_pause, limit_conversion,
-                    main as trials_main, observe_login, preset, refresh_paused_text, server_url, web_files)
+from trials import (TRIALS, adapt_library, build, defer_preloads, for_everybody, keep_audio_pause,
+                    limit_conversion, main as trials_main, observe_login, preset, refresh_paused_text, server_url, web_files)
 
 
 class Runtime(unittest.TestCase):
@@ -214,6 +214,46 @@ class PublishedTrials(unittest.TestCase):
         self.assertIn(ready + b"this.lumoTextReady?.(t),log();prepare();", body)
         self.assertIn(b"if(!this.isSeeking&&this.isPaused())", body)
         self.assertTrue(body.endswith(b"_tickCues(this.getCurrentPositionTicks()/1e7,t)}," + attach))
+
+    def test_a_service_needs_a_plain_https_address_and_keeps_nothing(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "index.html").write_text("Not there")
+            good = "https://tv.example.test/live"
+            header = package(root, "tele", "Tele", True, opens=good).split(b"\n", 1)[0]
+            self.assertEqual(json.loads(header)["opens"], good)
+            self.assertNotIn("opens", json.loads(package(root, "tele", "Tele", True).split(b"\n", 1)[0]))
+            for bad in ("http://tv.example.test/", "https://tv.example.test", "https://localhost/",
+                        "https://TV.example.test/", "https://tv.example.test:443/", "https://192.168.1.1/",
+                        "https://a@b.test/", "https://b.test/?a", "https://b.test/#a", good + "\n",
+                        "https://b.test/" + "a" * 190):
+                with self.subTest(bad), self.assertRaises(ValueError):
+                    package(root, "tele", "Tele", True, opens=bad)
+            for more in (dict(online=False), dict(online=True, remember=good)):
+                with self.subTest(more), self.assertRaises(ValueError):
+                    package(root, "litefin", "Tele", opens=good, **more)
+
+    def test_a_package_for_everybody_has_its_license_and_no_closed_files(self):
+        fonts = self.site / "assets/fonts"
+        fonts.mkdir(parents=True)
+        (self.site / "js").mkdir()
+        for name in ("js/subtitles-octopus-worker.js", "js/player.js", "assets/fonts/Closed.woff2",
+                     "assets/fonts/Open.woff2", "assets/fonts/Open-OFL.txt", "index.html"):
+            (self.site / name).write_text("x")
+        trial = TRIALS["litefin"]
+        for_everybody(self.site, "litefin", trial)
+        header = package(self.site, "litefin", "Litefin", True, license=trial.license, source=trial.home)
+        about = json.loads(header.split(b"\n", 1)[0])
+        self.assertEqual((about["license"], about["source"]), ("MPL-2.0", trial.home))
+        self.assertEqual({name for name, *_ in about["files"]}, {
+            "index.html", "js/player.js", "assets/fonts/Open.woff2", "assets/fonts/Open-OFL.txt",
+            "licenses/README.txt",
+            *(f"licenses/LICENSE-{name}.txt" for name in ("MPL-2.0", "Apache-2.0", "MIT"))})
+        for bad in (dict(license="MPL/2"), dict(source="http://git.example.test/a")):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                package(self.site, "litefin", "Litefin", True, **bad)
+        with self.assertRaises(ValueError):
+            build("litefin", server="https://home.example.test", public=True)
 
     def test_read_web_files_only(self):
         self.read("js/main.js")

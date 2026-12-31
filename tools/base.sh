@@ -340,6 +340,9 @@ VIEW
             cargo clippy "${flags[@]}" "${manifest[@]}" --all-targets -- -D warnings
             cargo test "${flags[@]}" "${manifest[@]}"
         done
+        # The same library in the shape of the streaming apps' browser.
+        cargo clippy "${flags[@]}" --manifest-path streaming/media/Cargo.toml --all-targets -- -D warnings
+        cargo test "${flags[@]}" --manifest-path streaming/media/Cargo.toml
         cargo test "${flags[@]}" --manifest-path line/Cargo.toml cast::media
         cargo test "${flags[@]}" --manifest-path base/Cargo.toml --lib media:: ;;
     test-base)

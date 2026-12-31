@@ -293,12 +293,15 @@ If nobody answers for 30 seconds, it depends on who wanted the TV off:
 
 If the screen is off already, a timer doesn't light it up for the question. A
 desktop that doesn't answer within ten seconds is taken for one with unsaved
-work. After **Close Without Saving** it has ten seconds more, and then the TV
+work. One that has [left the memory](#leaving-the-memory) gets 25 seconds, because
+it comes back first. After **Close Without Saving** it has ten seconds more, and then the TV
 turns off anyway. A factory reset doesn't ask, because its page says that
 everything goes.
 
-An update can't restart the TV while the desktop is open, not even in standby.
-The TV asks to close it first. [`leave.rs`](../base/src/tv/hub/desktop/leave.rs)
+An update over SSH closes the desktop in the same way before its restart, also in standby. If a
+window has unsaved work, the update is refused and removed again, the TV says that it didn't
+restart, and the desktop comes back. There is no question, because `lumo-start` only asks for up
+to 30 seconds. [`leave.rs`](../base/src/tv/hub/desktop/leave.rs)
 has these rules.
 
 ## A damaged Home
@@ -471,6 +474,17 @@ the TV, so the times still have to be measured there:
 | No space for the files | The card says "Unsaved changes", and the text is still open |
 
 "Opening Desktop" after 2 s has only unit tests, because the guest was never that slow.
+
+**An update while it is away**, in another closed guest with the finished package `c7db3b347bfb` and the
+same image. Another program held 740 MiB the whole time, and `lumo-start deploy` brought a release that
+differs only in a license:
+
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| With an unsaved text | Refused after 8.3 s, with the message on the screen. The new release was gone again, and the text was there with the editor's own question |
+| Without unsaved work | Accepted after 5.1 s. The TV ran the next release 17 s after the order, with no program or mount of the desktop left |
+
+Both times include sending and writing the release. The storage of the guest is not that of the TV.
 
 **A damaged Home** in the same kind of guest, with the image packed with gzip:
 the test cleared the entry of the folder `Home` in the closed file and set the

@@ -51,6 +51,8 @@ struct Run {
     ticket: u64,
     /// Until the first picture.
     until: Option<Instant>,
+    /// It has left the memory, so closing it takes longer.
+    is_away: bool,
     /// It comes back from the storage. Its last picture stays until then, and later the page for
     /// opening shows that it can't answer yet.
     returns: Returns,
@@ -164,6 +166,7 @@ impl Tv {
         self.desktop.run.get_or_insert(Run {
             ticket: self.hub_ticket,
             until: Some(now + LIMIT),
+            is_away: false,
             returns: Returns::No,
             picture: WebView::Opening,
             received: 0,
@@ -229,6 +232,11 @@ impl Tv {
         }
     }
 
+    pub fn desktop_is_away(&mut self, ticket: u64) {
+        let run = self.desktop.run.as_mut().filter(|run| run.ticket == ticket);
+        run.into_iter().for_each(|run| run.is_away = true);
+    }
+
     /// Somebody has opened it, and it is still on its way from the storage into the memory.
     pub fn desktop_comes_back(&mut self, ticket: u64, now: Instant) {
         if let Some(run) = self.desktop.run.as_mut().filter(|run| run.ticket == ticket) {
@@ -239,7 +247,9 @@ impl Tv {
     /// Everything of it is in the memory again. A new picture says the same.
     pub fn desktop_is_back(&mut self, ticket: u64) {
         let run = self.desktop.run.as_mut().filter(|run| run.ticket == ticket);
-        if run.is_some_and(|run| std::mem::take(&mut run.returns) == Returns::Late) {
+        let Some(run) = run else { return };
+        run.is_away = false;
+        if std::mem::take(&mut run.returns) == Returns::Late {
             self.turn_desktop_page();
         }
     }

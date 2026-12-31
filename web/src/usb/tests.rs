@@ -86,7 +86,17 @@ fn only_a_whole_app_of_the_owner_is_read() {
     // The owner has signed these, and this version can't take them.
     let later = app("test", "one", &[("from_later", json!(true))]);
     let large = format!("bytes {}\nsha256 {}\n", 14 << 20, hash(&body));
+    let site = json!("https://tv.example.test/live");
+    let service = |more: &[(&str, serde_json::Value)]| {
+        let body = app("test", "one", &[&[("opens", site.clone())], more].concat());
+        sign(&owner, &text(&body), &body)
+    };
+    let online = ("online", json!(true));
+    assert!(reads(&service(std::slice::from_ref(&online))).is_ok());
     for file in [
+        service(&[]),
+        service(&[online.clone(), ("remember", json!(HOME))]),
+        service(&[online, ("opens", json!("http://tv.example.test/live"))]),
         sign(&owner, &text(&later), &later),
         sign(&owner, &large, &body),
     ] {
@@ -212,12 +222,17 @@ fn the_tv_takes_what_the_owners_tools_make() {
             "--version",
             "1.0",
             "--experimental",
+            "--online",
+            "--opens",
+            "https://tv.example.test/live",
         ];
         assert!(make("whole", &about));
         assert_eq!(fs::read_dir(&drive).unwrap().count(), 1);
         let body = read(fs::File::open(drive.join(FILE)).unwrap(), key).unwrap();
         assert_eq!(put(store, &body), Outcome::Installed);
         assert_eq!(page(trial, "test"), "from the tool");
-        assert_eq!(store.status().unwrap()["apps"][0]["experimental"], true);
+        let status = store.status().unwrap();
+        assert_eq!(status["apps"][0]["experimental"], true);
+        assert_eq!(status["apps"][0]["opens"], "https://tv.example.test/live");
     });
 }

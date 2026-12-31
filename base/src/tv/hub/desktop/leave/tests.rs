@@ -214,25 +214,94 @@ fn a_key_stops_a_timer_and_power_is_stronger_than_one() {
     assert!(tv.menu.is_some(), "the time begins again");
 }
 
+/// The answer to an order: why it failed, and what the TV has to do.
+fn say(tv: &mut Tv, order: &str, now: Instant) -> (Option<&'static str>, Option<Order>) {
+    let (lines, order) = tv.answer(order, now);
+    let lines = lines.concat();
+    let why = [ASK_AGAIN, UNSAVED]
+        .into_iter()
+        .find(|why| lines.contains(why));
+    assert_eq!(why.is_some(), lines.contains("failed"), "{lines}");
+    (why, order)
+}
+
+const ASKS: &str = r#"{"order":"owner-update-v1"}"#;
+const UPDATE: &str = r#"{"order":"owner-update-v1","restart":"awake"}"#;
+
 #[test]
-fn an_update_waits_until_somebody_has_closed_it() {
+fn an_update_closes_a_desktop_without_unsaved_work() {
     let now = Instant::now();
-    let order = |tv: &mut Tv, order: &str| {
-        let (lines, order) = tv.answer(order, now);
-        (lines.concat().contains("failed"), order)
-    };
-    let update = r#"{"order":"owner-update-v1","restart":"awake"}"#;
     let (mut tv, ticket) = eco(now);
-    assert_eq!(order(&mut tv, update), (true, None));
-    assert_eq!(notice(&tv), work::OPEN);
+    assert_eq!(say(&mut tv, ASKS, now), (None, None));
+    assert_eq!(leave(&mut tv), None, "a question closes nothing");
+    for _ in 0..2 {
+        assert_eq!(say(&mut tv, UPDATE, now), (Some(ASK_AGAIN), None));
+        assert_eq!(leave(&mut tv), Some(DesktopLeave::Close(End::Power)));
+        assert_eq!((tv.pass(now), notice(&tv)), (None, CLOSING));
+    }
     tv.desktop_ended(ticket, None, now);
-    assert_eq!(order(&mut tv, update), (false, Some(Order::Restart)));
+    assert_eq!(tv.pass(now), None, "the update decides, it can be gone");
+    assert_eq!(say(&mut tv, UPDATE, now), (None, Some(Order::Restart)));
+
+    // In standby it is paused, and the screen stays dark.
+    let (mut tv, ticket) = opened(now);
+    tv.settings.set(&POWER_MODE, Input::ALL[0], 1);
+    tv.press(Key::Off, now);
+    let update = UPDATE.replace("awake", "standby");
+    tv.notice = None;
+    assert_eq!(say(&mut tv, &update, now), (Some(ASK_AGAIN), None));
+    assert_eq!(leave(&mut tv), Some(DesktopLeave::Close(End::Power)));
+    tv.desktop_ended(ticket, None, now);
+    assert_eq!(say(&mut tv, &update, now), (None, Some(Order::Restart)));
+    assert!(tv.is_asleep() && tv.notice.is_none());
 
     let restart = r#"{"order":"do","path":"system/reset_and_admin/service_reset"}"#;
     let (mut tv, ticket) = eco(now);
-    assert_eq!(order(&mut tv, restart), (false, None));
+    assert_eq!(say(&mut tv, restart, now), (None, None));
     tv.desktop_ended(ticket, Some(Why::Crashed), now);
     assert_eq!(tv.pass(now), Some(Order::Restart));
+}
+
+#[test]
+fn unsaved_work_refuses_an_update_and_the_desktop_comes_back() {
+    let now = Instant::now();
+    for is_silent in [false, true] {
+        let (mut tv, ticket) = eco(now);
+        say(&mut tv, UPDATE, now);
+        assert!(!tv.desktop_wish().unwrap().is_visible);
+        let mut later = now + SECOND;
+        if is_silent {
+            later = now + LIMIT;
+        } else {
+            tv.desktop_unsaved(ticket);
+        }
+        assert_eq!(tv.pass(later), None);
+        assert_eq!(say(&mut tv, UPDATE, later), (Some(UNSAVED), None));
+        assert_eq!((notice(&tv), tv.menu.is_none()), (NO_RESTART, true));
+        assert!(tv.desktop_wish().unwrap().is_visible);
+    }
+    // One that has left the memory has more time, because it comes back first.
+    let (mut tv, ticket) = eco(now);
+    tv.desktop_is_away(ticket);
+    say(&mut tv, UPDATE, now);
+    assert_eq!(say(&mut tv, UPDATE, now + LIMIT), (Some(ASK_AGAIN), None));
+    assert_eq!(say(&mut tv, UPDATE, now + FAR), (Some(UNSAVED), None));
+    tv.desktop_is_back(ticket);
+    say(&mut tv, UPDATE, now);
+    assert_eq!(say(&mut tv, UPDATE, now + LIMIT), (Some(UNSAVED), None));
+    // Its program is gone, so nobody hears the answer and the desktop comes back as well.
+    let (mut tv, _) = eco(now);
+    say(&mut tv, UPDATE, now);
+    assert_eq!(tv.pass(now + LIMIT + GONE), None);
+    assert!(tv.desktop_wish().unwrap().is_visible);
+    // Who turns the TV off meanwhile gets that, and the usual question.
+    let (mut tv, ticket) = eco(now);
+    say(&mut tv, UPDATE, now);
+    tv.press(Key::Power, now);
+    tv.desktop_unsaved(ticket);
+    tv.pass(now);
+    assert!(tv.menu.as_ref().unwrap().asks_about_work());
+    assert_eq!(say(&mut tv, UPDATE, now), (Some(UNSAVED), None));
 }
 
 #[test]

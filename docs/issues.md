@@ -300,6 +300,8 @@ packages out of service. Keep the processor at 800 MHz. Follow the
 * Web apps from USB: an app with network access but without a fixed server reaches everything, also the home network. The page says so.
 * Web apps from USB: a power cut between the two renames of an update leaves the app out of Hub until the next installation brings it back.
 * Streaming apps (not released): the TV's own browser, Chromium 72 from 2019, gets no fixes any more and runs without its own sandbox, shut in as its own user with the other folders covered, no device beyond the graphics chip and only public TCP, name searches and its answers on the TV let out, so it may open only the pages of listed services. Its server for developer tools is only kept from starting by port 1.
+* Web apps from the Internet: one key signs the list for all TVs. Whoever has it can offer any app, and only an update of Lumo can replace its public half.
+* Web apps from the Internet: a TV refuses only lists older than the newest one that it has seen. After a reset or before the first visit an old list is good.
 
 ## Before the first public release
 

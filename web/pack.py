@@ -45,8 +45,15 @@ def named(text):
             and all(c.isalnum() or c in " ._+-()" for c in text))
 
 
-def package(root, app, title, online=False, *, remember=None, publisher=None, version=None,
-            experimental=False):
+def service(site):
+    """The same rule as service_host in line/src/web.rs."""
+    label = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+    return len(site) <= 200 and re.fullmatch(
+        rf"https://({label}\.)+(?=[a-z]){label}/[a-zA-Z0-9._~!$&'()*+,;=:@%/-]*", site) is not None
+
+
+def package(root, app, title, online=False, *, remember=None, opens=None, publisher=None,
+            version=None, experimental=False, license=None, source=None):
     if not re.fullmatch("[a-z][a-z0-9-]{0,31}", app) or app == "screen":
         raise ValueError("invalid app ID")
     if not named(title):
@@ -55,6 +62,10 @@ def package(root, app, title, online=False, *, remember=None, publisher=None, ve
         raise ValueError("invalid publisher")
     if version is not None and not re.fullmatch(r"[a-zA-Z0-9._+-]{1,24}", version):
         raise ValueError("invalid version")
+    if license is not None and not named(license):
+        raise ValueError("invalid license")
+    if source is not None and not service(source):
+        raise ValueError("invalid address of the source")
     index = []
     payload = bytearray()
     for name, content in files(root):
@@ -67,9 +78,13 @@ def package(root, app, title, online=False, *, remember=None, publisher=None, ve
         if not online or app not in ("litefin", "immich-lite"):
             raise ValueError("only configured online trials can retain a login")
         fields["remember"] = remember
+    if opens is not None:
+        if not online or remember is not None or not service(opens):
+            raise ValueError("a service needs --online and a plain https address")
+        fields["opens"] = opens
     # Without them the package stays byte for byte as it was before these fields.
     for name, value in (("publisher", publisher), ("version", version),
-                        ("experimental", experimental or None)):
+                        ("experimental", experimental or None), ("license", license), ("source", source)):
         if value is not None:
             fields[name] = value
     header = json.dumps(fields, separators=(",", ":"), ensure_ascii=False).encode()
@@ -94,9 +109,14 @@ def publish(path, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--online", action="store_true", help="permit WebKit network requests for this app")
+    parser.add_argument("--opens", metavar="ADDRESS",
+                        help="show this website, such as https://tv.example.org/live. The app's own page is "
+                             "for a service that can't be reached")
     parser.add_argument("--publisher", help="who made the app, shown on the TV before it is installed")
     parser.add_argument("--version", help="the publisher's version, shown on the TV")
     parser.add_argument("--experimental", action="store_true", help="say on the TV that the app is a trial")
+    parser.add_argument("--license", help="the short name of the app's license, such as MPL-2.0")
+    parser.add_argument("--source", metavar="ADDRESS", help="where the app's source is, with https")
     parser.add_argument("directory", type=Path)
     parser.add_argument("app_id")
     parser.add_argument("title")
@@ -106,7 +126,8 @@ def main():
         parser.error("write the package outside the source directory")
     try:
         data = package(args.directory, args.app_id, args.title, args.online,
-                       publisher=args.publisher, version=args.version, experimental=args.experimental)
+                       opens=args.opens, publisher=args.publisher, version=args.version,
+                       experimental=args.experimental, license=args.license, source=args.source)
         publish(args.output, data)
     except (OSError, ValueError) as error:
         parser.error(str(error))

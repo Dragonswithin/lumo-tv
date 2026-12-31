@@ -3,8 +3,10 @@
 //! reader waits for its complete frames away from the TV loop. There can
 //! be at most one unacknowledged frame and sixteen commands waiting here.
 //! The films of an app come through a `door` of their own. `work` installs, updates and
-//! removes apps for the menu.
+//! removes apps for the menu, and gets the engine ready while Hub is open. `pace` writes into the
+//! log where the time of a start went.
 mod door;
+mod pace;
 mod work;
 
 pub(crate) use door::Door;
@@ -138,6 +140,8 @@ pub struct Player {
     events: Sender<super::Event>,
     current: Option<Keys>,
     running: Weak<()>,
+    /// Alive while `lumo-web ready` runs.
+    getting_ready: Weak<()>,
     /// The apps that the menu knows about. The outer None is before the first look.
     listed: Option<Option<Vec<web::App>>>,
 }
@@ -147,6 +151,7 @@ impl Player {
             events,
             current: None,
             running: Weak::new(),
+            getting_ready: Weak::new(),
             listed: None,
         }
     }
@@ -207,7 +212,8 @@ impl Player {
             }
         }
         // The first time for the menu, which can open before the Hub.
-        if self.listed.is_none() || tv.needs_web_offers() {
+        let is_hub_open = tv.needs_web_offers();
+        if self.listed.is_none() || is_hub_open {
             let list = work::listed();
             if self.listed.as_ref() != Some(&list) {
                 let installed = |list: &Vec<_>| work::installed(Path::new(EXTRAS), list);
@@ -215,6 +221,9 @@ impl Player {
                 self.listed = Some(list.clone());
             }
             tv.web_offers(list.as_deref());
+            if is_hub_open && list.is_some_and(|list| list.iter().any(|app| app.enabled)) {
+                self.get_ready();
+            }
         }
         self.work(tv);
         let Some((ticket, id, key)) = tv.web_command() else {
@@ -291,7 +300,9 @@ fn visit(events: &Sender<super::Event>, ticket: u64, id: &str, keys: Visit) -> i
             Ok(())
         });
     }
+    let start = pace::Start::now();
     let mut child = command.spawn()?;
+    let launcher = child.id();
     let mut input = child.stdin.take().unwrap();
     let mut output = child.stdout.take().unwrap();
     let frames = events.clone();
@@ -300,7 +311,10 @@ fn visit(events: &Sender<super::Event>, ticket: u64, id: &str, keys: Visit) -> i
         .spawn(move || {
             let (ack, done) = sync_channel(1);
             let mut last = None;
+            let mut start = Some(start);
             while let Ok(message) = Message::following(&mut output, last.as_ref()) {
+                let is_picture = matches!(message, Message::Picture(_));
+                let first = start.take_if(|_| is_picture).map(pace::Start::ends);
                 if let Message::Picture(frame) = &message {
                     last = Some(frame.clone());
                 }
@@ -314,6 +328,10 @@ fn visit(events: &Sender<super::Event>, ticket: u64, id: &str, keys: Visit) -> i
                     || done.recv_timeout(Duration::from_secs(5)).is_err()
                 {
                     break;
+                }
+                // The picture is on its way to the screen by now.
+                if let Some(first) = first {
+                    first.tell(launcher);
                 }
             }
         });

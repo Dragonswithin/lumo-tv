@@ -10,13 +10,12 @@ pub(super) fn size(data: &[u8]) -> Option<[u16; 2]> {
 }
 
 #[cfg(test)]
-pub(in crate::media) mod tests {
+pub(crate) mod tests {
     use super::*;
 
     // Beginning of sequence headers generated with x264 from testsrc2.
-    pub(in crate::media) const HD: &[u8] = &[0, 0, 1, 103, 100, 0, 31, 172, 180, 2, 128, 45, 216];
-    pub(in crate::media) const FULL: &[u8] =
-        &[0, 0, 0, 1, 103, 100, 0, 40, 172, 180, 3, 192, 17, 63, 46];
+    pub(crate) const HD: &[u8] = &[0, 0, 1, 103, 100, 0, 31, 172, 180, 2, 128, 45, 216];
+    pub(crate) const FULL: &[u8] = &[0, 0, 0, 1, 103, 100, 0, 40, 172, 180, 3, 192, 17, 63, 46];
 
     #[test]
     fn visible_dimensions_exclude_coded_padding() {

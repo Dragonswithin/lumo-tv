@@ -132,7 +132,8 @@ impl Owner {
             Event::News(ticket, News::Away(mib, millis)) => {
                 note!("Desktop has left the memory: {mib} MiB written in {millis} ms");
                 let line = self.line.as_mut().filter(|line| line.ticket == ticket);
-                return line.into_iter().for_each(|line| line.is_away = true);
+                line.into_iter().for_each(|line| line.is_away = true);
+                return tv.desktop_is_away(ticket);
             }
             Event::News(ticket, News::Resumed) => {
                 let line = self.line.as_mut().filter(|line| line.ticket == ticket);

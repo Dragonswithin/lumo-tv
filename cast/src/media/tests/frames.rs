@@ -29,6 +29,7 @@ pub(super) fn configure_at(t: &Trial, codec: i32, channels: i32, rate: i32) -> b
     let mut config = audio::Config {
         id: 0,
         codec,
+        #[cfg(not(chrome_72))]
         layout: if channels == 6 { 3 } else { 2 },
         // The receiver's demuxer names some format of the decoded samples.
         format: 6,

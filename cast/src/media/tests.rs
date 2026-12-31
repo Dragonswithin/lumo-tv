@@ -2,8 +2,12 @@
 //! Stand-ins for the receiver's task queue, delegate and one borrowed buffer.
 //! Use the same function tables as the receiver, including task destruction.
 mod codes;
+#[cfg(not(chrome_72))]
 mod decryptor;
 mod frames;
+#[cfg(chrome_72)]
+mod older;
+#[cfg(not(chrome_72))]
 mod protected;
 
 use super::output::Shared;
@@ -72,11 +76,18 @@ unsafe extern "C" fn dimensions(this: This, size: *const [i32; 2]) {
         .events
         .push(Event::Size(unsafe { *size }))
 }
+unsafe extern "C" fn key_status(this: This, name: *const Text, state: i32, result: u32) {
+    assert_eq!(result, Opened::EXPIRED);
+    let name = unsafe { (*name).read(32) }.unwrap().to_vec();
+    unsafe { listener(this) }
+        .events
+        .push(Event::Key(name, state));
+}
 static LISTENER: Delegate = Delegate {
     complete,
     ended,
     error,
-    key_status: protected::key_status,
+    key_status,
     size: dimensions,
 };
 
@@ -168,6 +179,7 @@ impl Trial {
         let mut params = Params {
             sync: 0,
             stream: 0,
+            #[cfg(not(chrome_72))]
             pass_through: false,
             runner: ptr(&mut *tasks),
             connector: null_mut(),
@@ -195,6 +207,7 @@ impl Trial {
             let mut config = audio::Config {
                 id: 0,
                 codec: 6,
+                #[cfg(not(chrome_72))]
                 layout: 2,
                 format: 4,
                 width: 4,
@@ -922,6 +935,7 @@ fn held_and_paused_time_do_not_count_against_picture_credits() {
     assert_eq!(t.picture.data.events, [Event::Complete(SUCCESS)]);
 }
 
+#[cfg(not(chrome_72))]
 #[test]
 fn normal_media_preserves_the_source_until_the_stream_requests_less() {
     let mut t = Trial::new();
@@ -937,6 +951,7 @@ fn normal_media_preserves_the_source_until_the_stream_requests_less() {
     assert_eq!(t.settled(source), [0, 0]);
 }
 
+#[cfg(not(chrome_72))]
 #[test]
 fn cast_volume_limit_and_mute_are_independent_of_the_tv_controls() {
     // Only this test changes a global level. Keep it off the normal media

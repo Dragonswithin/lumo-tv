@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A TV extra with a private socket. Only the library needs the network.
+//! A TV extra with a private socket. Only the library needs the network. `fetch` is a word of its own for
+//! `lumo-web`, see the module. It needs neither the socket nor the settings.
 use lumo_line::{
     player,
     process::{become_user, end_signal, is_root},
@@ -12,12 +13,12 @@ use rustls::{
     pki_types::{CertificateDer, pem::PemObject},
 };
 use std::fs::{self, File};
-use std::io::{Error, ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, fchown};
 use std::path::{Path, PathBuf};
 
-const HELP: &str = "usage: lumo-player [settings=DIR] [run=DIR]\n       lumo-player mcp [run=DIR]";
+const HELP: &str = "usage: lumo-player [settings=DIR] [run=DIR]\n       lumo-player mcp [run=DIR]\n       lumo-player fetch ADDRESS BYTES";
 
 fn private(path: &Path, user: u32) -> Result<File> {
     let created = match fs::DirBuilder::new().mode(0o700).create(path) {
@@ -112,6 +113,19 @@ fn main() -> Result<()> {
             _ => return Err(Error::new(ErrorKind::InvalidInput, HELP)),
         };
         return lumo_player::mcp::serve(target, std::io::stdin().lock(), std::io::stdout().lock());
+    }
+    if args.peek().is_some_and(|a| a == "fetch") {
+        let words: Vec<_> = args.skip(1).collect();
+        let [address, most] = words.as_slice() else {
+            return Err(Error::new(ErrorKind::InvalidInput, HELP));
+        };
+        let most = most.parse().map_err(Error::other)?;
+        let roots = certificates()?.into();
+        if is_root() {
+            become_user(player::USER, player::USER)?;
+        }
+        let file = lumo_player::fetch::fetch(address, most, roots)?;
+        return std::io::stdout().lock().write_all(&file);
     }
     let mut settings = None;
     let mut run = None;

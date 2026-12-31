@@ -456,14 +456,13 @@ impl Tv {
             // phone's regular "do" request through the updater's path.
             TRIAL if fields.0.len() == 1 => Ok(None),
             UPDATE if self.listening => Err("the screen is off"),
-            UPDATE if self.desktop_stops_update(now) => Err("Desktop is open"),
             UPDATE if fields.0.len() == 1 => Ok(None),
             UPDATE
                 if fields.0.len() == 2
                     && fields.text("restart")
                         == Some(if self.asleep { STANDBY } else { AWAKE }) =>
             {
-                Ok(Some(Order::Restart))
+                self.restart_for_update(now).map(Some)
             }
             UPDATE => Err("power changed during the update"),
             "transport" => self.transport_action(fields, now),

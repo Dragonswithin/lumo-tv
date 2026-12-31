@@ -134,6 +134,7 @@ fn compatible(from: &App, to: &App) -> Result<()> {
             && from.online
             && to.online
             && same_server
+            && from.opens == to.opens
             && from.files.len() == to.files.len()
             && from
                 .files
@@ -413,9 +414,12 @@ pub(crate) mod tests {
                 title: "Litefin".into(),
                 online: true,
                 remember: Some("https://fixture.invalid".into()),
+                opens: None,
                 publisher: None,
                 version: None,
                 experimental: false,
+                license: None,
+                source: None,
                 files: vec![
                     ("index.html".into(), index.len() as u64, false, hash(index)),
                     ("js/details.js".into(), 1, false, modules[0].into()),

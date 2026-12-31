@@ -2,6 +2,10 @@
 //! The receiver's MediaPipelineBackend, its two decoders and their shared clock.
 //! See chromecast/public/media/media_pipeline_backend.h. All decoder calls and
 //! callbacks run on the receiver's media thread, including delayed completions.
+//!
+//! `streaming/media` has this module, too, with `chrome_72` set. That browser's interface lacks a few
+//! fields, and it pushes pictures and sound from a thread of its own each, see `alone`.
+mod alone;
 mod audio;
 pub(super) mod decryptor;
 mod lead;
@@ -16,8 +20,9 @@ mod video;
 mod waits;
 
 use crate::av_settings::has_dolby_vision;
-use crate::cxx::{Object, Table, Text, This, end, free, make};
+use crate::cxx::{Object, Table, Text, This, end, make};
 use crate::say;
+use alone::{alone, free};
 use decryptor::Passed;
 use lumo_line::cast::media::{PICTURE, SOCKET};
 use lumo_line::cast::seal::Opened;
@@ -80,6 +85,7 @@ struct Backend {
 struct Params {
     sync: i32,
     stream: i32,
+    #[cfg(not(chrome_72))]
     pass_through: bool,
     runner: This,
     connector: This,
@@ -196,6 +202,7 @@ fn schedule(owner: &Rc<RefCell<Session>>) -> bool {
 }
 
 unsafe extern "C" fn run(this: This) {
+    let mut turn = alone();
     // SAFETY: the task runner invokes Run on exactly the object given to it.
     let task = unsafe { &(*this.cast::<Object<Task, Later>>()).data };
     let Some(owner) = task.owner.upgrade() else {
@@ -220,6 +227,7 @@ unsafe extern "C" fn run(this: This) {
         if delegate.is_null() {
             continue;
         }
+        turn.leave();
         // SAFETY: the receiver owns this delegate while the backend is alive.
         // Stop and destruction invalidate the number before another callback.
         unsafe {
@@ -234,6 +242,7 @@ unsafe extern "C" fn run(this: This) {
                 }),
             }
         }
+        turn = alone();
     }
     let active = owner.borrow().number == task.number;
     if active && !schedule(&owner) {
@@ -281,7 +290,8 @@ impl Owner {
 
 /// The receiver deletes only the backend. The decoder boxes it owns stay at
 /// fixed addresses until then.
-pub(super) unsafe fn create(params: This) -> This {
+pub(crate) unsafe fn create(params: This) -> This {
+    let _alone = alone();
     let Some(params) = (unsafe { params.cast::<Params>().as_ref() }) else {
         return null_mut();
     };
@@ -299,10 +309,11 @@ pub(super) unsafe fn create(params: This) -> This {
 
 /// The page has its movie there now, in whole pixels. The answer is false if it had it there already.
 pub(super) fn move_to(area: [i16; 4]) -> bool {
+    let _alone = alone();
     output::shared().is_some_and(|output| output.borrow_mut().move_to(area))
 }
 
-pub(super) fn keep() {
+pub(crate) fn keep() {
     // SAFETY: keep the connection out of the receiver's child processes.
     unsafe { libc::fcntl(SOCKET, libc::F_SETFD, libc::FD_CLOEXEC) };
 }
@@ -318,12 +329,14 @@ unsafe fn decoder<'a>(this: This) -> &'a Decoder {
 }
 
 unsafe extern "C" fn set_delegate(this: This, delegate: This) {
+    let _alone = alone();
     // SAFETY: the receiver calls SetDelegate with a live decoder.
     let d = unsafe { decoder(this) };
     d.session.borrow_mut().listen(d.track, delegate);
 }
 
 unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
+    let _alone = alone();
     if buffer.is_null() {
         return FAILED;
     }
@@ -398,6 +411,7 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
 }
 
 unsafe extern "C" fn sound_config(this: This, config: This) -> bool {
+    let _alone = alone();
     // SAFETY: AudioDecoder::SetConfig takes a live AudioConfig.
     let Some(c) = (unsafe { config.cast::<audio::Config>().as_ref() }) else {
         return false;
@@ -455,7 +469,7 @@ const VP9_LEVEL: i32 = 51;
 
 /// Whether the decoder can play a movie of this level. A question without one has 0. Apps ask for
 /// this before they choose a stream.
-pub(super) fn supports_video(codec: i32, profile: i32, level: i32) -> bool {
+pub(crate) fn supports_video(codec: i32, profile: i32, level: i32) -> bool {
     reaches((codec, profile), level, has_dolby_vision())
 }
 
@@ -487,6 +501,7 @@ fn keeps_up(stream: Stream, size: [i32; 2], rate: f64, dolby_vision: bool) -> bo
 }
 
 unsafe extern "C" fn picture_config(this: This, config: This) -> bool {
+    let _alone = alone();
     // SAFETY: VideoDecoder::SetConfig takes a live VideoConfig.
     let Some(c) = (unsafe { config.cast::<video::Config>().as_ref() }) else {
         return false;
@@ -515,14 +530,17 @@ unsafe extern "C" fn picture_config(this: This, config: This) -> bool {
 }
 
 unsafe extern "C" fn multiplier(this: This, value: f32) -> bool {
+    let _alone = alone();
     // SAFETY: a call on a live audio decoder.
     unsafe { decoder(this) }.session.borrow_mut().volume(value)
 }
 unsafe extern "C" fn delay(this: This) -> Delay {
+    let _alone = alone();
     // SAFETY: a call on a live audio decoder.
     unsafe { decoder(this) }.session.borrow_mut().delay()
 }
 unsafe extern "C" fn statistics(this: This, out: *mut u64) {
+    let _alone = alone();
     // SAFETY: the receiver provides one word for audio or three for video.
     unsafe {
         let d = decoder(this);
@@ -560,14 +578,17 @@ static VIDEO: Table<Video> = Table {
 };
 
 unsafe extern "C" fn audio(this: This) -> This {
+    let _alone = alone();
     // SAFETY: the backend is alive during each of the calls below.
     unsafe { owner(this) }.decoder(Track::Sound)
 }
 unsafe extern "C" fn video(this: This) -> This {
+    let _alone = alone();
     // SAFETY: see audio.
     unsafe { owner(this) }.decoder(Track::Picture)
 }
 unsafe extern "C" fn initialize(this: This) -> bool {
+    let _alone = alone();
     // SAFETY: see audio.
     let backend = unsafe { owner(this) };
     backend.initialized = backend.session.borrow().available();
@@ -587,23 +608,28 @@ fn control(session: &Rc<RefCell<Session>>, change: impl FnOnce(&mut Session) -> 
 }
 
 unsafe extern "C" fn start(this: This, pts: i64) -> bool {
+    let _alone = alone();
     // SAFETY: see audio.
     let backend = unsafe { owner(this) };
     backend.initialized && control(&backend.session, |s| s.start(pts))
 }
 unsafe extern "C" fn stop(this: This) {
+    let _alone = alone();
     // SAFETY: see audio.
     unsafe { owner(this) }.session.borrow_mut().let_go();
 }
 unsafe extern "C" fn pause(this: This) -> bool {
+    let _alone = alone();
     // SAFETY: see audio.
     control(&unsafe { owner(this) }.session, |s| s.pause(true))
 }
 unsafe extern "C" fn resume(this: This) -> bool {
+    let _alone = alone();
     // SAFETY: see audio.
     control(&unsafe { owner(this) }.session, |s| s.pause(false))
 }
 unsafe extern "C" fn now(this: This) -> i64 {
+    let _alone = alone();
     // SAFETY: see audio.
     unsafe { owner(this) }.session.borrow_mut().now()
 }

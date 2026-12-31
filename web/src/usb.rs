@@ -80,11 +80,25 @@ fn fetch() -> Result<std::result::Result<Vec<u8>, Outcome>> {
 }
 
 /// The whole package, if the owner has signed exactly this one and this version can read it.
-fn read(mut file: impl Read, key: &[u8; clean::KEY]) -> std::result::Result<Vec<u8>, Outcome> {
-    let text = usb::signed(&mut file, KIND, key).map_err(|_| Outcome::DriveFailed)?;
+fn read(file: impl Read, key: &[u8; clean::KEY]) -> std::result::Result<Vec<u8>, Outcome> {
+    let body = whole(file, KIND, key, MAX_APP + MAX_HEADER as u64 + 1)?;
+    match App::read(header(&body)) {
+        Ok(_) => Ok(body),
+        Err(_) => Err(Outcome::OtherVersion),
+    }
+}
+
+/// What comes after the head, if this key has signed exactly that.
+pub(crate) fn whole(
+    mut file: impl Read,
+    kind: &[u8; usb::KIND],
+    key: &[u8; clean::KEY],
+    most: u64,
+) -> std::result::Result<Vec<u8>, Outcome> {
+    let text = usb::signed(&mut file, kind, key).map_err(|_| Outcome::DriveFailed)?;
     let stamp = text.as_deref().and_then(stamp);
     let (bytes, sha) = stamp.ok_or(Outcome::NotOwners)?;
-    if bytes > MAX_APP + MAX_HEADER as u64 + 1 {
+    if bytes > most {
         return Err(Outcome::OtherVersion);
     }
     let mut body = Vec::new();
@@ -93,10 +107,7 @@ fn read(mut file: impl Read, key: &[u8; clean::KEY]) -> std::result::Result<Vec<
     if body.len() as u64 != bytes || hash(&body) != sha {
         return Err(Outcome::NotOwners);
     }
-    match App::read(header(&body)) {
-        Ok(_) => Ok(body),
-        Err(_) => Err(Outcome::OtherVersion),
-    }
+    Ok(body)
 }
 
 fn stamp(text: &str) -> Option<(u64, &str)> {
@@ -105,14 +116,14 @@ fn stamp(text: &str) -> Option<(u64, &str)> {
     Some((bytes.parse().ok()?, sha))
 }
 
-fn header(body: &[u8]) -> &[u8] {
+pub(crate) fn header(body: &[u8]) -> &[u8] {
     let end = body.iter().position(|&byte| byte == b'\n');
     &body[..end.unwrap_or(body.len())]
 }
 
 impl Store<'_> {
     /// Install this package or replace the app with the same ID. The caller holds `Store::lock`.
-    fn put(&self, body: &[u8], sha: &str) -> Result<Outcome> {
+    pub(crate) fn put(&self, body: &[u8], sha: &str) -> Result<Outcome> {
         require(self.state()? == "enabled", "enable the Web Engine first")?;
         let app = App::read(header(body))?;
         let apps = self.root.join(APPS);

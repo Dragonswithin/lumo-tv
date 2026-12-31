@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Owner operations run on the TV itself. The only host entry is a
 //! read-only inspector for a named release and payload, over stdio.
-//! Base starts `open`, `render` and `forget`, and from its menu the two words for a USB
-//! drive (`usb`), `enable`, `disable` and `remove`.
+//! Base starts `ready`, `open`, `render` and `forget`, and from its menu the two words for a USB
+//! drive (`usb`), the two for the Internet (`online`), `enable`, `disable` and `remove`.
 mod app_update;
 mod mcp;
+mod online;
 mod package;
 mod profile;
+mod ready;
 mod seen;
 mod store;
 #[cfg(test)]
@@ -26,7 +28,7 @@ fn main() -> ExitCode {
     let words = args.iter().map(String::as_str).collect::<Vec<_>>();
     match run(&words) {
         Ok(None) => ExitCode::SUCCESS,
-        // `usb` answers Base like the desktop's program.
+        // `usb` and `online` answer Base like the desktop's program.
         Ok(Some(outcome)) => ExitCode::from(outcome as u8),
         Err(e) => {
             eprintln!("Lumo Web Engine: {e}");
@@ -85,6 +87,7 @@ fn run(words: &[&str]) -> Result<Option<Outcome>> {
     match words {
         ["mcp"] => return mcp::serve(mcp::Scope::Local(&store)).map(|()| None),
         ["usb-look"] => return usb::look(),
+        ["net-look"] => return online::look(root),
         ["status"] => {
             println!("{}", store.status()?);
             return Ok(None);
@@ -133,6 +136,10 @@ fn run(words: &[&str]) -> Result<Option<Outcome>> {
     if words == ["render"] {
         return store.render().map(|()| None);
     }
+    if words == ["ready"] {
+        let store = store.remembering(Path::new(seen::PLACE));
+        return store.get_ready().map(|()| None);
+    }
     if let ["open", id] = words {
         return store
             .remembering(Path::new(seen::PLACE))
@@ -145,12 +152,12 @@ fn run(words: &[&str]) -> Result<Option<Outcome>> {
             | ["refresh", _, _]
             | ["add", _]
             | ["update-app", _, _, _]
-            | ["usb-install", _]
+            | ["usb-install" | "net-install", _]
             | ["enable" | "disable" | "remove"]
             | ["enable" | "disable" | "remove" | "forget", _]
     ) {
         return Err(Error::other(
-            "expected status, verify, install, refresh, add, update-app, usb-look, usb-install, open, enable, disable, remove, forget or mcp",
+            "expected status, verify, install, refresh, add, update-app, usb-look, usb-install, net-look, net-install, ready, open, enable, disable, remove, forget or mcp",
         ));
     }
     let _lock = store.lock()?;
@@ -159,6 +166,7 @@ fn run(words: &[&str]) -> Result<Option<Outcome>> {
         ["refresh", previous, indexes] => store.refresh(previous, indexes, io::stdin().lock())?,
         ["add", sum] => store.add(io::stdin().lock(), sum)?,
         ["usb-install", sum] => return usb::take(&store, sum).map(Some),
+        ["net-install", sum] => return online::take(&store, sum).map(Some),
         ["update-app", id, old, new] => store.update_app(id, old, new, io::stdin().lock())?,
         ["enable"] => store.toggle(None, true)?,
         ["disable"] => store.toggle(None, false)?,

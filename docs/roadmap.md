@@ -102,7 +102,7 @@ suspend that countdown while active. The sleep timer still applies.
 | Media | Use [Player](#lumo-player) for playback, accounts and history. Verify pause, seek, resume and offline behavior per source. |
 | Compatibility | Measure startup, idle use, memory, input latency, playback and cleanup per app on this board. A phone app, an Android package or a streaming logo is no evidence it works here. Keep [vendor players](#managing-cast-and-streaming-apps) separate from local Hub packages. |
 | [Lumo Web Engine](#lumo-web-engine) | The published Litefin and Immich Lite interfaces opened on the TV before removal. [Isolated server tests](changes/web.md#browsing-on-isolated-servers) showed a Jellyfin library and an Immich photo with a server-side proxy. Check each client's server requirements, usability and media support separately. |
-| Third-party apps in the store | The TV itself installs, updates, turns off and removes a web app [from a USB drive](../web/README.md#install-an-app-from-a-usb-drive). It shows the publisher, version, size, network access and an experimental mark first. In the closed guest so far, not on the TV. Next: get the same packages from the internet, so that nobody needs a computer for the file, and show what has been verified about an app. |
+| Third-party apps in the store | The TV itself installs, updates, turns off and removes a web app [from a USB drive](../web/README.md#install-an-app-from-a-usb-drive). It shows the publisher, version, size, network access and an experimental mark first. It also gets [apps from the Internet](../web/README.md#get-an-app-from-the-internet), from a signed list with license and source. In the closed guest so far, not on the TV, and the list is not published yet. Next: keep a sign-in without a server in the package, and show what has been verified about an app. |
 | [Android compatibility](#android-compatibility) | Planned as a separate feasibility study. Start with one published Android TV package and measure what it takes to run on this board. |
 | [Native Lumo apps](#native-lumo-apps) | Keep library work in the original Lumo Player using documented server APIs. |
 
@@ -411,8 +411,10 @@ pages in that one browser. It was built for this TV with its licensed path. Goog
 [requires a license agreement](https://developers.google.com/widevine/drm/overview) for any
 program that uses Widevine, and the Web Engine has none, so the Web Engine stays without
 protected films. The browser stays unchanged and closed in, only opens the services' pages, and
-is never in a download of Lumo. Nothing of it runs yet, and each service decides whether it
-accepts a changed TV. Netflix and YouTube were programs of their own.
+is never in a download of Lumo. So far a film without protection has played in a page of Lumo's
+own in a closed guest, through Lumo's own [media library](../streaming/media/src/lib.rs). Nothing
+of it has run on the TV yet, and each service decides whether it accepts a changed TV. Netflix
+and YouTube were programs of their own.
 
 **Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
 Tubi falls under it, because 15 of 18 films from its front page needed a license. Its live TV and

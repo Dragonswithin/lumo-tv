@@ -17,7 +17,7 @@ use std::process::Command;
 pub struct Store<'a> {
     pub(crate) root: &'a Path,
     pub(crate) release: &'a Receipt,
-    marks: Option<&'a Path>,
+    pub(crate) marks: Option<&'a Path>,
 }
 
 fn display() -> Option<serde_json::Value> {
@@ -207,7 +207,7 @@ impl<'a> Store<'a> {
             marks: None,
         }
     }
-    /// Let `open` skip reading files that passed the complete check since the
+    /// Let `open` and `ready` skip reading files that passed the complete check since the
     /// TV started and have not changed. The marks are kept in this folder.
     pub fn remembering(mut self, marks: &'a Path) -> Self {
         self.marks = Some(marks);
@@ -230,6 +230,7 @@ impl<'a> Store<'a> {
                     "saved_login":a.saved_login,
                     "publisher":about.as_ref().and_then(|a| a.publisher.as_deref()),
                     "version":about.as_ref().and_then(|a| a.version.as_deref()),
+                    "opens":about.as_ref().and_then(|a| a.opens.as_deref()),
                     "experimental":about.as_ref().map(|a| a.experimental)
                 })
             })

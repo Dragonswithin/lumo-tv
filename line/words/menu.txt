@@ -3974,6 +3974,10 @@ Size
 Tamaño
 Taille
 
+Opens
+Abre
+Ouvre
+
 May Reach
 Accede a
 Peut joindre
@@ -4018,9 +4022,9 @@ Removing
 Quitando
 Retrait
 
-Install apps from a USB drive, update them, turn them off or remove them.
-Instale aplicaciones desde una memoria USB, actualícelas, desactívelas o quítelas.
-Installez des applis depuis une clé USB, mettez-les à jour, désactivez-les ou retirez-les.
+Install apps from the Internet or a USB drive, update, turn off or remove them.
+Instale aplicaciones desde Internet o una memoria USB, actualícelas, desactívelas o quítelas.
+Installez des applis depuis Internet ou une clé USB, mettez-les à jour, désactivez-les ou retirez-les.
 
 Who made this app and what it may reach. Update it, turn it off or remove it.
 Quién hizo esta aplicación y a qué accede. Actualícela, desactívela o quítela.
@@ -4050,13 +4054,13 @@ Takes the app out of Lumo Hub. It stays installed, with its sign-in.
 Saca la aplicación de Lumo Hub. Sigue instalada, con su acceso.
 Enlève l’appli de Lumo Hub. Elle reste installée, avec sa connexion.
 
-Deletes the app and its sign-in on this TV. You can install it again from a USB drive.
-Borra la aplicación y su acceso en esta TV. Puede instalarla de nuevo desde una memoria USB.
-Efface l’appli et sa connexion sur cette TV. Vous pourrez la réinstaller depuis une clé USB.
+Deletes the app and its sign-in on this TV. You can install it again.
+Borra la aplicación y su acceso en esta TV. Puede instalarla de nuevo.
+Efface l’appli et sa connexion sur cette TV. Vous pourrez la réinstaller.
 
-The name in the package. The owner of this TV has signed the package.
-El nombre en el paquete. El dueño de esta TV ha firmado el paquete.
-Le nom dans le paquet. Le propriétaire de cette TV a signé le paquet.
+Who made the app, as its package says.
+Quién ha hecho la aplicación, según su paquete.
+Qui a fait l’appli, selon son paquet.
 
 The version of the app, as its publisher counts.
 La versión de la aplicación, según su editor.
@@ -4073,6 +4077,10 @@ L’espace dont l’appli a besoin sur la TV.
 The app works offline. It reaches neither the Internet nor your home network.
 La aplicación funciona sin conexión. No accede a Internet ni a su red doméstica.
 L’appli marche hors ligne. Elle ne joint ni Internet ni votre réseau domestique.
+
+The website that the app shows. It comes from the Internet at each visit and is not in the package.
+El sitio web que muestra la aplicación. Llega de Internet en cada visita y no está en el paquete.
+Le site que l’appli affiche. Il vient d’Internet à chaque visite et n’est pas dans le paquet.
 
 The app may reach the Internet and all devices in your home network.
 La aplicación puede acceder a Internet y a todos los equipos de su red doméstica.
@@ -4137,3 +4145,91 @@ Cela n’a pas marché. Redémarrez la TV et réessayez.
 {} is removed.
 {} se ha quitado.
 {} est retiré.
+
+Install From the Internet
+Instalar desde Internet
+Installer depuis Internet
+
+Update From the Internet
+Actualizar desde Internet
+Mettre à jour par Internet
+
+Getting the List
+Obteniendo la lista
+Réception de la liste
+
+Installed
+Instalada
+Installée
+
+License
+Licencia
+Licence
+
+Source
+Código fuente
+Code source
+
+From the Internet
+Desde Internet
+Depuis Internet
+
+See which web apps Lumo TV offers, and install them.
+Vea qué aplicaciones web ofrece Lumo TV e instálelas.
+Voyez quelles applis web Lumo TV propose et installez-les.
+
+Shows the apps that Lumo TV offers. The TV asks for the list now and says nothing about itself.
+Muestra las aplicaciones que ofrece Lumo TV. La TV pide ahora la lista y no dice nada de sí misma.
+Montre les applis que Lumo TV propose. La TV demande maintenant la liste et ne dit rien d’elle-même.
+
+Asks for the list again.
+Pide la lista de nuevo.
+Demande à nouveau la liste.
+
+First you see who made the app and what it may reach.
+Primero verá quién ha hecho la aplicación y a qué puede acceder.
+Vous voyez d’abord qui a fait l’appli et ce qu’elle peut atteindre.
+
+There is another version of this app.
+Hay otra versión de esta aplicación.
+Il y a une autre version de cette appli.
+
+This version is already installed.
+Esta versión ya está instalada.
+Cette version est déjà installée.
+
+Under this license its publisher lets everybody use and pass on the app. The text is in the package.
+Con esta licencia, todos pueden usar y distribuir la aplicación. El texto está en el paquete.
+Avec cette licence, chacun peut utiliser et transmettre l’appli. Le texte est dans le paquet.
+
+Replaces the version on this TV and deletes its sign-in.
+Reemplaza la versión de esta TV y borra su acceso.
+Remplace la version sur cette TV et efface sa connexion.
+
+Web apps from the Internet need Lumo Player, which is not on this TV.
+Las aplicaciones web de Internet necesitan Lumo Player, que no está en esta TV.
+Les applis web d’Internet ont besoin de Lumo Player, qui n’est pas sur cette TV.
+
+This app is no longer in the list. Nothing was changed.
+Esta aplicación ya no está en la lista. No se ha cambiado nada.
+Cette appli n’est plus dans la liste. Rien n’a été modifié.
+
+The list of apps is damaged, not signed by Lumo TV or older than the last one.
+La lista de aplicaciones está dañada, no la ha firmado Lumo TV o es más antigua que la última.
+La liste des applis est abîmée, non signée par Lumo TV ou plus ancienne que la dernière.
+
+This app is not the one from the list. Nothing was changed.
+Esta aplicación no es la de la lista. No se ha cambiado nada.
+Cette appli n’est pas celle de la liste. Rien n’a été modifié.
+
+This needs another version of Lumo TV. Nothing was changed.
+Esto necesita otra versión de Lumo TV. No se ha cambiado nada.
+Il faut une autre version de Lumo TV. Rien n’a été modifié.
+
+The apps can’t be reached. Check the Internet connection and try again.
+No se puede acceder a las aplicaciones. Compruebe la conexión a Internet e inténtelo de nuevo.
+Les applis sont injoignables. Vérifiez la connexion Internet et réessayez.
+
+Its source is at {}
+Su código fuente está en {}
+Son code source est sur {}

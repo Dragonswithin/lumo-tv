@@ -459,6 +459,30 @@ pub fn approved_site(app: &str, site: &str) -> bool {
     })
 }
 
+/// The host of the address that a package `opens`, or nothing if a package may not have this
+/// address. It is a website of somebody else, so it has a public name and always https, and
+/// nothing that a reader could take for another host. `web/pack.py` has the same rule.
+pub fn service_host(site: &str) -> Option<&str> {
+    let (host, path) = site.strip_prefix("https://")?.split_once('/')?;
+    let label = |part: &str| {
+        (1..=63).contains(&part.len())
+            && !part.starts_with('-')
+            && !part.ends_with('-')
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    };
+    let (_, last) = host.rsplit_once('.')?;
+    let is_good = site.len() <= 200
+        && host.split('.').all(label)
+        // Otherwise it is the number of a device.
+        && last.starts_with(|c: char| c.is_ascii_lowercase())
+        && path
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@%/".contains(&b));
+    is_good.then_some(host)
+}
+
 /// Only an atomic, complete installation has this marker at its final name.
 pub fn ready(root: &Path) -> bool {
     root.join(ENGINE)
@@ -611,6 +635,38 @@ pub fn inventory(root: &Path) -> Result<Inventory> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_service_has_a_public_name_and_a_plain_https_address() {
+        for (site, host) in [
+            ("https://tv.example.test/live", "tv.example.test"),
+            ("https://example.test/", "example.test"),
+            ("https://a-1.example.test/a/b%20c;d=1", "a-1.example.test"),
+        ] {
+            assert_eq!(service_host(site), Some(host));
+        }
+        let long = format!("https://example.test/{}", "a".repeat(180));
+        for site in [
+            "http://example.test/",
+            "https://example.test",
+            "https://localhost/",
+            "https://Example.test/",
+            "https://example.test:8443/",
+            "https://example.test@other.test/",
+            "https://example.test/live?a=1",
+            "https://example.test/live#a",
+            "https://example.test/\\other.test",
+            "https://example.test/a b",
+            "https://ex\u{e4}mple.test/",
+            "https://.example.test/",
+            "https://-a.example.test/",
+            "https://192.168.1.1/",
+            "https://0x7f.0x1/",
+            &long,
+        ] {
+            assert_eq!(service_host(site), None, "{site}");
+        }
+    }
+
     #[test]
     fn text_never_becomes_another_key_or_a_log_line() {
         let mut out = Vec::new();

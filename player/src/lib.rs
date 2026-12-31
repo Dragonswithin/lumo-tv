@@ -11,6 +11,7 @@ mod audio;
 pub mod controller;
 mod failure;
 pub mod feed;
+pub mod fetch;
 pub mod immich;
 pub mod jellyfin;
 mod jpeg;
