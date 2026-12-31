@@ -79,6 +79,7 @@ use lumo_line::streaming::{self, ANSWERS, FOLDER, OPEN, OPENER};
 use program::Program;
 use shared::names::Names;
 use shared::{frames, screen};
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{ErrorKind, Result, Write};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
@@ -428,6 +429,7 @@ fn show(
         .args(name.iter().flatten())
         .args(options)
         .env_clear()
+        .envs(zone(program))
         .stdin(Stdio::from(browser_end))
         // Standard output is for the base alone.
         .stdout(Stdio::null());
@@ -523,6 +525,13 @@ fn above(from: libc::c_int) -> Result<OwnedFd> {
     }
 }
 
+/// The TV's time zone for the pages, as the base names it, such as `America/Los_Angeles`. The browser has
+/// the rules of all zones in a file of its own. The other programs know no such names.
+fn zone(program: Program) -> Option<(&'static str, OsString)> {
+    let zone = std::env::var_os("TZ").filter(|_| program == Program::Browser);
+    zone.map(|zone| ("TZ", zone))
+}
+
 /// The process that answers the pages, see `answers`.
 fn answer(firmware: &str, is_amazon_there: bool) -> Result<Child> {
     Command::new(MYSELF)
@@ -585,6 +594,7 @@ fn first(args: &[String]) -> Result<()> {
     cage::cover_the_rest_but(program.sees())?;
     let mut browser = program.command(address, firmware, options);
     browser
+        .envs(zone(program))
         .current_dir(program.home())
         .stdin(Stdio::null())
         .stdout(std::io::stderr());

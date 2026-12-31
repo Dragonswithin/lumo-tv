@@ -18,6 +18,9 @@ fn every_row_can_be_chosen_and_read() {
             assert!(zone.rule().is_some(), "{}", zone.name);
             // The file and the phone's table have signs for other things.
             assert!(!zone.name.contains(['/', '=', '\n']), "{}", zone.name);
+            // `web/runtime/launch.c` takes no other signs, and only a name with a `/`.
+            let is_plain = |sign: char| sign.is_ascii_alphanumeric() || "/_+-".contains(sign);
+            assert!(zone.id().contains('/') && zone.id().chars().all(is_plain));
             assert!(names.insert(zone.name), "{}", zone.name);
         }
         next = values.end;

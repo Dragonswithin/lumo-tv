@@ -358,6 +358,13 @@ the second. [`usb.rs`](src/usb.rs) has both, with the reasons in their exit stat
 - It hears the words of the TV's first browser at the end of the name, after `LumoTV/1`, and finds
   Lumo's [helper script](../streaming/src/answers.js) at the address where it looks for it. No serial
   number, no address and no number for advertisements is given.
+
+Every page has the time zone of the TV's menu, and UTC as long as none is set. Base starts both browsers with
+the zone's name from the zone database in `TZ`, such as `America/Los_Angeles`, because their own rules
+know nothing else ([zones.rs](../base/src/clock/zones.rs)). The Web Engine needs a launcher with
+[zone.h](runtime/zone.h) for that. The original's browser has rules from 2018, so its pages are wrong for
+Greenland, Cairo, Gaza, Tehran and Norfolk Island, by an hour during a part of the year or all of it.
+YouTube and Netflix read the zone in another form and don't get it yet.
 - The page itself may go on to other hosts, always with https. The address may have `?` and `#`.
 - The page gets the arrows, OK and every Back as keys, and closes the app by itself. Exit always
   closes it.

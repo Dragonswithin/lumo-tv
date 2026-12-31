@@ -80,11 +80,12 @@ fn whose_keys(id: &str) -> Keys {
 }
 
 /// Stay with the app until its end. True if it has closed itself or somebody has left it.
+/// Its pages have the clocks of `zone`, see `Tv::zone_for_pages`.
 pub(super) fn visit(
     events: &Sender<crate::Event>,
     chips: Option<Chips>,
     ticket: u64,
-    id: &str,
+    (id, zone): (&str, Option<String>),
     keys: Visit,
 ) -> Result<bool> {
     let start = Instant::now();
@@ -113,6 +114,7 @@ pub(super) fn visit(
         .env_clear()
         .env(MEDIA, files[0].to_string())
         .env(PICTURES, files[1].to_string())
+        .envs(zone.map(|zone| ("TZ", zone)))
         .current_dir("/")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // What the base's player learned after its first films, in words such as "vp8", for WebKit and our
 // sinks. The launcher hears them from the base and then starts itself again in every sandbox, where
-// nothing but its arguments arrives. So the words travel as the last argument, which also says that
-// this visit has films at all. It has the form in which the page's process finds it.
+// nothing but its arguments arrives. So the words travel as the last argument (before the time zone of
+// zone.h). It also says that this visit has films at all. It has the form in which the page's process
+// finds it.
 #ifndef LUMO_FILMS_H
 #define LUMO_FILMS_H
 #include <string.h>

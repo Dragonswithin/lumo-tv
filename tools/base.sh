@@ -174,6 +174,8 @@ PY
             "$work/filter"
             cc -std=gnu11 -Wall -Wextra -Werror web/runtime/test_films.c -o "$work/films"
             "$work/films"
+            cc -std=gnu11 -Wall -Wextra -Werror web/runtime/test_zone.c -o "$work/zone"
+            "$work/zone"
             cc -std=gnu11 -Wall -Wextra -Werror web/runtime/test_service.c -o "$work/service"
             "$work/service"
             cc -std=gnu11 -Wall -Wextra -Werror web/runtime/test_random.c -o "$work/random"

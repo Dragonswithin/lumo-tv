@@ -11,7 +11,10 @@
 //!
 //! The line of a row comes from the zone database of the IANA
 //! (https://www.iana.org/time-zones), which is in the public domain. `tools/sources.lock`
-//! names the release. The test in `tests/database.rs` compares all rows with it, and its
+//! names the release. Beside it is a place of the database whose clocks go in this way, for a
+//! browser, which has rules of its own. It is a name that the database already had in 2018, because
+//! the original's browser knows no later one, and not always a place of the row: that browser and
+//! Lumo's engine have older rules for some, such as Vancouver. The test in `tests/database.rs` compares all rows with it, and its
 //! header says how to renew them.
 use super::Rule;
 use crate::language;
@@ -30,13 +33,25 @@ pub struct Part {
 
 pub struct Zone {
     pub name: &'static str,
+    /// A place of the zone database with this clock.
+    id: &'static str,
     line: &'static str,
     /// More places with the same clock. May be empty.
     places: &'static str,
 }
 
-const fn zone(name: &'static str, line: &'static str, places: &'static str) -> Zone {
-    Zone { name, line, places }
+const fn zone(
+    name: &'static str,
+    id: &'static str,
+    line: &'static str,
+    places: &'static str,
+) -> Zone {
+    Zone {
+        name,
+        id,
+        line,
+        places,
+    }
 }
 
 pub static PARTS: [Part; 7] = [
@@ -78,270 +93,450 @@ pub static PARTS: [Part; 7] = [
 ];
 
 static NORTH_AMERICA: [Zone; 20] = [
-    zone("Hawaii", "HST10", "Honolulu, Hilo"),
-    zone("Aleutian Islands", "HST10HDT,M3.2.0,M11.1.0", "Adak"),
+    zone("Hawaii", "Pacific/Honolulu", "HST10", "Honolulu, Hilo"),
+    zone(
+        "Aleutian Islands",
+        "America/Adak",
+        "HST10HDT,M3.2.0,M11.1.0",
+        "Adak",
+    ),
     zone(
         "Alaska",
+        "America/Anchorage",
         "AKST9AKDT,M3.2.0,M11.1.0",
         "Anchorage, Juneau, Fairbanks, Nome",
     ),
     zone(
         "Pacific Time",
+        "America/Los_Angeles",
         "PST8PDT,M3.2.0,M11.1.0",
         "Los Angeles, San Francisco, Seattle, Las Vegas, Tijuana",
     ),
-    zone("Arizona", "MST7", "Phoenix, Tucson"),
+    zone("Arizona", "America/Phoenix", "MST7", "Phoenix, Tucson"),
     zone(
         "British Columbia",
+        "America/Phoenix",
         "MST7",
         "Vancouver, Victoria, Whitehorse",
     ),
     zone(
         "Sonora, Sinaloa",
+        "America/Hermosillo",
         "MST7",
         "Hermosillo, Culiacán, Mazatlán, La Paz",
     ),
     zone(
         "Mountain Time",
+        "America/Denver",
         "MST7MDT,M3.2.0,M11.1.0",
         "Denver, Salt Lake City, Boise, El Paso, Ciudad Juárez",
     ),
-    zone("Alberta", "CST6", "Calgary, Edmonton, Yellowknife"),
-    zone("Saskatchewan", "CST6", "Regina, Saskatoon"),
+    zone(
+        "Alberta",
+        "America/Regina",
+        "CST6",
+        "Calgary, Edmonton, Yellowknife",
+    ),
+    zone(
+        "Saskatchewan",
+        "America/Regina",
+        "CST6",
+        "Regina, Saskatoon",
+    ),
     zone(
         "Mexico City",
+        "America/Guatemala",
         "CST6",
         "Guadalajara, Monterrey, Mérida, Chihuahua",
     ),
     zone(
         "Central Time",
+        "America/Chicago",
         "CST6CDT,M3.2.0,M11.1.0",
         "Chicago, Dallas, Houston, New Orleans, Minneapolis",
     ),
-    zone("Manitoba", "EST5", "Winnipeg"),
-    zone("Cancún", "EST5", "Playa del Carmen, Cozumel, Chetumal"),
+    zone("Manitoba", "America/Panama", "EST5", "Winnipeg"),
+    zone(
+        "Cancún",
+        "America/Cancun",
+        "EST5",
+        "Playa del Carmen, Cozumel, Chetumal",
+    ),
     zone(
         "Eastern Time",
+        "America/New_York",
         "EST5EDT,M3.2.0,M11.1.0",
         "New York, Miami, Atlanta, Detroit, Toronto, Montréal",
     ),
     zone(
         "Puerto Rico",
+        "America/Puerto_Rico",
         "AST4",
         "San Juan, Ponce, U.S. Virgin Islands, Blanc-Sablon",
     ),
     zone(
         "Atlantic Time",
+        "America/Halifax",
         "AST4ADT,M3.2.0,M11.1.0",
         "Halifax, Moncton, Charlottetown, Bermuda",
     ),
-    zone("Newfoundland", "NST3:30NDT,M3.2.0,M11.1.0", "St. John’s"),
-    zone("Saint-Pierre", "<-03>3<-02>,M3.2.0,M11.1.0", "Miquelon"),
-    zone("Greenland", "<-02>2<-01>,M3.5.0/-1,M10.5.0/0", "Nuuk"),
+    zone(
+        "Newfoundland",
+        "America/St_Johns",
+        "NST3:30NDT,M3.2.0,M11.1.0",
+        "St. John’s",
+    ),
+    zone(
+        "Saint-Pierre",
+        "America/Miquelon",
+        "<-03>3<-02>,M3.2.0,M11.1.0",
+        "Miquelon",
+    ),
+    zone(
+        "Greenland",
+        "America/Godthab",
+        "<-02>2<-01>,M3.5.0/-1,M10.5.0/0",
+        "Nuuk",
+    ),
 ];
 
 static SOUTH_AMERICA: [Zone; 11] = [
     zone(
         "Guatemala, Managua",
+        "America/Guatemala",
         "CST6",
         "San José, San Salvador, Tegucigalpa, Belize, Galápagos",
     ),
     zone(
         "Easter Island",
+        "Pacific/Easter",
         "<-06>6<-05>,M9.1.6/22,M4.1.6/22",
         "Hanga Roa",
     ),
     zone(
         "Bogotá, Lima",
+        "America/Bogota",
         "<-05>5",
         "Panama City, Quito, Guayaquil, Kingston, Cayman Islands",
     ),
-    zone("Cuba", "CST5CDT,M3.2.0/0,M11.1.0/1", "Havana"),
+    zone(
+        "Cuba",
+        "America/Havana",
+        "CST5CDT,M3.2.0/0,M11.1.0/1",
+        "Havana",
+    ),
     zone(
         "Haiti, Bahamas",
+        "America/Port-au-Prince",
         "EST5EDT,M3.2.0,M11.1.0",
         "Port-au-Prince, Nassau, Turks and Caicos Islands",
     ),
     zone(
         "Santo Domingo",
+        "America/Santo_Domingo",
         "AST4",
         "Barbados, Martinique, Guadeloupe, Port of Spain, Curaçao, Aruba",
     ),
     zone(
         "Caracas, La Paz",
+        "America/Caracas",
         "<-04>4",
         "Georgetown, Manaus, Porto Velho, Boa Vista, Cuiabá",
     ),
     zone(
         "Chile",
+        "America/Santiago",
         "<-04>4<-03>,M9.1.6/24,M4.1.6/24",
         "Santiago, Valparaíso, Concepción",
     ),
     zone(
         "Buenos Aires",
+        "America/Argentina/Buenos_Aires",
         "<-03>3",
         "Córdoba, Montevideo, Asunción, Punta Arenas",
     ),
     zone(
         "São Paulo",
+        "America/Fortaleza",
         "<-03>3",
         "Rio de Janeiro, Brasília, Recife, Fortaleza",
     ),
-    zone("Fernando de Noronha", "<-02>2", "South Georgia"),
+    zone(
+        "Fernando de Noronha",
+        "America/Noronha",
+        "<-02>2",
+        "South Georgia",
+    ),
 ];
 
 static EUROPE: [Zone; 8] = [
-    zone("Azores", "<-01>1<+00>,M3.5.0/0,M10.5.0/1", "Ponta Delgada"),
-    zone("Iceland", "GMT0", "Reykjavík"),
+    zone(
+        "Azores",
+        "Atlantic/Azores",
+        "<-01>1<+00>,M3.5.0/0,M10.5.0/1",
+        "Ponta Delgada",
+    ),
+    zone("Iceland", "Atlantic/Reykjavik", "GMT0", "Reykjavík"),
     zone(
         "London, Dublin",
+        "Europe/London",
         "GMT0BST,M3.5.0/1,M10.5.0",
         "Edinburgh, Lisbon, Porto, Faroe Islands, Canary Islands",
     ),
     zone(
         "Paris, Berlin, Madrid",
+        "Europe/Paris",
         "CET-1CEST,M3.5.0,M10.5.0/3",
         "Rome, Vienna, Zürich, Amsterdam, Brussels, Stockholm, Prague, Warsaw, Budapest",
     ),
     zone(
         "Athens, Helsinki, Kyiv",
+        "Europe/Athens",
         "EET-2EEST,M3.5.0/3,M10.5.0/4",
         "Bucharest, Sofia, Riga, Vilnius, Tallinn, Chisinau, Nicosia",
     ),
-    zone("Kaliningrad", "EET-2", ""),
+    zone("Kaliningrad", "Europe/Kaliningrad", "EET-2", ""),
     zone(
         "Istanbul, Moscow",
+        "Europe/Istanbul",
         "<+03>-3",
         "Ankara, Minsk, Saint Petersburg, Volgograd",
     ),
-    zone("Samara", "<+04>-4", "Saratov, Ulyanovsk, Astrakhan"),
+    zone(
+        "Samara",
+        "Europe/Samara",
+        "<+04>-4",
+        "Saratov, Ulyanovsk, Astrakhan",
+    ),
 ];
 
 static AFRICA: [Zone; 7] = [
-    zone("Cape Verde", "<-01>1", "Praia"),
+    zone("Cape Verde", "Atlantic/Cape_Verde", "<-01>1", "Praia"),
     zone(
         "Casablanca, Accra",
+        "Africa/Abidjan",
         "GMT0",
         "Dakar, Abidjan, Bamako, Nouakchott, Conakry, Monrovia",
     ),
     zone(
         "Lagos, Algiers",
+        "Africa/Lagos",
         "WAT-1",
         "Kinshasa, Tunis, Luanda, Douala, Libreville, Niamey",
     ),
-    zone("Cairo", "EET-2EEST,M4.5.5/0,M10.5.4/24", "Alexandria"),
+    zone(
+        "Cairo",
+        "Africa/Cairo",
+        "EET-2EEST,M4.5.5/0,M10.5.4/24",
+        "Alexandria",
+    ),
     zone(
         "Johannesburg",
+        "Africa/Johannesburg",
         "CAT-2",
         "Cape Town, Harare, Lusaka, Maputo, Windhoek, Khartoum, Tripoli",
     ),
     zone(
         "Nairobi, Addis Ababa",
+        "Africa/Nairobi",
         "EAT-3",
         "Kampala, Dar es Salaam, Mogadishu, Antananarivo",
     ),
-    zone("Mauritius, Seychelles", "<+04>-4", "Réunion"),
+    zone(
+        "Mauritius, Seychelles",
+        "Indian/Mauritius",
+        "<+04>-4",
+        "Réunion",
+    ),
 ];
 
 static MIDDLE_EAST: [Zone; 6] = [
-    zone("Jerusalem, Tel Aviv", "IST-2IDT,M3.4.4/26,M10.5.0", "Haifa"),
-    zone("Gaza, Hebron", "EET-2EEST,M3.4.4/50,M10.4.4/50", "Ramallah"),
-    zone("Lebanon", "EET-2EEST,M3.5.0/0,M10.5.0/0", "Beirut"),
+    zone(
+        "Jerusalem, Tel Aviv",
+        "Asia/Jerusalem",
+        "IST-2IDT,M3.4.4/26,M10.5.0",
+        "Haifa",
+    ),
+    zone(
+        "Gaza, Hebron",
+        "Asia/Gaza",
+        "EET-2EEST,M3.4.4/50,M10.4.4/50",
+        "Ramallah",
+    ),
+    zone(
+        "Lebanon",
+        "Asia/Beirut",
+        "EET-2EEST,M3.5.0/0,M10.5.0/0",
+        "Beirut",
+    ),
     zone(
         "Riyadh, Baghdad",
+        "Asia/Riyadh",
         "<+03>-3",
         "Amman, Kuwait, Doha, Bahrain, Damascus, Aden",
     ),
-    zone("Tehran", "<+0330>-3:30", "Isfahan, Mashhad"),
-    zone("Dubai, Muscat", "<+04>-4", "Abu Dhabi"),
+    zone("Tehran", "Asia/Tehran", "<+0330>-3:30", "Isfahan, Mashhad"),
+    zone("Dubai, Muscat", "Asia/Dubai", "<+04>-4", "Abu Dhabi"),
 ];
 
 static ASIA: [Zone; 13] = [
-    zone("Baku, Tbilisi, Yerevan", "<+04>-4", ""),
-    zone("Kabul", "<+0430>-4:30", "Herat, Kandahar"),
+    zone("Baku, Tbilisi, Yerevan", "Asia/Baku", "<+04>-4", ""),
+    zone("Kabul", "Asia/Kabul", "<+0430>-4:30", "Herat, Kandahar"),
     zone(
         "Karachi, Tashkent",
+        "Asia/Karachi",
         "PKT-5",
         "Lahore, Islamabad, Almaty, Dushanbe, Yekaterinburg, Maldives",
     ),
     zone(
         "Delhi, Mumbai",
+        "Asia/Kolkata",
         "IST-5:30",
         "Bengaluru, Chennai, Kolkata, Hyderabad, Colombo",
     ),
-    zone("Nepal", "<+0545>-5:45", "Kathmandu"),
+    zone("Nepal", "Asia/Kathmandu", "<+0545>-5:45", "Kathmandu"),
     zone(
         "Dhaka, Omsk",
+        "Asia/Dhaka",
         "<+06>-6",
         "Chittagong, Bishkek, Thimphu, Urumqi",
     ),
-    zone("Myanmar", "<+0630>-6:30", "Yangon, Mandalay, Cocos Islands"),
+    zone(
+        "Myanmar",
+        "Asia/Yangon",
+        "<+0630>-6:30",
+        "Yangon, Mandalay, Cocos Islands",
+    ),
     zone(
         "Bangkok, Jakarta",
+        "Asia/Bangkok",
         "<+07>-7",
         "Hanoi, Ho Chi Minh City, Phnom Penh, Vientiane, Novosibirsk, Krasnoyarsk",
     ),
     zone(
         "Beijing, Singapore",
+        "Asia/Shanghai",
         "CST-8",
         "Shanghai, Hong Kong, Taipei, Manila, Kuala Lumpur, Irkutsk, Ulaanbaatar",
     ),
     zone(
         "Tokyo, Seoul",
+        "Asia/Tokyo",
         "JST-9",
         "Osaka, Busan, Pyongyang, Yakutsk, Chita, Dili",
     ),
-    zone("Vladivostok", "<+10>-10", "Khabarovsk"),
-    zone("Magadan, Sakhalin", "<+11>-11", ""),
-    zone("Kamchatka", "<+12>-12", "Petropavlovsk, Anadyr"),
+    zone("Vladivostok", "Asia/Vladivostok", "<+10>-10", "Khabarovsk"),
+    zone("Magadan, Sakhalin", "Asia/Magadan", "<+11>-11", ""),
+    zone(
+        "Kamchatka",
+        "Asia/Kamchatka",
+        "<+12>-12",
+        "Petropavlovsk, Anadyr",
+    ),
 ];
 
 static PACIFIC: [Zone; 21] = [
-    zone("Perth", "AWST-8", "Bunbury, Kalgoorlie, Broome"),
-    zone("Eucla", "<+0845>-8:45", ""),
-    zone("Palau", "<+09>-9", "Koror"),
-    zone("Darwin", "ACST-9:30", "Alice Springs"),
-    zone("Adelaide", "ACST-9:30ACDT,M10.1.0,M4.1.0/3", "Broken Hill"),
-    zone("Brisbane", "AEST-10", "Gold Coast, Townsville, Cairns"),
+    zone(
+        "Perth",
+        "Australia/Perth",
+        "AWST-8",
+        "Bunbury, Kalgoorlie, Broome",
+    ),
+    zone("Eucla", "Australia/Eucla", "<+0845>-8:45", ""),
+    zone("Palau", "Pacific/Palau", "<+09>-9", "Koror"),
+    zone("Darwin", "Australia/Darwin", "ACST-9:30", "Alice Springs"),
+    zone(
+        "Adelaide",
+        "Australia/Adelaide",
+        "ACST-9:30ACDT,M10.1.0,M4.1.0/3",
+        "Broken Hill",
+    ),
+    zone(
+        "Brisbane",
+        "Australia/Brisbane",
+        "AEST-10",
+        "Gold Coast, Townsville, Cairns",
+    ),
     zone(
         "Sydney, Melbourne",
+        "Australia/Sydney",
         "AEST-10AEDT,M10.1.0,M4.1.0/3",
         "Canberra, Hobart, Newcastle",
     ),
-    zone("Guam", "ChST-10", "Saipan, Chuuk, Port Moresby"),
+    zone(
+        "Guam",
+        "Pacific/Guam",
+        "ChST-10",
+        "Saipan, Chuuk, Port Moresby",
+    ),
     zone(
         "Lord Howe Island",
+        "Australia/Lord_Howe",
         "<+1030>-10:30<+11>-11,M10.1.0,M4.1.0",
         "",
     ),
     zone(
         "New Caledonia",
+        "Pacific/Noumea",
         "<+11>-11",
         "Nouméa, Vanuatu, Solomon Islands, Pohnpei, Bougainville",
     ),
-    zone("Norfolk Island", "<+11>-11<+12>,M10.1.0,M4.1.0/3", ""),
+    zone(
+        "Norfolk Island",
+        "Pacific/Norfolk",
+        "<+11>-11<+12>,M10.1.0,M4.1.0/3",
+        "",
+    ),
     zone(
         "Fiji, Marshall Islands",
+        "Pacific/Tarawa",
         "<+12>-12",
         "Suva, Majuro, Tarawa, Nauru, Tuvalu",
     ),
     zone(
         "New Zealand",
+        "Pacific/Auckland",
         "NZST-12NZDT,M9.5.0,M4.1.0/3",
         "Auckland, Wellington, Christchurch",
     ),
     zone(
         "Chatham Islands",
+        "Pacific/Chatham",
         "<+1245>-12:45<+1345>,M9.5.0/2:45,M4.1.0/3:45",
         "",
     ),
-    zone("Samoa, Tonga", "<+13>-13", "Apia, Tokelau"),
-    zone("Kiritimati", "<+14>-14", "Line Islands"),
-    zone("American Samoa", "SST11", "Pago Pago, Niue, Midway"),
-    zone("Tahiti, Cook Islands", "<-10>10", "Papeete, Rarotonga"),
-    zone("Marquesas Islands", "<-0930>9:30", "Nuku Hiva"),
-    zone("Gambier Islands", "<-09>9", "Mangareva"),
-    zone("Pitcairn Islands", "<-08>8", ""),
+    zone(
+        "Samoa, Tonga",
+        "Pacific/Fakaofo",
+        "<+13>-13",
+        "Apia, Tokelau",
+    ),
+    zone(
+        "Kiritimati",
+        "Pacific/Kiritimati",
+        "<+14>-14",
+        "Line Islands",
+    ),
+    zone(
+        "American Samoa",
+        "Pacific/Pago_Pago",
+        "SST11",
+        "Pago Pago, Niue, Midway",
+    ),
+    zone(
+        "Tahiti, Cook Islands",
+        "Pacific/Tahiti",
+        "<-10>10",
+        "Papeete, Rarotonga",
+    ),
+    zone(
+        "Marquesas Islands",
+        "Pacific/Marquesas",
+        "<-0930>9:30",
+        "Nuku Hiva",
+    ),
+    zone("Gambier Islands", "Pacific/Gambier", "<-09>9", "Mangareva"),
+    zone("Pitcairn Islands", "Pacific/Pitcairn", "<-08>8", ""),
 ];
 
 /// How many values the setting has.
@@ -395,6 +590,11 @@ impl Zone {
     /// The same in the words of POSIX, for a program with a clock of its own.
     pub fn line(&self) -> &'static str {
         self.line
+    }
+
+    /// Its name for a browser.
+    pub fn id(&self) -> &'static str {
+        self.id
     }
 
     /// Where it is, and what the time that is there now does not show.

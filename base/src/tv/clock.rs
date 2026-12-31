@@ -180,6 +180,24 @@ impl Tv {
         (hours, line)
     }
 
+    /// The zone for the pages of an app, by its name in the zone database, which is all that the browsers
+    /// know. Without a zone there is none, and a page has UTC.
+    ///
+    /// Clocks that stay the same all year by the owner's choice have a name too, unless they are not a
+    /// whole number of hours from UTC. Then the page changes its clocks as the place does.
+    pub fn zone_for_pages(&self) -> Option<String> {
+        let zone = self.zone()?;
+        let fixed = match self.daylight() {
+            Daylight::Auto => return Some(zone.id().into()),
+            fixed => zone.rule()?.ahead(0, fixed),
+        };
+        Some(match (fixed / 3600, fixed % 3600) {
+            // These names count the hours to UTC, so the sign is the other one.
+            (hours, 0) => format!("Etc/GMT{:+}", -hours.min(14)),
+            _ => zone.id().into(),
+        })
+    }
+
     /// The day where the TV is, or why there is none.
     pub(crate) fn date(&self) -> String {
         let Some(zone) = self.zone() else {

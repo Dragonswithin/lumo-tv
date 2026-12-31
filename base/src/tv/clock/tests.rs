@@ -108,6 +108,24 @@ fn a_tv_that_looks_switched_off_keeps_its_clock() {
 }
 
 #[test]
+fn a_page_gets_the_zone_by_its_name() {
+    let name = |settings: &str| tv(settings, None).0.zone_for_pages();
+    assert_eq!(name(""), None);
+    assert_eq!(name(ZONE).as_deref(), Some("America/Los_Angeles"));
+    for (place, daylight, expected) in [
+        ("Pacific Time", "On", "Etc/GMT+7"),
+        ("Pacific Time", "Off", "Etc/GMT+8"),
+        ("Paris, Berlin, Madrid", "On", "Etc/GMT-2"),
+        ("London, Dublin", "Off", "Etc/GMT+0"),
+        ("Delhi, Mumbai", "Off", "Asia/Kolkata"),
+        ("Kiritimati", "On", "Etc/GMT-14"),
+    ] {
+        let text = format!("timezone = {place}\ndaylight_savings_time = {daylight}\n");
+        assert_eq!(name(&text).as_deref(), Some(expected), "{place}");
+    }
+}
+
+#[test]
 fn a_program_gets_the_clock_in_the_words_of_posix() {
     let line = |settings: &str| tv(settings, None).0.clock_for_programs();
     assert_eq!(line(""), ("12", "UTC0".into()));

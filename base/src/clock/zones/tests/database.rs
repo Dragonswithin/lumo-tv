@@ -188,6 +188,14 @@ fn every_place_has_a_row_with_its_clock() {
         }
     }
     assert_eq!(without, WITHOUT.map(|(name, _)| name));
+    // So does the place that a browser hears of. For Cuba and Gaza it is the place itself.
+    for (_, zone, clock) in &rows {
+        if without.contains(&zone.id()) {
+            continue;
+        }
+        let file = Path::new(env!("OUT_DIR")).join("zones").join(zone.id());
+        assert!(read(&file) == *clock, "{} for {}", zone.id(), zone.name);
+    }
     // A town that a row names is one of those with its clock.
     let towns: BTreeMap<_, _> = places
         .iter()

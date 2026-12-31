@@ -669,8 +669,8 @@ impl<'a> Store<'a> {
             }
         }
         // The base's socket for films, and what its player learned after the first ones. An engine
-        // that knows none ignores both.
-        for name in ["LUMO_WEB_MOVIE", "LUMO_WEB_MOVIE_ALSO"] {
+        // that knows none ignores both. TZ is the TV's time zone, for the pages.
+        for name in ["LUMO_WEB_MOVIE", "LUMO_WEB_MOVIE_ALSO", "TZ"] {
             if let Some(value) = std::env::var_os(name) {
                 launch.env(name, value);
             }

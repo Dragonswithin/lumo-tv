@@ -286,12 +286,13 @@ impl Player {
         let events = self.events.clone();
         let chips = self.is_streaming.then(|| self.chips.clone());
         let may_close_itself = tv.may_close_itself();
+        let zone = tv.zone_for_pages();
         let task = thread::Builder::new()
             .name("web visit".into())
             .spawn(move || {
                 let end = match chips {
-                    Some(chips) => streaming::visit(&events, chips, ticket, &name, keys),
-                    None => visit(&events, ticket, &name, keys, may_close_itself),
+                    Some(chips) => streaming::visit(&events, chips, ticket, (&name, zone), keys),
+                    None => visit(&events, ticket, (&name, zone), keys, may_close_itself),
                 };
                 let is_over = end.unwrap_or(false);
                 let _ = events.send(super::Event::Web(Event::Closed(ticket, is_over)));
@@ -313,11 +314,12 @@ fn learned() -> &'static str {
 }
 
 /// Stay with the app until its end. True if somebody has left it or it has closed itself. Only an app
-/// of the streaming list may do that, so the end of any other one is a failure.
+/// of the streaming list may do that, so the end of any other one is a failure. Its pages have the
+/// clocks of `zone`, see `Tv::zone_for_pages`.
 fn visit(
     events: &Sender<super::Event>,
     ticket: u64,
-    id: &str,
+    (id, zone): (&str, Option<String>),
     keys: Visit,
     may_close_itself: bool,
 ) -> io::Result<bool> {
@@ -340,6 +342,7 @@ fn visit(
         .env("LUMO_WEB_MOVIE_ALSO", learned())
         .env("LUMO_WEB_REGIONS", "1")
         .env("LUMO_WEB_MOTION", "1")
+        .envs(zone.map(|zone| ("TZ", zone)))
         .current_dir("/")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

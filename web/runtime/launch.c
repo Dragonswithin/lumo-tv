@@ -5,6 +5,7 @@
 #include "films.h"
 #include "graphics.h"
 #include "service.h"
+#include "zone.h"
 #ifdef LUMO_MEDIA_TEST
 #include "../gpu/tests/gst/fixture.h"
 #endif
@@ -111,7 +112,7 @@ static int start(int role, int online, int login) {
                    "FONTCONFIG_FILE=/fonts.conf",
                    "PATH=/usr/bin:/bin",
                    "LC_ALL=C",
-                   "TZ=UTC",
+                   zone,
                    "GIO_USE_TLS=gnutls",
                    // The usual ciphers without AES-256-GCM, and ChaCha20 first. This processor has no
                    // instructions for AES, and most servers insist on AES-256-GCM if they see it.
@@ -472,6 +473,8 @@ static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
     }
     if (films && role != NET)
         args[k++] = films_also;
+    if (role != NET && zone_is_known())
+        args[k++] = zone;
     args[k++] = NULL;
     char *env[] = {NULL};
     CHECK(execve(args[0], args, env));
@@ -588,6 +591,7 @@ int main(int argc, char **argv) {
         const char *channel = getenv("LUMO_WEB_LOGIN");
         char *door = getenv("LUMO_WEB_MOVIE") ? strdup(getenv("LUMO_WEB_MOVIE")) : NULL;
         films_learn(getenv("LUMO_WEB_MOVIE_ALSO"));
+        zone_learn(getenv("TZ"));
 #ifdef LUMO_MEDIA_TEST
         if (networking || channel || strcmp(application, TEST_APP))
             return 42;
@@ -709,6 +713,8 @@ int main(int argc, char **argv) {
         }
         return result;
     }
+    if (argc > 2 && zone_hear(argv[argc - 1]))
+        argc--;
     if (argc > 2 && films_hear(argv[argc - 1])) {
         films = 1;
         argc--;
