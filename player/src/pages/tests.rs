@@ -159,7 +159,7 @@ fn a_library_keeps_the_order_that_somebody_chose() {
     let (mut visit, films) = open_it(&mut s);
     let button = films.rows.last().unwrap();
     let choices = read(&mut visit, &mut s, &target(button));
-    // Films have no newest episode. The two directions come last.
+    // Films have no newest episode. All fits on one page.
     let ids: Vec<_> = choices.rows.iter().map(|row| row.id.as_str()).collect();
     let by = [
         "by.name",
@@ -168,7 +168,7 @@ fn a_library_keeps_the_order_that_somebody_chose() {
         "by.rating",
         "by.played",
     ];
-    assert_eq!(ids, [&by[..], &["order.up", "order.down"]].concat());
+    assert_eq!(ids, by);
     action(&mut visit, &mut s, "by.added");
     let list = visit.visible.as_ref().unwrap().0.clone();
     let films = read(&mut visit, &mut s, &list);

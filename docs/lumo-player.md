@@ -258,8 +258,8 @@ that says the order, such as **Sort: Name, A to Z**. Press Up from the
 first row and OK. Choose Name, Date Added, Release Date (for a show, when
 it was first on air), Latest Episode (shows only), Community Rating or
 Last Played, then OK. Names begin with A to Z, the others with the newest
-or highest first. Open the page again to turn the direction around. Back
-leaves without a change. The server does the sorting, and the TV keeps
+or highest first. The page shows the direction beside the chosen order,
+and OK on that order turns it around. Back leaves without a change. The server does the sorting, and the TV keeps
 the choice for each library.
 
 ## Mixed libraries

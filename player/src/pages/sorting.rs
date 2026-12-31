@@ -26,9 +26,23 @@ pub(super) fn is_page(name: &str) -> bool {
     name.starts_with(PREFIX)
 }
 
-fn pick(id: &str, title: &str, chosen: bool) -> Row {
-    let note = String::new();
-    Row::new(id, title, Value::Pick { chosen, note })
+/// The chosen order also says its direction.
+fn pick(by: By, sort: Sort) -> Row {
+    let chosen = by == sort.by;
+    let note = if chosen {
+        by.direction(sort.descending)
+    } else {
+        ""
+    };
+    let value = Value::Pick {
+        chosen,
+        note: note.into(),
+    };
+    let row = Row::new(&format!("by.{}", by.id()), by.label(), value);
+    match chosen {
+        true => row.with_help("OK turns the order around."),
+        false => row,
+    }
 }
 
 impl Visit {
@@ -51,15 +65,7 @@ impl Visit {
             ..Page::default()
         };
         let fields = By::ALL.into_iter().filter(|by| shows || *by != By::Latest);
-        page.rows.extend(fields.map(|by| {
-            let id = format!("by.{}", by.id());
-            pick(&id, by.label(), by == sort.by)
-        }));
-        for (id, descending) in [("order.up", false), ("order.down", true)] {
-            let title = sort.by.direction(descending);
-            page.rows
-                .push(pick(id, title, descending == sort.descending));
-        }
+        page.rows.extend(fields.map(|by| pick(by, sort)));
         Ok(page)
     }
 
@@ -67,18 +73,19 @@ impl Visit {
     pub(super) fn choose_sort(&mut self, name: &str, row: &str) -> Result<String> {
         let (library, shows) = self.sortable(name)?;
         let before = self.sort_of(library);
-        let sort = match row {
-            "order.up" | "order.down" => Sort {
-                descending: row == "order.down",
+        let by = By::ALL
+            .into_iter()
+            .filter(|by| shows || *by != By::Latest)
+            .find(|by| row.strip_prefix("by.") == Some(by.id()))
+            .ok_or(STALE)?;
+        // OK on the chosen order turns it around.
+        let sort = if by == before.by {
+            Sort {
+                descending: !before.descending,
                 ..before
-            },
-            _ => By::ALL
-                .into_iter()
-                .filter(|by| shows || *by != By::Latest)
-                .find(|by| row.strip_prefix("by.") == Some(by.id()))
-                // The same field again keeps its direction.
-                .map(|by| if by == before.by { before } else { by.first() })
-                .ok_or(STALE)?,
+            }
+        } else {
+            by.first()
         };
         if sort != before {
             if sort == Sort::default() {

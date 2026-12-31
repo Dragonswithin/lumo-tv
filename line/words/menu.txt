@@ -3919,3 +3919,7 @@ Les meilleurs d’abord
 Lowest First
 Primero lo peor
 Les moins bons d’abord
+
+OK turns the order around.
+Pulse OK para invertir el orden.
+OK inverse l’ordre.
