@@ -29,7 +29,7 @@ pub const CHECK: &str = "webcrypto-check";
 /// The helper's own user. No network rule names it.
 const USER: u32 = 26209;
 /// The maker's libraries that are not in `/lib`.
-pub const LIBRARIES: [&str; 7] = [
+pub const LIBRARIES: [&str; 8] = [
     "libarmorgate.so",
     "libarmorutil.so",
     "librmchannel.so",
@@ -37,13 +37,18 @@ pub const LIBRARIES: [&str; 7] = [
     "libgbus.so",
     "libCPUComm.so",
     "libUtility.so",
+    PROPERTIES,
 ];
+/// `libUtility.so` opens this one while it starts, by its full path in the original's folder. What it
+/// needs itself is in `/lib`.
+const PROPERTIES: &str = "libcutils.so";
 /// Signed by the maker for the sealed part of the chip, which checks that before it runs.
 pub const PROGRAM: &str = "xtask_webcrypto_NativeNf.aload";
 /// Lumo's library, in the extra's folder.
 const OURS: &str = "oem/libwebcrypto.so";
 /// Where the helper finds the files.
 const CHIP: &str = "/system/chip";
+const ORIGINALS: &str = "/system/lib";
 const DEVICES: [&str; 4] = ["armorgate", "hidtvreg", "cpu_comm", "null"];
 
 /// Start the helper in the TV's own view of its files. `connection` is its end of the program's
@@ -96,10 +101,13 @@ fn shut_in(files: &[PathBuf]) -> Result<()> {
     let quiet = libc::MS_NOSUID | libc::MS_NOEXEC;
     let seen = libc::MS_NOSUID | libc::MS_NODEV;
     mount("tmpfs", "/system", "tmpfs", seen, "size=64k,mode=755")?;
-    fs::create_dir(CHIP)?;
+    for folder in [CHIP, ORIGINALS] {
+        fs::create_dir(folder)?;
+    }
     for (path, file) in files.iter().zip(&held) {
         let name = path.file_name().ok_or(ErrorKind::InvalidInput)?;
-        let at = format!("{CHIP}/{}", name.display());
+        let folder = if name == PROPERTIES { ORIGINALS } else { CHIP };
+        let at = format!("{folder}/{}", name.display());
         File::create(&at)?;
         cage::read_only(&format!("/proc/self/fd/{}", file.as_raw_fd()), &at)?;
     }

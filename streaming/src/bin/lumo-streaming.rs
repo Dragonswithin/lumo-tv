@@ -129,6 +129,10 @@ const FIRST: &str = "first";
 const MYSELF: &str = "/proc/self/exe";
 
 fn main() -> ExitCode {
+    // The helpers' users have to get into the folders that are made for them, also after a check from a
+    // login that keeps new files to itself.
+    // SAFETY: the call changes one number of this process.
+    unsafe { libc::umask(0o022) };
     let mut args = std::env::args();
     let name = args.next().unwrap_or_default();
     let args: Vec<_> = args.collect();
@@ -232,8 +236,6 @@ fn show(
     with_amazon: bool,
 ) -> Result<()> {
     watch::watch_for_the_end();
-    // SAFETY: the call changes one number of this process.
-    unsafe { libc::umask(0o022) };
     // Before anything else is open, so that the numbers are free.
     // A trial has no base and no film, but its pages can still ask for a licence. The process for
     // protected films then gets a connection that is closed at the other end.

@@ -347,25 +347,36 @@ struct Chip {
     get: unsafe extern "C" fn(usize, usize, *mut u32, u32) -> u32,
 }
 
+/// Open this library of the maker, for good. With `RTLD_GLOBAL` the ones after it find its functions.
+fn open(folder: &str, library: &str, reach: c_int) -> Result<*mut c_void> {
+    let path = CString::new(format!("{folder}/{library}"))?;
+    // This library has functions with the same names for the program. The maker's have to find their
+    // own ones first.
+    let how = libc::RTLD_NOW | libc::RTLD_DEEPBIND | reach;
+    // SAFETY: the name ends with a 0. The reason is a text of the loader until its next call.
+    unsafe {
+        let library = libc::dlopen(path.as_ptr(), how);
+        if library.is_null() {
+            let why = libc::dlerror();
+            let why = match why.is_null() {
+                true => "a library of the maker does not open".into(),
+                false => CStr::from_ptr(why).to_string_lossy(),
+            };
+            return Err(Error::other(why.into_owned()));
+        }
+        Ok(library)
+    }
+}
+
 /// A function of this library of the maker.
 ///
 /// # Safety
 /// `F` is the type of a function, and the right one for this name.
 unsafe fn find<F>(folder: &str, library: &str, name: &str) -> Result<F> {
-    let path = CString::new(format!("{folder}/{library}"))?;
+    let library = open(folder, library, 0)?;
     let name = CString::new(name)?;
-    // This library has functions with the same names for the program. The maker's have to find their
-    // own ones first.
-    let how = libc::RTLD_NOW | libc::RTLD_DEEPBIND;
-    // SAFETY: both names end with a 0, and the library stays open.
-    let found: *mut c_void = unsafe {
-        let library = libc::dlopen(path.as_ptr(), how);
-        if library.is_null() {
-            std::ptr::null_mut()
-        } else {
-            libc::dlsym(library, name.as_ptr())
-        }
-    };
+    // SAFETY: the name ends with a 0, and the library stays open.
+    let found: *mut c_void = unsafe { libc::dlsym(library, name.as_ptr()) };
     if found.is_null() {
         return Err(Error::other(format!("no {}", name.to_string_lossy())));
     }
@@ -379,6 +390,11 @@ impl Chip {
         const LLAD: &str = "libllad.so";
         const CHANNEL: &str = "librmchannel.so";
         const MEMORY: &str = "libCPUComm.so";
+        // The library of the channel uses functions of these without naming them all. The original's
+        // program is linked with every one, so there they are always found.
+        for library in ["libarmorutil.so", LLAD, "libgbus.so"] {
+            open(folder, library, libc::RTLD_GLOBAL)?;
+        }
         // SAFETY: each type is what the program passes to this name.
         unsafe {
             let llad_open: unsafe extern "C" fn(*const c_char) -> usize =
