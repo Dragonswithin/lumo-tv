@@ -383,12 +383,14 @@ comes from the list that the TV's first system downloaded, which the cleaner now
 [streaming_addresses.py](../tools/streaming_addresses.py) takes the addresses out of the owner's saved
 copy, before `tools/streaming_put.sh` brings the folder. A service without an address stays hidden.
 
-[The list](../streaming/apps) has 95 services for this engine, as seen on a PC on December 31, 2026.
+[The list](../streaming/apps) has 107 services for this engine, as seen on a PC on December 31, 2026.
 None of them has run on the TV yet.
 
-- **35 play** a film, a live channel, radio or a game without an account.
-- **60 open** their first page, their sign-in or their terms. In 54 of them the arrows work there. The
-  other six, Amazon Music, Blackdove, CNN, Passionflix, PBS and ZEE5, only have one button or a code for
+- **43 play** a film, a live channel, radio or a game without an account. Of Screambox and RetroCrush
+  only the live channel does.
+- **64 open** their first page, their sign-in, their terms or the menu of a game. In 56 of them the
+  arrows work there. In Pixel Dash and Family Feud Game nobody has tried them. The other six,
+  Amazon Music, Blackdove, CNN, Passionflix, PBS and ZEE5, only have one button or a code for
   a phone, so there was nothing for the arrows to do. What comes after an account, terms or an age is
   not known, because only the person at the TV can answer that. Their films may be protected, and then
   this engine can't show them.
@@ -396,12 +398,15 @@ None of them has run on the TV yet.
 Not in the list are services that refuse, have ended or stop with an error here, and those with
 protected films, which need the TV's own browser.
 
-FilmRise, HappyKids, CoComelon, LEGO TV, Bally Sports, Fawesome, Fandor and RetroCrush are drawn with
-[WebGL](#webgl). They stay hidden until the engine has it.
+FilmRise, HappyKids, CoComelon, LEGO TV, Bally Sports, Fawesome, Fandor, RetroCrush, Bob Ross, The
+Archive, Midnight Pulp, Screambox, TuneIn, Pixel Dash and Family Feud Game are drawn with [WebGL](#webgl). They stay hidden until the engine has it.
+
+TuneIn, Stingray Karaoke, Curiosity Stream, Filmzie, PAC-MAN and the other games need an engine whose
+WebKit lets the timers of a page run while it draws. Without that they stop at their logo.
 
 ### WebGL
 
-About 25 streaming apps draw their whole menu with WebGL and show nothing without it. 21 of them are
+About 30 streaming apps draw their whole menu with WebGL and show nothing without it. 28 of them are
 in [the list](../streaming/apps). With `"webgl":true` there, and only then, the process of the page
 may use the TV's graphics chip:
 

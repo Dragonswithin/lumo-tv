@@ -126,3 +126,15 @@
 {"id":"fox-local","name":"FOX LOCAL","number":"266","browser":"lumo","size":"1920x1080"}
 {"id":"cnbc","name":"CNBC","number":"426","browser":"lumo","size":"1920x1080"}
 {"id":"sensical","name":"Sensical","number":"148","browser":"lumo","size":"1920x1080"}
+{"id":"tunein","name":"TuneIn","number":"325","browser":"lumo","size":"1920x1080","webgl":true}
+{"id":"stingray-karaoke","name":"Stingray Karaoke","number":"382","browser":"lumo","size":"1920x1080"}
+{"id":"curiosity-stream","name":"Curiosity Stream","number":"12","browser":"lumo","size":"1920x1080"}
+{"id":"filmzie","name":"Filmzie","number":"233","browser":"lumo","size":"1920x1080"}
+{"id":"pac-man","name":"PAC-MAN","number":"645","browser":"lumo"}
+{"id":"pixel-dash","name":"Pixel Dash","number":"647","browser":"lumo","webgl":true}
+{"id":"family-feud-game","name":"Family Feud Game","number":"644","browser":"lumo","webgl":true}
+{"id":"free-games","name":"Free Games","number":"104","browser":"lumo"}
+{"id":"bob-ross","name":"Bob Ross","number":"106","browser":"lumo","webgl":true}
+{"id":"the-archive","name":"The Archive","number":"577","browser":"lumo","webgl":true}
+{"id":"midnight-pulp","name":"Midnight Pulp","number":"274","browser":"lumo","webgl":true}
+{"id":"screambox","name":"Screambox","number":"155","browser":"lumo","webgl":true}
