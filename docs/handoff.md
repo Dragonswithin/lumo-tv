@@ -1,12 +1,14 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed** `9aa2726e6e5c` for `def49b8095b7`, with the same Web Engine `6e339987bf8d`. Built from `ce4c60fa`.
-Only for the reference TV, because it has Add a Phone. It takes the place of `da87d665e288`, which was never installed.
+**Installed and kept** `9aa2726e6e5c` with Web Engine `6e339987bf8d`, December 30, 2026, 18:32 PST. Built from `ce4c60fa`.
+The release before it is `def49b8095b7`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.1 s after the start.
+Only for the reference TV, because it has Add a Phone. It took the place of `da87d665e288`, which was never installed.
+**Not seen on the TV yet:** the owner's episode of 1920x804, and Player's long lists and their order with a real server.
 In a closed guest the package's own programs opened HDMI-5, paired a virtual phone and played a film with such dots from USB in Player, with
 pause, a jump and the end. The desktop part [passed with `da87d665e288`](desktop.md) and is the same here. Both guests started
-directly with the new version, so the update from `def49b8095b7` itself has only been checked with `release.py --plan-update`.
-Player's new lists have not run in a guest or with a real server. On the page for the order, one choice is below the fold until `2b5e6d63`.
+directly with the new version. The update from `def49b8095b7` ran on the TV without a retry.
+Player's new lists have not run in a guest. On the page for the order, one choice is below the fold until `2b5e6d63`.
 New since `def49b8095b7`:
 
 - [Films whose dots are not square](changes/player-install.md#a-film-whose-dots-are-not-square) play. The owner's episode of 1920x804 was refused before.
@@ -18,7 +20,7 @@ New since `def49b8095b7`:
 Base, Player and Phone Control changed, and `lumo-desktop` was added. The starter differs only in shared code for very long
 answers, which it never sends. Everything else is byte for byte as installed.
 
-**Installed and kept** `def49b8095b7` with Web Engine `6e339987bf8d`, December 30, 2026, 17:03 PST. Built from `42f6eda0`.
+**Replaced** `def49b8095b7` with the same Web Engine, on the TV from 17:03 to 18:31 PST on December 30, 2026. Built from `42f6eda0`.
 The release before it is `2bed783b341e`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.0 s after the start.
 Only for the reference TV: the owner allows Add a Phone in its builds (`897e67fc`).
 **Not seen on the TV yet:** whether HDMI-5 answers a computer that starts beside another input (`051b`), the owner's Bluetooth keyboard,
