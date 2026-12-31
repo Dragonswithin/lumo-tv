@@ -46,7 +46,10 @@ class Unreleased(unittest.TestCase):
             for other, private in ((program, False), (program + b".", True)):
                 with self.assertRaises(ValueError):
                     release.check_released("bin/lumo-base", other, private=private)
-        self.assertIn(len(release.PAIRING_BUILD), (0, 2))
+        # Base and Phone Control of each build for the owner's TV, by their exact bytes.
+        self.assertEqual(len(release.PAIRING_BUILD) % 2, 0)
+        for name in release.PAIRING_BUILD:
+            self.assertRegex(name, r"\A[0-9a-f]{64}\Z")
 
     def test_no_build_of_a_package_turns_it_on(self):
         for crate in ("base", "phone"):

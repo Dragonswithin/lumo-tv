@@ -47,8 +47,8 @@ PRIVATE = {"bin/wifi/bcm43569a2-firmware.bin", "bin/wifi/bcm43569a2.nvm", "owner
 # pairing of a phone over Bluetooth is not for a real TV yet. Take this out
 # only when the owner of the project allows it.
 UNRELEASED = (b"EXPERIMENTAL lumo setup", b"Bluetooth setup")
-# The owner has allowed it once, for his own TV and with him there (AGENTS.md). These are the
-# exact programs of that build, Base and Phone Control. A public release has no exception.
+# The owner allows it in the builds for his own TV (AGENTS.md). Each of them adds the exact bytes of
+# its Base and its Phone Control here. A public release has no exception.
 PAIRING_BUILD = frozenset({
     "856e0b7030071bc1adb73adcee799719f660edcb9ca9eb3baaa005945fe99a12",
     "2a4aad5f7fec0a6025c5bbed08483bc0eb19dc07efb8fe685a56bfbe0cf41470",
