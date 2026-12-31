@@ -2,11 +2,16 @@
 <!-- Eight SVG filters over a picture with dark tones and half transparent parts, to compare webkit-filters.patch with the library
      without it. The first changes only alpha: there the circle over the tones is now mixed as without a filter. The other seven
      have to stay the same to the last bit. The second and third have the same matrix in linearRGB and in sRGB, and have to
-     differ. With #still nothing else happens, for a comparison. Otherwise after two seconds a hole moves
-     through a cover of the whole page, an inverted matte as Lottie makes it, for five seconds. window.says then has the
-     number of pictures in that time, which the patch raises. -->
+     differ. At the bottom are two strips with the first filter. The left one opens after a second, and then both have to be
+     the same: what was filtered for the narrow one is not enough any more. With #still nothing else happens, for a
+     comparison. Otherwise after two seconds a hole moves through a cover of the whole page, an inverted matte as Lottie
+     makes it, for five seconds. window.says then has the number of pictures in that time, which the patch raises. With
+     #small the cover is a small part of the page, and the filter in its mask still has the size of the page, as in the opening
+     animation of Plex. -->
 <meta charset="utf-8">
-<style>body { margin: 0; background: #234 } svg { position: absolute; left: 0; top: 0; width: 100%; height: 100% }</style>
+<style>body { margin: 0; background: #234 } svg { position: absolute; left: 0; top: 0; width: 100%; height: 100% }
+.strip { position: absolute; left: 60px; top: 970px; width: 400px; height: 110px; overflow: hidden } .strip + .strip { left: 525px }
+.strip svg { width: 400px; height: 360px }</style>
 <svg viewBox="0 0 1920 1080" id="page">
   <defs>
     <linearGradient id="tones"><stop offset="0" stop-color="#000"/><stop offset=".4" stop-color="#241408"/><stop offset=".7" stop-color="#c04020"/><stop offset="1" stop-color="#ffe0a0"/></linearGradient>
@@ -23,12 +28,16 @@
     <mask id="matte" mask-type="alpha"><g filter="url(#turn)"><rect width="1920" height="1080" fill="#fff" opacity="0"/><circle id="hole" cx="-300" cy="540" r="260"/></g></mask>
   </defs>
 </svg>
+<div class="strip" id="opens" style="width: 40px"><svg><g filter="url(#f0)"><use href="#picture"/></g></svg></div>
+<div class="strip"><svg><g filter="url(#f0)"><use href="#picture"/></g></svg></div>
 <script>
 const page = document.getElementById("page"), add = text => page.insertAdjacentHTML("beforeend", text);
 window.says = [];
 for (let n = 0; n < 8; n++) add(`<g transform="translate(${60 + n % 4 * 465} ${90 + (n >> 2) * 480})"><g filter="url(#f${n})"><use href="#picture"/></g></g>`);
+setTimeout(() => { document.getElementById("opens").style.width = ""; }, 1000);
 if (!location.hash.includes("still")) setTimeout(() => {
-  add('<g mask="url(#matte)"><rect width="1920" height="1080" fill="#101820"/></g>');
+  const cover = location.hash.includes("small") ? 'x="900" y="480" width="130" height="130"' : 'width="1920" height="1080"';
+  add(`<g mask="url(#matte)"><rect ${cover} fill="#101820"/></g>`);
   const hole = document.getElementById("hole"), begin = performance.now();
   let pictures = 0;
   requestAnimationFrame(function step() {

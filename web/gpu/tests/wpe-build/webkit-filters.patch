@@ -11,6 +11,9 @@ the opening animation of Plex took two thirds of the processor time until its st
 * A filter with nothing but SourceGraphic and feComponentTransfer with feFuncA stays in sRGB from its source to its
   result. Alpha is the same number in every color space.
 * Half transparent parts of its source that lie over each other are now mixed in sRGB, as they are without a filter.
+* Such a filter also paints only what its context can show, because each pixel of its result comes from the same one of its
+  source. The masks in the animation of Plex are about 130 x 130 pixels, but the filters inside them have 3840 x 2160. If a
+  later context shows more, the filter is painted again. At an edge that is cut off, a curve can differ by 2 of 255.
 * Every other filter works as before, to the last bit.
 
 Tried with test_filters.html.
@@ -72,17 +75,75 @@ Tried with test_filters.html.
      if (!result)
 --- a/Source/WebCore/rendering/svg/legacy/LegacyRenderSVGResourceFilter.cpp
 +++ b/Source/WebCore/rendering/svg/legacy/LegacyRenderSVGResourceFilter.cpp
-@@ -149,6 +149,10 @@
+@@ -75,6 +75,15 @@
+     }
+ }
+ 
++#if USE(SKIA)
++// The part of a filter's source that this context can show. Without any, all of it.
++static FloatRect visibleImageRect(const FloatRect& wholeImageRect, const GraphicsContext& context)
++{
++    auto rect = intersection(wholeImageRect, context.clipBounds());
++    return rect.isEmpty() ? wholeImageRect : rect;
++}
++#endif
++
+ auto LegacyRenderSVGResourceFilter::applyResource(RenderElement& renderer, const Style::ComputedStyle&, GraphicsContext*& context, OptionSet<RenderSVGResourceMode> resourceMode) -> OptionSet<ApplyResult>
+ {
+     ASSERT(context);
+@@ -90,11 +99,20 @@
+         }
+         
+         ASSERT(filterData->targetSwitcher);
+-        if (filterData->targetSwitcher->hasSourceImage())
+-            return { };
++#if USE(SKIA)
++        // It can have been built for a context that shows less than this one.
++        bool showsMore = filterData->state == FilterData::Built && !filterData->sourceImageRect.contains(visibleImageRect(filterData->wholeImageRect, *context));
++#else
++        bool showsMore = false;
++#endif
++        if (!showsMore) {
++            if (filterData->targetSwitcher->hasSourceImage())
++                return { };
+ 
+-        filterData->targetSwitcher->beginDrawSourceImage(*context);
+-        return { ApplyResult::ResourceApplied };
++            filterData->targetSwitcher->beginDrawSourceImage(*context);
++            return { ApplyResult::ResourceApplied };
++        }
++        m_rendererFilterDataMap.remove(it);
+     }
+ 
+     auto addResult = m_rendererFilterDataMap.set(renderer, makeUnique<FilterData>());
+@@ -149,6 +167,14 @@
  #else
      auto colorSpace = DestinationColorSpace::LinearSRGB();
  #endif
 +#if USE(SKIA)
-+    if (filterData->filter->changesOnlyAlpha())
++    filterData->wholeImageRect = filterData->sourceImageRect;
++    if (filterData->filter->changesOnlyAlpha()) {
 +        colorSpace = DestinationColorSpace::SRGB();
++        // Each pixel of the result comes from the same one of the source.
++        filterData->sourceImageRect = visibleImageRect(filterData->wholeImageRect, *context);
++    }
 +#endif
  
      auto& results = protect(filterData->filter)->ensureResults([&]() {
          return makeUnique<FilterResults>();
+--- a/Source/WebCore/rendering/svg/legacy/LegacyRenderSVGResourceFilter.h
++++ b/Source/WebCore/rendering/svg/legacy/LegacyRenderSVGResourceFilter.h
+@@ -49,6 +49,10 @@
+ 
+     std::unique_ptr<GraphicsContextSwitcher> targetSwitcher;
+     FloatRect sourceImageRect;
++#if USE(SKIA)
++    // All that a context without a clip needs. The rectangle above can be a part of it.
++    FloatRect wholeImageRect;
++#endif
+ 
+     GraphicsContext* savedContext { nullptr };
+     FilterDataState state { PaintingSource };
 --- a/Source/WebCore/svg/graphics/filters/SVGFilterRenderer.cpp
 +++ b/Source/WebCore/svg/graphics/filters/SVGFilterRenderer.cpp
 @@ -24,6 +24,7 @@

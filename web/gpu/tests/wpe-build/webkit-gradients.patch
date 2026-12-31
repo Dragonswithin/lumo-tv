@@ -1,0 +1,155 @@
+Keep the finished picture of a large CSS gradient while it is painted again and again.
+
+Applies to WPE WebKit 2.54.6 after webkit-filters.patch, as listed in prepare.py.
+When the processor paints, it calculates the color of a gradient for every pixel, and again whenever anything in front of
+it changes. Plex has four gradients behind its rows, each as large as the screen. On the TV painting took about 60 % of the
+main thread while the page filled, most of it for them. WebKit already keeps the picture of a gradient that repeats as a pattern. This
+does the same for one that is painted once, in the resolution of the screen and pixel upon pixel.
+
+* Only from 512 x 512 pixels of the screen on, and only when it has been painted once over its whole area. One that is painted only
+  once takes no more time or memory than before.
+* Not on the graphics chip, and not if it is turned, distorted or between two pixels.
+* All pictures together have at most the size of six screens of 1920 x 1080, 50 MB. WebKit drops each ten seconds
+  after its gradient was painted last. It was three seconds, but on a slow processor one picture of the page can
+  take as long. Then each picture began anew.
+* The colors are the same but for the rounding of the opacity, 1 of 255.
+
+Tried with test_gradients.html.
+
+--- a/Source/WebCore/platform/graphics/GradientImage.cpp
++++ b/Source/WebCore/platform/graphics/GradientImage.cpp
+@@ -29,6 +29,7 @@
+ #include "Gradient.h"
+ #include "GraphicsContext.h"
+ #include "ImageBuffer.h"
++#include <cmath>
+ 
+ namespace WebCore {
+ 
+@@ -38,7 +39,70 @@
+     setContainerSize(size);
+ }
+ 
+-GradientImage::~GradientImage() = default;
++#if USE(SKIA)
++// How many pixels the finished pictures of all gradients have, and six screens as their limit, 50 MB.
++static float areaOfPictures;
++static constexpr float largestAreaOfPictures = 6 * 1920 * 1080;
++#endif
++
++GradientImage::~GradientImage()
++{
++#if USE(SKIA)
++    dropPicture();
++#endif
++}
++
++#if USE(SKIA)
++void GradientImage::dropPicture()
++{
++    if (std::exchange(m_picture, nullptr))
++        areaOfPictures -= m_pictureArea;
++}
++
++// The processor calculates the color of a gradient for every pixel, each time. Pages that lay gradients over the
++// whole screen spend most of their time on that while anything changes in front of them. A finished picture only has
++// to be laid over what is there. It is made when the gradient has been painted once over its whole area, so one that
++// is painted only once needs no more time or memory than before. The page's style drops this object when nobody has
++// painted it for ten seconds.
++RefPtr<ImageBuffer> GradientImage::pictureIfWorthwhile(GraphicsContext& context)
++{
++    static constexpr float largeArea = 512 * 512;
++
++    // Only pixel upon pixel is it the same, so it has the resolution of the page on the screen.
++    auto transform = context.getCTM(GraphicsContext::DefinitelyIncludeDeviceScale);
++    float scale = transform.a();
++    auto isWhole = [](double value) {
++        return value == std::trunc(value);
++    };
++    if (scale <= 0 || transform.d() != scale || transform.b() || transform.c() || !isWhole(transform.e()) || !isWhole(transform.f())
++        || !isWhole(size().width() * scale) || !isWhole(size().height() * scale))
++        return nullptr;
++
++    auto area = size().area() * scale * scale;
++    if (area < largeArea || context.renderingMode() != RenderingMode::Unaccelerated || context.colorSpace() != DestinationColorSpace::SRGB())
++        return nullptr;
++
++    if (m_picture && m_picture->logicalSize() == size() && m_picture->resolutionScale() == scale)
++        return m_picture;
++    dropPicture();
++
++    if (m_paintedArea < area) {
++        m_paintedArea += intersection(FloatRect(FloatPoint(), size()), context.clipBounds()).area() * scale * scale;
++        return nullptr;
++    }
++
++    if (areaOfPictures + area > largestAreaOfPictures)
++        return nullptr;
++
++    m_picture = context.createImageBuffer(size(), scale, DestinationColorSpace::SRGB(), RenderingMode::Unaccelerated);
++    if (m_picture) {
++        m_pictureArea = area;
++        areaOfPictures += area;
++        m_picture->context().fillRect(FloatRect(FloatPoint(), size()), m_gradient.get());
++    }
++    return m_picture;
++}
++#endif
+ 
+ ImageDrawResult GradientImage::draw(GraphicsContext& destContext, const FloatRect& destRect, const FloatRect& srcRect, ImagePaintingOptions options)
+ {
+@@ -49,6 +113,12 @@
+     if (destRect.size() != srcRect.size())
+         destContext.scale(destRect.size() / srcRect.size());
+     destContext.translate(-srcRect.location());
++#if USE(SKIA)
++    if (RefPtr picture = pictureIfWorthwhile(destContext)) {
++        destContext.drawImageBuffer(*picture, FloatPoint(), { options.compositeOperator(), options.blendMode() });
++        return ImageDrawResult::DidDraw;
++    }
++#endif
+     destContext.fillRect(FloatRect(FloatPoint(), size()), m_gradient.get());
+     return ImageDrawResult::DidDraw;
+ }
+--- a/Source/WebCore/platform/graphics/GradientImage.h
++++ b/Source/WebCore/platform/graphics/GradientImage.h
+@@ -50,12 +50,22 @@
+     void drawPattern(GraphicsContext&, const FloatRect& destRect, const FloatRect& srcRect, const AffineTransform& patternTransform, const FloatPoint& phase, const FloatSize& spacing, ImagePaintingOptions = { }) final;
+     bool isGradientImage() const final { return true; }
+     void dump(WTF::TextStream&) const final;
+-    
++#if USE(SKIA)
++    RefPtr<ImageBuffer> pictureIfWorthwhile(GraphicsContext&);
++    void dropPicture();
++#endif
++
+     const Ref<Gradient> m_gradient;
+     RefPtr<ImageBuffer> m_cachedImage;
+     FloatSize m_cachedAdjustedSize;
+     unsigned m_cachedGeneratorHash { 0 };
+     FloatSize m_cachedScaleFactor;
++#if USE(SKIA)
++    // All of a large gradient in the resolution of the screen, its pixels, and how many were painted before there was one.
++    RefPtr<ImageBuffer> m_picture;
++    float m_pictureArea { 0 };
++    float m_paintedArea { 0 };
++#endif
+ };
+ 
+ }
+--- a/Source/WebCore/style/values/images/kinds/StyleGeneratedImage.cpp
++++ b/Source/WebCore/style/values/images/kinds/StyleGeneratedImage.cpp
+@@ -35,7 +35,13 @@
+ namespace WebCore {
+ namespace Style {
+ 
++#if USE(SKIA)
++// A slow processor can take three seconds for one picture of the page. What it calculated for this one has to be there
++// for the next.
++static constexpr auto timeToKeepCachedGeneratedImages = 10_s;
++#else
+ static constexpr auto timeToKeepCachedGeneratedImages = 3_s;
++#endif
+ 
+ // MARK: - CachedGeneratedImage
+ 

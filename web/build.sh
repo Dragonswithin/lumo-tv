@@ -99,7 +99,7 @@ if [[ -v LUMO_WPE_PLATFORM ]]; then
     done
     (cd "$root" && sha256sum web/{dependencies.lock,fetch.py,movie/webkit.patch,movie/webkit-vision.patch} \
         "$recipe"/{arm.cmake,build.sh,configure.sh,environment.sh,prepare.py,stage.sh} \
-        "$recipe"/webkit-{network,loopback,timers,layers,supply,filters,webgl}.patch) \
+        "$recipe"/webkit-{network,loopback,timers,layers,supply,filters,gradients,webgl}.patch) \
         >support/wpe-recipe.sha256
     files+=(wpe-recipe.sha256)
 fi

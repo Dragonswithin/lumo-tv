@@ -26,7 +26,8 @@ PATCHES = {
     HERE / "webkit-timers.patch": "1375117363a3f47858af2cf4ef45059cb7341485617a038b67cfc72ce2f13182",
     HERE / "webkit-layers.patch": "cb5d471d7f922234a7b8ccf94c28e1d318ad0b3013e1d6c59be6a4d957399c8d",
     HERE / "webkit-supply.patch": "e8d143c67112a291625801257e08bb3cd543f1617ac0adaa505a18f87238da20",
-    HERE / "webkit-filters.patch": "fb3b4fb4753d813e1da0b00632b7a835367e7fad2bcc6a2bb1cd907308fdfc3c",
+    HERE / "webkit-filters.patch": "69ba81332e0a7c0848cc0b1a95fb8333480b93e74111b8d3fa6a1a6d4850a047",
+    HERE / "webkit-gradients.patch": "d126a82ffd343bc5aa63df8daca195780cd09dc89fd53bae6bffc1ba92093af8",
     HERE / "webkit-webgl.patch": "fe4eb8d64d766fe1f87bf6f21c39fd05640e03b3c0c2a03a1ce64561c3b3d4c4",
 }
 

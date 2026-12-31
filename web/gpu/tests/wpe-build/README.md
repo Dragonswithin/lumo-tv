@@ -12,7 +12,7 @@ Engine. The TV still has the ones before.
 
 | | On the TV in engine `1f6ad788b166` | Next |
 | --- | --- | --- |
-| Library, WPE WebKit 2.54.6 | `39709566…` | `d6bdbf45…` |
+| Library, WPE WebKit 2.54.6 | `39709566…` | `dbe4fb28…` |
 | Debian's `find-gstreamer.patch` | yes | yes |
 | [webkit.patch](../../../movie/webkit.patch), films | yes | yes |
 | [webkit-vision.patch](../../../movie/webkit-vision.patch), limit of Dolby Vision profile 5 | yes | yes |
@@ -21,7 +21,8 @@ Engine. The TV still has the ones before.
 | [webkit-timers.patch](webkit-timers.patch), the timers of a page run while it draws without a pause, tried with [test_timers.html](test_timers.html) | no | yes |
 | [webkit-layers.patch](webkit-layers.patch), a page with elements behind each other and a video goes on, tried with [test_layers.html](test_layers.html) | no | yes |
 | [webkit-supply.patch](webkit-supply.patch), a film goes on while a script of its page takes up to 2 s, tried with [test_supply.html](test_supply.html) | no | yes |
-| [webkit-filters.patch](webkit-filters.patch), an SVG filter that changes only alpha paints without converting colors, tried with [test_filters.html](test_filters.html) | no | yes |
+| [webkit-filters.patch](webkit-filters.patch), an SVG filter that changes only alpha paints without converting colors, and only what can be seen, tried with [test_filters.html](test_filters.html) | no | yes |
+| [webkit-gradients.patch](webkit-gradients.patch), a large gradient that is painted again and again is calculated once, tried with [test_gradients.html](test_gradients.html) | no | yes |
 | WebGL with [webkit-webgl.patch](webkit-webgl.patch), which the viewer turns on [for some apps](../../../README.md#webgl) only | no | yes |
 | Drawing with the NEON instructions of the processor | yes | yes |
 
@@ -47,7 +48,13 @@ picture is lost if the base has none of the replaced ones.
 
 **SVG filters.** With [test_filters.html](test_filters.html) under an emulated Cortex-A9, a picture of the
 moving matte took 12.3 s without webkit-filters.patch and 3.9 s with it. The seven filters that
-change colors gave the same picture to the last bit.
+change colors gave the same picture to the last bit. In the opening animation of Plex, the filters in the
+masks have 3840 × 2160 pixels and the masks about 130 × 130. A picture of it took 12.5 s before the patch
+left out what nobody sees, and 0.11 s with that.
+
+**Gradients.** With [test_gradients.html](test_gradients.html) under the same processor, four gradients
+as large as the page gave 5 pictures in 10 s without webkit-gradients.patch and 155 with it, and at half its
+speed 2 and 35. In the still page, 23 pixels differed, each by 1 of 255.
 
 **No JIT.** WebKit's configuration has the JIT on by default for ARMv7, and [configure.sh](configure.sh)
 leaves it so. But `Source/WTF/wtf/PlatformEnable.h` of 2.54.6 turns `ENABLE_JIT` and `ENABLE_DFG_JIT` off

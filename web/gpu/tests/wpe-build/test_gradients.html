@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- Large gradients that are painted again and again, to try webkit-gradients.patch.
+     As it is, four shades lie over the whole page, as behind the rows of Plex, and something in front of them changes for ten
+     seconds. window.says then has the number of pictures in that time, which the patch raises.
+     With #still there are boxes instead: a plain one, one with round corners, one that is half transparent, one between two pixels, a
+     turned one, and one whose gradient is larger than the box. After three seconds all are painted again
+     twenty times without any change. A picture from before that and one from after it have to be the same. -->
+<meta charset="utf-8">
+<style>
+body { margin: 0; background: #183040; overflow: hidden } body > div { position: absolute }
+.shade, #front { inset: 0 } #front { border: 1px solid #183040 } .box { width: 600px; height: 500px }
+</style>
+<body>
+<script>
+const still = location.hash.includes("still"), add = (kind, style) => {
+  const div = document.createElement("div");
+  div.className = kind; div.style.cssText = style;
+  return document.body.appendChild(div);
+};
+window.says = [];
+if (still) {
+  const tones = "linear-gradient(#000, #241408 40%, #c04020 70%, #ffe0a0)", light = "radial-gradient(circle at 30% 20%, rgba(255, 220, 90, .8), rgba(20, 90, 160, .3) 60%, transparent)";
+  add("box", `left: 20px; top: 20px; background: ${tones}`);
+  add("box", `left: 660px; top: 20px; background: ${light}; border-radius: 80px`);
+  add("box", `left: 1300px; top: 20px; background: ${light}; opacity: .5`);
+  add("box", `left: 20.5px; top: 560.25px; background: ${light}`);
+  add("box", `left: 660px; top: 560px; background: ${tones}; transform: rotate(7deg) scale(.8)`);
+  add("box", `left: 1300px; top: 560px; background: ${light} -50px -40px / 800px 700px no-repeat`);
+} else
+  for (const [n, corner] of ["0% 0%", "100% 0%", "100% 100%", "0% 100%"].entries())
+    add("shade", `background: radial-gradient(circle at ${corner}, rgba(${80 + 40 * n}, 51, 51, .55), rgba(51, 51, 51, .04) 70%, rgba(51, 51, 51, 0) 80%)`);
+// Another color of its border paints all that is behind it. An even number of times gives the first one again.
+const front = document.body.appendChild(document.createElement("div"));
+front.id = "front";
+setTimeout(() => {
+  const begin = performance.now();
+  let pictures = 0;
+  requestAnimationFrame(function step() {
+    const now = performance.now() - begin;
+    if (still ? pictures === 20 : now > 10000)
+      return says.push(`${pictures} pictures in ${Math.round(now)} ms`), console.warn(says[0]);
+    front.style.borderColor = ++pictures % 2 ? "#183050" : "#183040";
+    requestAnimationFrame(step);
+  });
+}, 3000);
+</script>
