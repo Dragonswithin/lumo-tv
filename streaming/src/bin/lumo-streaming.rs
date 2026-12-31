@@ -195,14 +195,14 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     // From here on, the next process is the first one in a namespace of its own.
     // SAFETY: as above.
     check(unsafe { libc::unshare(libc::CLONE_NEWPID) })?;
-    let mut first = Command::new(MYSELF);
+    let mut command = Command::new(MYSELF);
     let name = versions.user_agent().map(|words| {
         [
             format!("--user-agent={words}"),
             "--user-agent-append-or-replace=append".into(),
         ]
     });
-    first
+    command
         .arg(FIRST)
         .arg(address)
         .args(name.iter().flatten())
@@ -212,12 +212,15 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
         // Standard output is for the base alone.
         .stdout(Stdio::null());
     // SAFETY: one system call in the child.
-    unsafe { first.pre_exec(cage::end_with_parent) };
+    unsafe { command.pre_exec(cage::end_with_parent) };
     if time.is_none() {
         // The first process and the browser, which writes there too.
-        first.stderr(Stdio::null());
+        command.stderr(Stdio::null());
     }
-    let mut first = first.spawn()?;
+    let mut first = command.spawn()?;
+    // It would keep the browser's end of the connection to the screen helper open. That one hides
+    // the layer and ends only when nobody has this end any more.
+    drop(command);
 
     let mut words = File::from(words);
     words.write_all(&[1])?;
