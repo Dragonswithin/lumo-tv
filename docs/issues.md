@@ -299,6 +299,7 @@ packages out of service. Keep the processor at 800 MHz. Follow the
 * Web apps from USB: an older version with a good signature installs over a newer one. The page shows both versions.
 * Web apps from USB: an app with network access but without a fixed server reaches everything, also the home network. The page says so.
 * Web apps from USB: a power cut between the two renames of an update leaves the app out of Hub until the next installation brings it back.
+* Streaming apps (not released): the TV's own browser, Chromium 72 from 2019, gets no fixes any more and runs without its own sandbox, shut in as its own user with no devices beyond the graphics chip, so it may open only the pages of listed services.
 
 ## Before the first public release
 
