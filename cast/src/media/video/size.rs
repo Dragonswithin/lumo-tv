@@ -37,11 +37,11 @@ fn natural(width: i64, height: i64, dot: Option<(i32, i32)>) -> Option<[u16; 2]>
 }
 
 #[cfg(test)]
-pub(in crate::media) mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    pub(in crate::media) use h264::tests::{FULL, HD};
-    pub(in crate::media) use hevc::tests::UHD;
+    pub(crate) use h264::tests::{FULL, HD};
+    pub(crate) use hevc::tests::UHD;
 
     /// The bytes with these bits, whatever spaces are between them. Zeros fill the last byte.
     pub(super) fn bytes(bits: &str) -> Vec<u8> {

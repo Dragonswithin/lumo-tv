@@ -411,8 +411,10 @@ pages in that one browser. It was built for this TV with its licensed path. Goog
 [requires a license agreement](https://developers.google.com/widevine/drm/overview) for any
 program that uses Widevine, and the Web Engine has none, so the Web Engine stays without
 protected films. The browser stays unchanged and closed in, only opens the services' pages, and
-is never in a download of Lumo. Nothing of it runs yet, and each service decides whether it
-accepts a changed TV. Netflix and YouTube were programs of their own.
+is never in a download of Lumo. So far a film without protection has played in a page of Lumo's
+own in a closed guest, through Lumo's own [media library](../streaming/media/src/lib.rs). Nothing
+of it has run on the TV yet, and each service decides whether it accepts a changed TV. Netflix
+and YouTube were programs of their own.
 
 **Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
 Tubi falls under it, because 15 of 18 films from its front page needed a license. Its live TV and

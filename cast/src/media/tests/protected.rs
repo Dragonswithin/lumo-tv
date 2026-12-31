@@ -79,14 +79,6 @@ static CONTEXT: Context = Context {
     system,
 };
 
-pub(super) unsafe extern "C" fn key_status(this: This, name: *const Text, state: i32, result: u32) {
-    assert_eq!(result, Opened::EXPIRED);
-    let name = unsafe { (*name).read(32) }.unwrap().to_vec();
-    unsafe { listener(this) }
-        .events
-        .push(Event::Key(name, state));
-}
-
 /// How a picture is locked, besides its parts.
 #[derive(Clone, Copy)]
 pub(super) struct Lock {

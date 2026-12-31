@@ -10,12 +10,12 @@ pub(super) fn size(data: &[u8]) -> Option<[u16; 2]> {
 }
 
 #[cfg(test)]
-pub(in crate::media) mod tests {
+pub(crate) mod tests {
     use super::super::tests::bytes;
     use super::*;
 
     /// 3840x2160 in Main 10. Like the others in here, a set that x265 made from testsrc2.
-    pub(in crate::media) const UHD: &[u8] = &[
+    pub(crate) const UHD: &[u8] = &[
         0, 0, 1, 66, 1, 1, 34, 32, 0, 0, 3, 0, 144, 0, 0, 3, 0, 0, 3, 0, 153, 160, 1, 224, 32, 2,
         28, 77, 150, 86, 105, 36, 202, 240, 22, 128, 128, 0, 0, 3, 0, 128, 0, 0, 30, 4,
     ];

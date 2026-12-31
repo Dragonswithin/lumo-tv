@@ -79,13 +79,28 @@ fn open() -> Option<Shared> {
     }))
 }
 
+#[cfg(not(chrome_72))]
 thread_local! {
     static OUTPUT: Option<Shared> = open();
 }
 
 /// The connection, if this receiver has one.
+#[cfg(not(chrome_72))]
 pub(super) fn shared() -> Option<Shared> {
     OUTPUT.with(Clone::clone)
+}
+
+/// The same for all threads of Chrome 72. A second connection on the same socket would mix up both.
+#[cfg(chrome_72)]
+pub(super) fn shared() -> Option<Shared> {
+    struct All(Option<Shared>);
+    // SAFETY: only calls from the browser get here, and `super::alone` lets in one at a time. Each of
+    // its copies is used and dropped under it, too.
+    unsafe impl Send for All {}
+    // SAFETY: the same.
+    unsafe impl Sync for All {}
+    static OUTPUT: std::sync::OnceLock<All> = std::sync::OnceLock::new();
+    OUTPUT.get_or_init(|| All(open())).0.clone()
 }
 
 #[cfg(test)]

@@ -17,6 +17,8 @@ fn main() {
         println!("cargo:rustc-cdylib-link-arg=--entry=lumo_seal_start");
     }
     println!("cargo:rustc-check-cfg=cfg(cast_gpu_assets)");
+    // Never set here. The library of streaming/media shares src/media.rs and sets it.
+    println!("cargo:rustc-check-cfg=cfg(chrome_72)");
     println!("cargo:rerun-if-env-changed=LUMO_CAST_GPU");
     if env::var_os("CARGO_FEATURE_GPU_VIDEO").is_some()
         && env::var("TARGET").unwrap() == "armv7-unknown-linux-musleabihf"

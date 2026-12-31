@@ -66,13 +66,32 @@ const SEVEN: Mix = &[
 pub(super) struct Config {
     pub id: i32,
     pub codec: i32,
+    #[cfg(not(chrome_72))]
     pub layout: i32,
     pub format: i32,
     pub width: i32,
     pub channels: i32,
     pub rate: i32,
     pub extra: Bytes,
+    /// Chrome 72 has a pattern behind it, which no film in the clear needs.
     pub encryption: i32,
+}
+
+impl Config {
+    #[cfg(not(chrome_72))]
+    fn layout(&self) -> i32 {
+        self.layout
+    }
+    /// Chrome 72 only counts the channels, and orders those of each count in the same way.
+    #[cfg(chrome_72)]
+    fn layout(&self) -> i32 {
+        match self.channels {
+            1 => 1,
+            2 => 2,
+            6 => 3,
+            _ => 0,
+        }
+    }
 }
 
 /// How the receiver stores a sample.
@@ -193,7 +212,7 @@ impl Plain {
             return None;
         }
         // ChannelLayout in the same file has a number for each of these, but none for eight.
-        let mix = match (c.layout, c.channels) {
+        let mix = match (c.layout(), c.channels) {
             (1, 1) => MONO,
             (2, 2) => STEREO,
             (3, 6) => FIVE,
@@ -298,6 +317,7 @@ mod tests {
         Config {
             codec: PCM,
             id: 0,
+            #[cfg(not(chrome_72))]
             layout: 2,
             channels: 2,
             rate: 48_000,
@@ -355,6 +375,7 @@ mod tests {
     #[test]
     fn mono_keeps_its_pitch_across_an_odd_sized_split_and_a_seek() {
         let c = Config {
+            #[cfg(not(chrome_72))]
             layout: 1,
             channels: 1,
             rate: 44_100,
@@ -378,9 +399,10 @@ mod tests {
                 .all(|p| p[0] == p[1])
         );
     }
-    fn surround([layout, channels]: [i32; 2], format: i32) -> Config {
+    fn surround([_layout, channels]: [i32; 2], format: i32) -> Config {
         Config {
-            layout,
+            #[cfg(not(chrome_72))]
+            layout: _layout,
             channels,
             format,
             // As it comes from the receiver's decoder for Opus.
@@ -425,6 +447,7 @@ mod tests {
                 let out = samples(&audio.convert(&data, 1.0).unwrap());
                 assert!(out.iter().all(|v| (-32768..-32765).contains(v)), "{out:?}");
             }
+            #[cfg(not(chrome_72))]
             assert!(Plain::open(&surround([2, form[1]], 2)).is_none());
         }
     }
