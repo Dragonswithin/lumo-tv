@@ -489,6 +489,11 @@ returning to viewer 0. Disabled apps count too.
 
 ### Inspect, disable or remove
 
+When Hub opens and a web app is installed, Base runs `lumo-web ready`. It makes
+the check of all files that the first app after a start of the TV would wait for,
+and reads ahead what a start uses. It ends when it is done and keeps no memory. See
+[where the start of a web app goes](../docs/changes/web.md#where-the-start-of-a-web-app-goes).
+
 Run `/system/bin/lumo-web status` on the TV to read the local inventory,
 network permissions and presentation state. `verify` reads every installed
 file against its receipt. After closing the web app, use `disable albums`,

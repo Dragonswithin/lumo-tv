@@ -4,6 +4,9 @@
 //!
 //! A thread waits for the program, whose exit status is the answer, and then reads the
 //! inventory. The program doesn't end with Base, so a job always comes to its end.
+//!
+//! While Hub is open it also runs `lumo-web ready`, which does ahead what the start of an app
+//! would wait for. See `web/src/ready.rs`.
 use super::{Event, Player};
 use lumo_base::note;
 use lumo_base::tv::{Package, PackageEnd, Tv};
@@ -14,11 +17,15 @@ use std::io::{ErrorKind, Read, Result};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// The longest description of a package, see `web/src/package.rs`.
 const LONGEST: u64 = 192 << 10;
+
+/// Getting ready takes this long only when it had to read much. Then the log says so.
+const WORTH_A_LINE: Duration = Duration::from_millis(500);
 
 /// Which apps the TV has, or None without Web Engine.
 pub(super) fn listed() -> Option<Vec<web::App>> {
@@ -63,6 +70,28 @@ fn small(path: &Path) -> Result<Vec<u8>> {
 }
 
 impl Player {
+    /// Somebody may choose a web app soon. One at a time, and not beside an app that runs.
+    pub(super) fn get_ready(&mut self) {
+        if self.getting_ready.strong_count() != 0 || self.running.strong_count() != 0 {
+            return;
+        }
+        let alive = Arc::new(());
+        self.getting_ready = Arc::downgrade(&alive);
+        let work = move || {
+            let begun = Instant::now();
+            let is_ready = matches!(run(&["ready".into()]), PackageEnd::Good(_));
+            let time = begun.elapsed();
+            if !is_ready {
+                note!("Web apps could not get ready ahead");
+            } else if time >= WORTH_A_LINE {
+                note!("Web apps got ready ahead in {} ms", time.as_millis());
+            }
+            drop(alive);
+        };
+        // Without the thread, an app only takes longer to open.
+        let _ = thread::Builder::new().name("web ready".into()).spawn(work);
+    }
+
     pub(super) fn work(&self, tv: &mut Tv) {
         let Some((ticket, words)) = tv.package_job() else {
             return;

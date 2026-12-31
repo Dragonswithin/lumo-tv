@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Owner operations run on the TV itself. The only host entry is a
 //! read-only inspector for a named release and payload, over stdio.
-//! Base starts `open`, `render` and `forget`, and from its menu the two words for a USB
+//! Base starts `ready`, `open`, `render` and `forget`, and from its menu the two words for a USB
 //! drive (`usb`), `enable`, `disable` and `remove`.
 mod app_update;
 mod mcp;
 mod package;
 mod profile;
+mod ready;
 mod seen;
 mod store;
 #[cfg(test)]
@@ -133,6 +134,10 @@ fn run(words: &[&str]) -> Result<Option<Outcome>> {
     if words == ["render"] {
         return store.render().map(|()| None);
     }
+    if words == ["ready"] {
+        let store = store.remembering(Path::new(seen::PLACE));
+        return store.get_ready().map(|()| None);
+    }
     if let ["open", id] = words {
         return store
             .remembering(Path::new(seen::PLACE))
@@ -150,7 +155,7 @@ fn run(words: &[&str]) -> Result<Option<Outcome>> {
             | ["enable" | "disable" | "remove" | "forget", _]
     ) {
         return Err(Error::other(
-            "expected status, verify, install, refresh, add, update-app, usb-look, usb-install, open, enable, disable, remove, forget or mcp",
+            "expected status, verify, install, refresh, add, update-app, usb-look, usb-install, ready, open, enable, disable, remove, forget or mcp",
         ));
     }
     let _lock = store.lock()?;

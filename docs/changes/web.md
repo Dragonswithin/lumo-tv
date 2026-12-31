@@ -1128,3 +1128,35 @@ the conversion checks above. Back through track menus still
 needs the viewer change. No launch, sign-in, playback or panel
 observation during this install. The earlier app can be restored
 with the same transfer procedure while signed out.
+
+## Where the start of a web app goes
+
+**December 30, 2026 · two ARM guests, not on the TV**
+
+Each start now leaves one line in the TV's log: the time to the first picture, its four parts and
+what the TV read from storage meanwhile. It names no app. The parts come from the moments at which the
+kernel saw the processes begin, so the engine stayed as it is.
+
+| Screen check, in ms | Checks | Sandboxes | Viewer | Page | First picture |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Opened again at once, twice | 20 | 50 to 60 | 280 to 300 | 535 to 574 | 895 to 944 |
+| As after a start of the TV, six times | 3230 to 4230 | 80 to 120 | 380 to 560 | 1356 to 2003 | 5076 to 6613 |
+| The same, after Hub was open for 8 s, twice | 20 to 40 | 90 to 130 | 420 to 500 | 1343 to 1351 | 1933 to 1961 |
+| The same, OK right after Hub opened, twice | 410 to 690 | 80 | 340 to 390 | 1349 to 1383 | 2229 to 2493 |
+
+"As after a start" means an empty file cache and no mark of an earlier check. The complete check then
+reads all 168 MB of the engine. With a mark but an empty file cache, a start read 81 MiB and took 4.1 and
+4.4 s. After the files were read ahead it took 2.3 and 2.4 s. The guest's storage and processor are not
+those of the TV, so only the shares count. The TV took 3.0 s for Screen check before.
+
+**What changed.** When Hub opens on a TV with web apps, Base runs `lumo-web ready` with the lowest
+priority. It makes the check and reads ahead what a start uses, 119 of the 168 MB. That took 3.5 to
+3.7 s in the guest, once after each start of the TV, and 1.2 to 1.4 s when only the files had left the memory. No
+process stays, and the file cache gives way when something else needs the memory. An app that opens
+meanwhile waits for the check that already runs. The check itself is the same as before.
+
+**Still open.** The dynamic loader takes about 40 % of a start with everything in memory, by looking
+every 5 ms at what the processes do. The viewer and then the page's process each resolve 25,629 names
+and 370,041 addresses of the same libraries, one after the other. The page's process could load them
+while the viewer still starts. That would save about 0.2 s of 0.9 s in the guest and needs a new engine.
+A start right after another visit ended can wait up to 0.8 s for the kernel at its first sandboxes.

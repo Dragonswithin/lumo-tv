@@ -11,12 +11,16 @@
 //! the owner can enter, and end with the boot.
 //!
 //! A missing, damaged or foreign mark is never an error. It means that the
-//! check runs. Only [`crate::store::Store::open`] uses marks. `verify`,
-//! installs and updates read every byte each time.
+//! check runs. Only [`crate::store::Store::open`] and `ready`, which comes
+//! before it, use marks. `verify`, installs and updates read every byte each
+//! time.
+//!
+//! Two checks of the same tree take turns, so that an app that opens while
+//! `ready` still reads waits for its mark and does not read everything too.
 use crate::package::hex;
 use ring::digest::{Context, SHA256};
-use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::{Read, Result, Write};
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::io::{ErrorKind, Read, Result, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -43,8 +47,10 @@ impl<'a> Seen<'a> {
         Self { folder, now }
     }
 
-    /// Check `tree` completely, or accept the mark `name` for it. The caller
-    /// holds the lock that keeps installs and updates away.
+    /// Check `tree` completely, or accept the mark `name` for it. A tree that
+    /// an install or update changes meanwhile gets no mark, because its two
+    /// descriptions differ. A caller that uses the tree afterwards has to hold
+    /// the lock that keeps them away.
     pub(crate) fn once(
         &self,
         name: &str,
@@ -53,9 +59,15 @@ impl<'a> Seen<'a> {
         check: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
         let before = self.describe(tree, receipt);
-        if let Some((mark, _)) = &before
-            && self.read(name).is_some_and(|saved| saved == *mark)
-        {
+        let is_known = || {
+            let mark = before.as_ref().map(|(mark, _)| mark);
+            mark.is_some() && self.read(name).as_ref() == mark
+        };
+        if is_known() {
+            return Ok(());
+        }
+        let _turn = self.turn(name);
+        if is_known() {
             return Ok(());
         }
         check()?;
@@ -69,6 +81,21 @@ impl<'a> Seen<'a> {
             let _ = self.write(name, &mark);
         }
         Ok(())
+    }
+
+    /// Wait for another check of the same name. The turn ends with the file, also when its
+    /// process is killed. Without a place for it the caller checks at once.
+    fn turn(&self, name: &str) -> Option<File> {
+        self.make_folder().ok()?;
+        let turn = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(self.folder.join(format!("{name}.turn")))
+            .ok()?;
+        turn.lock().ok()?;
+        Some(turn)
     }
 
     /// The mark for the present state of `tree`, and its latest change.
@@ -106,13 +133,18 @@ impl<'a> Seen<'a> {
         Some(text)
     }
 
-    fn write(&self, name: &str, mark: &str) -> Result<()> {
+    fn make_folder(&self) -> Result<()> {
         if self.folder.symlink_metadata().is_err() {
             DirBuilder::new().mode(0o700).create(self.folder)?;
         }
-        if !self.private() {
-            return Ok(());
+        match self.private() {
+            true => Ok(()),
+            false => Err(ErrorKind::PermissionDenied.into()),
         }
+    }
+
+    fn write(&self, name: &str, mark: &str) -> Result<()> {
+        self.make_folder()?;
         let draft = self.folder.join(".new");
         let _ = fs::remove_file(&draft);
         OpenOptions::new()
@@ -253,13 +285,34 @@ mod tests {
         seen.now += 10;
         let fail = || Err(std::io::Error::other("changed"));
         assert!(seen.once("engine", &place.tree(), b"", fail).is_err());
-        assert!(!folder.exists());
+        assert!(!folder.join("engine").exists());
         // A file that changes while it is being read is not marked either.
         let change = || fs::write(place.tree().join("launch"), b"FIRST!");
         seen.once("engine", &place.tree(), b"", change).unwrap();
-        assert!(!folder.exists());
+        assert!(!folder.join("engine").exists());
         assert!(place.runs(10, b""));
         assert!(!place.runs(10, b""));
+    }
+
+    #[test]
+    fn a_second_check_waits_and_takes_over_the_mark_of_the_first() {
+        let place = Place::new("turn");
+        let folder = place.0.join("marks");
+        let (begins, begun) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let mut seen = Seen::new(&folder);
+                seen.now += 10;
+                let slow = || {
+                    begins.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(200));
+                    Ok(())
+                };
+                seen.once("engine", &place.tree(), b"", slow).unwrap();
+            });
+            begun.recv().unwrap();
+            assert!(!place.runs(10, b""), "both read everything");
+        });
     }
 
     #[test]
