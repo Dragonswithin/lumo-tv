@@ -38,14 +38,16 @@ run with the package. The guest started directly with the new version. The updat
 
 **On `main` and in no package yet:**
 A web app's package can name [the website of a service](../web/README.md#install-an-app-from-a-usb-drive) with `opens`. The menu shows
-it before the installation. The viewer doesn't go there yet, so no package has it so far.
+it before the installation. The viewer goes there with [the next engine](changes/web.md#the-page-process-starts-early-and-an-app-can-open-a-website). No package has it so far.
 
-The TV can get [web apps from the Internet](../web/README.md#get-an-app-from-the-internet): a signed list with Litefin and Immich Lite, under
-System, Apps, Web Apps and in Hub's App Store. Base, `lumo-web` and Player belong together for this. Before the first package with it, the
-key of the list has to be made and its public half committed in `web/list.pub`, which is still empty. Nothing is published yet.
-In a closed guest with a throwaway key and a local server in GitHub's place, the TV said that it can't reach the apps, refused a list with
-another key and an older list, installed a small app and Litefin, updated the small one, and opened both. Litefin showed its page for the
-server's address. Immich Lite was only in the list. The download itself also worked from GitHub, on the computer. A full storage was not tried with it.
+The TV can get [web apps from the Internet](../web/README.md#get-an-app-from-the-internet): a signed list, under System, Apps,
+Web Apps and in Hub's App Store. The rows are only there while the list has something for this TV, and the TV asks when somebody
+opens one of the two pages. The list has no app yet. Base, `lumo-web` and Player belong together for this. Before the first package
+with it, the key of the list has to be made and its public half committed in `web/list.pub`, which is still empty. Nothing is published yet.
+In a closed guest with a throwaway key, a small app of our own and a local server in GitHub's place, the store had no such row without
+a network, with a list of another key and with an empty list. It appeared with the first app in the list. The TV installed the app,
+updated it, opened it both times, refused an older list, and said that it can't reach the apps when the network was gone.
+The download itself also worked from GitHub, on the computer. A full storage was not tried with it.
 
 **Replaced** `9aa2726e6e5c` with the same Web Engine, on the TV from 18:32 to 21:56 PST on December 30, 2026. Built from `ce4c60fa`.
 The release before it is `def49b8095b7`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.1 s after the start.

@@ -301,6 +301,7 @@ packages out of service. Keep the processor at 800 MHz. Follow the
 * Web apps from USB: a power cut between the two renames of an update leaves the app out of Hub until the next installation brings it back.
 * Web apps from the Internet: one key signs the list for all TVs. Whoever has it can offer any app, and only an update of Lumo can replace its public half.
 * Web apps from the Internet: a TV refuses only lists older than the newest one that it has seen. After a reset or before the first visit an old list is good.
+* Web apps from the Internet: Base shows the kept list without checking its signature again. `lumo-web` checks it when it comes and before every installation.
 
 ## Before the first public release
 

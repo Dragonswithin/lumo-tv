@@ -240,13 +240,15 @@ in one file and up to eight installed apps.
 ### Get an app from the Internet
 
 **System → Apps → Web Apps → Install From the Internet** shows the apps that Lumo TV offers. The
-row **Web Apps** in Hub's App Store leads to the same page. An app is chosen there, then its page
+row **Web Apps** in Hub's App Store leads to the same page. Both rows are only there while the list has
+something for this TV. An app is chosen there, then its page
 shows publisher, version, size, what it may reach, its license and where its source is, and only
 **Install** or **Update** gets it. Web Engine and Lumo Player have to be on the TV. The other rows are
 those of [an app from a USB drive](#install-an-app-from-a-usb-drive).
 
-- The TV asks for the list only when somebody opens this page. It says nothing about itself, and the
-  server sees only the address of the home network, as with every website.
+- The TV asks for the list only when somebody opens this page or Hub's App Store. It says nothing about
+  itself, and the server sees only the address of the home network, as with every website.
+- Without a network the last list keeps the rows there, and the page says that the apps can't be reached.
 - The list is signed with a key of its own, and [`list.pub`](list.pub) is the public half that the TV
   knows. The list has the SHA-256 of every app, so an app needs no signature.
 - The TV keeps the newest list that it has seen in `/data/lumo-extras/web-list` and refuses an older one.
@@ -274,18 +276,18 @@ once, with `gh release create web-apps --latest=false --title "Web apps" --notes
 
 ```sh
 OUT=$(mktemp -d /var/tmp/lumo-web-apps.XXXXXX)
-python3 -B web/trials.py --online --public litefin "$OUT/litefin.lwa"
-python3 -B web/trials.py --online --public immich-lite "$OUT/immich-lite.lwa"
+python3 -B web/pack.py --online --publisher "Name" --version 1.0 --license MIT --source https://example.org/albums \
+  "$WEB_DIRECTORY" albums "Albums" "$OUT/albums.lwa"
 bash web/list.sh "$KEY" "$OUT/release" "$OUT"/*.lwa
 gh release upload web-apps "$OUT"/release/*.lwa --clobber
 gh release upload web-apps "$OUT/release/lumo-web-apps.bin" --clobber
 ```
 
-`--public` adapts an app to the TV as `--tv` does and adds [its license and notices](licenses). It leaves
-out the files of Litefin that we may not pass on or that the TV can't use: 20 fonts without the text of an
-open license, and a subtitle engine for WebAssembly. Any other app comes from `web/pack.py` with
-`--publisher`, `--version`, `--license` and `--source`. A changed package needs a new version, because
-the TV offers an update only then.
+The list has only apps that do something [Lumo Player](../docs/lumo-player.md) doesn't, and that run
+unchanged. Litefin and Immich Lite are not in it, because Player does Jellyfin and Immich itself. If an app
+would need our own changes, Lumo gets a part of its own instead. The package has to contain the text of the
+license. A changed package needs a new version, because the TV offers an update only then. A list without
+any app, made with `list.sh` and no package, takes both rows away again.
 
 ### Install an app from a USB drive
 

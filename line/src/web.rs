@@ -14,6 +14,9 @@ pub use motion::{AppControls, Motion, PictureFormat, PlainFrame, Video};
 pub const NAME: &str = "Web Apps";
 pub const PROGRAM: &str = "/system/bin/lumo-web";
 pub const EXTRAS: &str = "/data/lumo-extras";
+/// The last good list of apps from the Internet, in that folder. A signed head is before its text.
+pub const LIST: &str = "web-list";
+pub const LIST_HEAD: usize = 256;
 pub const ENGINE: &str = "web";
 pub const GRAPHICS: &str = "gpu/boot";
 pub const HIDDEN: &str = "web-off";

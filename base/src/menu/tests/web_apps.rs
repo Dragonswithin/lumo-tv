@@ -3,7 +3,7 @@
 use super::*;
 use crate::language::{Language, check, speak};
 use crate::tv::package_tests::{about, package};
-use crate::tv::{Package, PackageEnd as End};
+use crate::tv::{Job, Package, PackageEnd as End};
 use lumo_line::desktop::Outcome;
 
 const SITE: &str = r#""online":true,"remember":"https://home.example.test/films","#;
@@ -11,7 +11,13 @@ const START: [&str; 2] = ["Install From the Internet", "Install From USB"];
 const SERVICE: &str = r#""online":true,"opens":"https://tv.example.test/live","#;
 
 fn on_page(installed: Vec<Package>) -> Person {
+    offered(installed, vec![package("weather", "3")])
+}
+
+/// With this in the kept list.
+fn offered(installed: Vec<Package>, online: Vec<Package>) -> Person {
     let mut p = Person::new(1);
+    p.tv.packages_online(online);
     p.tv.packages_found(Some(installed));
     p.press(&[Key::Menu]).open(&["System", "Apps", "Web Apps"]);
     p
@@ -174,6 +180,27 @@ fn an_app_from_the_internet_is_chosen_read_about_and_installed() {
 }
 
 #[test]
+fn while_the_list_has_nothing_no_row_leads_to_it() {
+    let mut p = offered(vec![package("weather", "1.0")], vec![]);
+    assert_eq!(titles(&p), ["Weather", START[1]]);
+    p.press(&[Key::Ok]);
+    assert_eq!(titles(&p)[0], "Update From USB");
+
+    let mut p = offered(vec![package("snow", "1.0")], vec![package("weather", "3")]);
+    p.press(&[Key::Ok]);
+    assert_eq!(titles(&p)[0], "Update From USB", "the list has another app");
+    p.press(&[Key::Back]).open(&["Install From the Internet"]);
+    // An app that only a later version understands.
+    let later = End::Good("abc\n{\"id\":\"Later App\"}\n".into());
+    work(&mut p, &["net-look"], later, vec![package("snow", "1.0")]);
+    let nothing = "There are no web apps for this TV at the moment.";
+    assert_eq!(titles(&p), ["Try Again"]);
+    assert_eq!(p.page().help, nothing);
+    p.press(&[Key::Back]);
+    assert_eq!(titles(&p), ["Weather", START[1]]);
+}
+
+#[test]
 fn the_app_store_of_hub_leads_to_the_list() {
     let mut p = on_page(vec![package("weather", "1.0")]);
     let mut menu = Menu::online_apps(&mut p.tv, p.now);
@@ -185,6 +212,16 @@ fn the_app_store_of_hub_leads_to_the_list() {
     menu.press(Key::Back, None, false, &mut p.tv, p.now);
     let page = menu.page(&p.tv);
     assert_eq!(page.rows[page.focus.unwrap()].title, "Web Apps");
+}
+
+#[test]
+fn a_list_that_the_store_has_just_got_is_shown_at_once() {
+    let mut p = on_page(vec![]);
+    p.tv.begin_package_work(Job::List);
+    work(&mut p, &["net-look"], list(&[("rain", "2")]), vec![]);
+    let menu = Menu::online_apps(&mut p.tv, p.now);
+    assert_eq!(p.tv.package_job(), None, "not asked again");
+    assert_eq!(menu.page(&p.tv).rows[0].value, Value::Page("2".into()));
 }
 
 #[test]

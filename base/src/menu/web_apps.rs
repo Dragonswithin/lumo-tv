@@ -2,11 +2,12 @@
 //! The pages about web apps: installing one from the Internet or a USB drive, and what an
 //! installed one is and may do. They are there as soon as the TV has Web Engine.
 //!
-//! The TV asks for the list from the Internet only when somebody opens its page. Before anybody
-//! can install an app, its page says who made it, which version it is, how large it is, which
-//! website it shows, what it may reach, and its license and source if it has them.
-//! `tv/hub/packages.rs` keeps all that and the work, which goes on when the menu closes. Removing an app also deletes its sign-in, so that needs the
-//! PIN if there is one.
+//! The TV asks for the list from the Internet only when somebody opens its page or Hub's App
+//! Store. While the list has nothing for this TV, no row leads to it. Before anybody can install
+//! an app, its page says who made it, which version it is, how large it is, which website it
+//! shows, what it may reach, and its license and source if it has them. `tv/hub/packages.rs`
+//! keeps all that and the work, which goes on when the menu closes. Removing an app also deletes
+//! its sign-in, so that needs the PIN if there is one.
 use super::{Entry, Menu, Place, Tv};
 use crate::language::{say, tell};
 use crate::tv::locks::Goal;
@@ -88,10 +89,6 @@ impl Status {
     }
 }
 
-fn listed(tv: &Tv, at: usize) -> Option<&Package> {
-    tv.package_list()?.as_ref().ok()?.get(at)
-}
-
 impl Sheet {
     pub(super) fn title(self, tv: &Tv) -> String {
         let named = |number| tv.package(number).map(|app| app.title.clone());
@@ -132,16 +129,23 @@ impl Sheet {
                     .collect();
                 rows.extend(match work {
                     Some(job) => vec![Entry::WebApps(Action::Working(job))],
-                    None => vec![
-                        Entry::WebApps(Action::Browse { is_update: false }),
-                        Entry::WebApps(Action::Look { is_update: false }),
-                    ],
+                    None => {
+                        let browse = Action::Browse { is_update: false };
+                        let browse = (!tv.online_packages().is_empty()).then_some(browse);
+                        let ways = browse
+                            .into_iter()
+                            .chain([Action::Look { is_update: false }]);
+                        ways.map(Entry::WebApps).collect()
+                    }
                 });
                 return rows;
             }
             Self::Online => match tv.package_list() {
                 _ if work.is_some() => work.map(Action::Working).into_iter().collect(),
-                Some(Ok(apps)) if !apps.is_empty() => (0..apps.len()).map(Action::Listed).collect(),
+                Some(Ok(())) if !tv.online_packages().is_empty() => {
+                    let apps = 0..tv.online_packages().len();
+                    apps.map(Action::Listed).collect()
+                }
                 _ => vec![Action::List],
             },
             Self::Offer => match tv.package_offer() {
@@ -160,12 +164,14 @@ impl Sheet {
             Self::App(number) => match tv.package(number) {
                 Some(app) => {
                     let switch = Action::Do(Job::Switch(number, !app.is_on));
-                    let mut rows = vec![
-                        Action::Browse { is_update: true },
+                    let is_online = tv.online_packages().iter().any(|other| other.id == app.id);
+                    let browse = is_online.then_some(Action::Browse { is_update: true });
+                    let mut rows: Vec<_> = browse.into_iter().collect();
+                    rows.extend([
                         Action::Look { is_update: true },
                         switch,
                         Action::Ask(number),
-                    ];
+                    ]);
                     rows.extend(facts(app, Some(number)));
                     rows
                 }
@@ -312,7 +318,7 @@ impl Action {
             }
             Self::Ask(_) => return (say("Remove").into(), Value::Page(String::new())),
             Self::Listed(at) => {
-                let Some(app) = listed(tv, at) else {
+                let Some(app) = tv.online_packages().get(at) else {
                     return (String::new(), Value::Fact(String::new()));
                 };
                 let note = match Status::of(app, tv) {
@@ -365,9 +371,10 @@ impl Action {
             }
             Self::List => match tv.package_list() {
                 Some(Err(why)) => why,
-                _ => "Asks for the list again.",
+                Some(Ok(())) => "There are no web apps for this TV at the moment.",
+                None => "Asks for the list again.",
             },
-            Self::Listed(at) => match listed(tv, at).map(|app| Status::of(app, tv)) {
+            Self::Listed(at) => match tv.online_packages().get(at).map(|app| Status::of(app, tv)) {
                 Some(Status::Installed) => "This version is already installed.",
                 Some(Status::Update) => "There is another version of this app.",
                 _ => "First you see who made the app and what it may reach.",
@@ -442,10 +449,11 @@ impl Menu {
         })
         .to_vec();
         menu.pages.push((main, Some(tv.packages().len())));
-        let browse = Action::Browse { is_update: false };
-        if browse.obstacle(tv).is_none() {
-            browse.choose(&mut menu, tv, now);
+        // Opening the store has just asked for the list. Another try is for a failure.
+        if tv.package_list() != Some(Ok(())) {
+            tv.begin_package_work(Job::List);
         }
+        menu.show(Place::WebApps(Sheet::Online), tv, now);
         menu
     }
 

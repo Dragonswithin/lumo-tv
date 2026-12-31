@@ -3,17 +3,17 @@
 # Makes the files of the release "web-apps", from which a TV gets web apps: the signed list lumo-web-apps.bin
 # and one file for each app. It publishes nothing. web/src/online.rs reads them on the TV.
 #
-#   web/list.sh KEY FOLDER PACKAGE...
+#   web/list.sh KEY FOLDER [PACKAGE...]
 #
 # KEY is the folder with the private key of this list, owner.pem. Its public half has to be in web/list.pub,
-# because that is what the TV knows. FOLDER is new or empty. A package comes from `web/trials.py --public` or
-# web/pack.py and has to say who made it, its version, its license and where its source is. One with an owner's
-# server in it is refused. The list always has all apps: one that is left out here is gone from the TV's list,
+# because that is what the TV knows. FOLDER is new or empty. A package comes from web/pack.py and has to say
+# who made it, its version, its license and where its source is. One with an owner's server in it is refused.
+# web/README.md says which apps belong in the list. While it has none, no TV mentions it. The list always has all apps: one that is left out here is gone from the TV's list,
 # and it stays on the TVs that have it. The number of the list is the time in seconds, so a later one is higher.
 set -euo pipefail
 umask 077
 stop() { printf '%s\n' "$@" >&2; exit 1; }
-[[ $# -ge 3 ]] || { sed -n '6p' "$0" >&2; exit 2; }
+[[ $# -ge 2 ]] || { sed -n '6p' "$0" >&2; exit 2; }
 
 here=$(cd "$(dirname "$0")" && pwd)
 key=$(realpath -e -- "$1") folder=$2

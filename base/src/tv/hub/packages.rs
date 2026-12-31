@@ -9,7 +9,8 @@
 //!
 //! An offer names one package by its digest. `lumo-web` installs only that one, so nobody
 //! gets another app than the one that they have read about. The list from the Internet is only
-//! read when somebody opens its page (`Job::List`), and it stays here until they do so again.
+//! read when somebody opens Hub's App Store or the page with the list (`Job::List`). `online` has
+//! the last good one, also from before a restart. While it is empty, no page mentions it.
 use super::Tv;
 use lumo_line::desktop::Outcome;
 use lumo_line::web::{LIMIT, approved_site, service_host, valid_id, valid_title, valid_version};
@@ -105,7 +106,10 @@ pub(in crate::tv) struct Packages {
     /// None without Web Engine.
     installed: Option<Vec<Package>>,
     ids: Vec<String>,
-    list: Option<Result<Vec<Package>, &'static str>>,
+    /// What the last good list has for this TV.
+    online: Vec<Package>,
+    /// How the last look at the list has ended.
+    list: Option<Result<(), &'static str>>,
     offer: Option<Result<Package, &'static str>>,
     /// Whether the offer is from the list.
     is_online: bool,
@@ -210,19 +214,27 @@ impl Tv {
         installed.find(|package| package.id == id)
     }
 
-    /// The list from the Internet, or why there is none.
-    pub(crate) fn package_list(&self) -> Option<&Result<Vec<Package>, &'static str>> {
-        self.packages.list.as_ref()
+    /// The list that the TV has kept, once after its start.
+    pub fn packages_online(&mut self, kept: Vec<Package>) {
+        self.packages.online = kept;
+    }
+
+    /// The apps of the last good list. Without Web Engine there are none.
+    pub(crate) fn online_packages(&self) -> &[Package] {
+        match self.has_web_engine() {
+            true => &self.packages.online,
+            false => &[],
+        }
+    }
+
+    /// How the last look at the list has ended. None before the first, and while one goes on.
+    pub(crate) fn package_list(&self) -> Option<Result<(), &'static str>> {
+        self.packages.list
     }
 
     /// Somebody wants to read about this app of the list.
     pub(crate) fn offer_package(&mut self, at: usize) {
-        let list = self
-            .packages
-            .list
-            .as_ref()
-            .and_then(|list| list.as_ref().ok());
-        if let Some(package) = list.and_then(|list| list.get(at)) {
+        if let Some(package) = self.packages.online.get(at) {
             self.packages.offer = Some(Ok(package.clone()));
             self.packages.is_online = true;
         }
@@ -336,10 +348,12 @@ impl Tv {
                     let apps = lines.as_chunks().0.iter();
                     // An app that only a later version understands is left out.
                     let apps = apps.filter_map(|[sha, app]| Package::read(sha, app.as_bytes()));
-                    Ok(apps.collect())
+                    self.packages.online = apps.collect();
+                    Ok(())
                 }
                 end => Err(reason_online(work.job, end)),
             });
+            self.show_web_apps();
             return;
         }
         if work.job == Job::Look {
@@ -387,8 +401,14 @@ impl Tv {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::super::Visit;
     use super::*;
+    use crate::guest::Reply;
+    use crate::keys::Key;
     use crate::language::{Language, check, speak, tell};
+    use crate::screen::scene;
+    use crate::settings::{Settings, general::HUB};
+    use lumo_line::page::{Order, Page, Row, Value};
 
     /// The description of an app, as it is in a package.
     pub(crate) fn about(id: &str, version: &str, more: &str) -> String {
@@ -425,6 +445,80 @@ pub(crate) mod tests {
         assert_eq!(app.source.as_deref(), Some("https://git.example.test/a/b"));
         assert_eq!(read("Not An ID", ""), None);
         assert_eq!(Package::read("d", b"nonsense"), None);
+    }
+
+    /// Hub's App Store arrives after somebody has chosen it.
+    fn in_store(kept: Vec<Package>) -> (Tv, Instant) {
+        let now = Instant::now();
+        let mut tv = Tv::new(Settings::default(), now);
+        tv.packages_online(kept);
+        tv.packages_found(Some(vec![]));
+        tv.found(vec![&HUB]);
+        tv.select_hub(now);
+        let row = |id: &str, target: &str| {
+            let (id, summary) = (target.into(), format!("{id} "));
+            Row::new("scores", "Scores", Value::Page { id, summary })
+        };
+        tv.hub = Some(Box::new(Visit {
+            name: "apps".into(),
+            page: Page {
+                title: "Local".into(),
+                rows: vec![row("store", "store")],
+                ..Page::default()
+            },
+            focus: Some(0),
+            ..Default::default()
+        }));
+        tv.presented(&scene(&tv, false));
+        tv.press(Key::Ok, now);
+        tv.release();
+        let ask = tv.ask_hub().unwrap();
+        let Order::Page(address) = &ask.order else {
+            panic!("a page was chosen")
+        };
+        let page = Page {
+            title: "App Store".into(),
+            rows: vec![row("scores", "details.scores")],
+            ..Page::default()
+        };
+        let lines = Some(ask.order.answer(Ok(page.lines(address))));
+        assert!(tv.hear_hub(&Reply { ask, lines }, now));
+        (tv, now)
+    }
+
+    #[test]
+    fn the_store_asks_once_and_mentions_web_apps_only_if_there_are_some() {
+        let has_row = |tv: &Tv| {
+            let visit = tv.hub.as_ref().unwrap();
+            assert_eq!(visit.name, "store");
+            visit.page.rows.iter().any(|row| row.title == "Web Apps")
+        };
+        let list = format!("abc\n{}\n", about("weather", "1", ""));
+        for (kept, end, before, after) in [
+            (vec![], End::Good(list), false, true),
+            (vec![], End::Good(String::new()), false, false),
+            (vec![], End::Because(Outcome::DriveFailed), false, false),
+            (
+                vec![package("rain", "1")],
+                End::Good(String::new()),
+                true,
+                false,
+            ),
+            (
+                vec![package("rain", "1")],
+                End::Because(Outcome::DriveFailed),
+                true,
+                true,
+            ),
+        ] {
+            let (mut tv, now) = in_store(kept);
+            assert_eq!(has_row(&tv), before);
+            let (ticket, words) = tv.package_job().unwrap();
+            assert_eq!(words, ["net-look"]);
+            tv.package_done(ticket, &end, now);
+            assert_eq!(has_row(&tv), after);
+            assert_eq!(tv.package_job(), None);
+        }
     }
 
     #[test]

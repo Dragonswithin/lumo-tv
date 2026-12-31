@@ -44,6 +44,9 @@ fn an_older_list_never_replaces_a_newer_one() {
         assert_eq!(sees(&list(&pair, &numbered(number))), Ok(number));
     }
     assert_eq!(kept(), new);
+    // Base reads the text of the kept list from here on.
+    let text = &new[lumo_line::web::LIST_HEAD..];
+    assert_eq!(text, numbered(8).to_string().as_bytes());
     let mut damaged = list(&pair, &numbered(9));
     *damaged.last_mut().unwrap() ^= 1;
     for bad in [old, damaged, list(&other, &numbered(9)), vec![]] {

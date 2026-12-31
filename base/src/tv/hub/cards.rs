@@ -75,7 +75,8 @@ pub(super) fn add_cast(page: &mut Page) {
     );
 }
 
-/// Hub's own store has the small apps that came with it. Web apps are in the menu.
+/// Hub's own store has the small apps that came with it. Web apps are in the menu. The row is only
+/// there if the list from the Internet has something, so nobody finds an empty page.
 pub(super) fn add_web_apps(page: &mut Page) {
     page.rows.push(link(
         WEB_APPS,
@@ -84,6 +85,27 @@ pub(super) fn add_web_apps(page: &mut Page) {
         "From the Internet",
         "See which web apps Lumo TV offers, and install them.",
     ));
+}
+
+impl Tv {
+    /// The list has come while somebody may be looking at the store.
+    pub(super) fn show_web_apps(&mut self) {
+        let has_some = !self.online_packages().is_empty();
+        let Some(visit) = self.hub.as_mut().filter(|visit| visit.name == "store") else {
+            return;
+        };
+        let rows = &mut visit.page.rows;
+        if has_some == rows.iter().any(|row| row.id == WEB_APPS) {
+            return;
+        }
+        rows.retain(|row| row.id != WEB_APPS);
+        if has_some {
+            add_web_apps(&mut visit.page);
+        }
+        let last = visit.page.rows.len().saturating_sub(1);
+        visit.focus = visit.focus.map(|row| row.min(last));
+        visit.presented = false;
+    }
 }
 
 /// The only allowed launch targets here are the first screen of each

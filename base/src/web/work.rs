@@ -56,6 +56,20 @@ pub(super) fn installed(root: &Path, listed: &[web::App]) -> Vec<Package> {
     listed.iter().map(package).collect()
 }
 
+/// The apps in the list from the Internet that `lumo-web` has kept. It has checked the list, and
+/// it does so again before it installs anything from it.
+pub(super) fn online(root: &Path) -> Vec<Package> {
+    let file = small(&root.join(web::LIST)).unwrap_or_default();
+    let list = file.get(web::LIST_HEAD..).unwrap_or_default();
+    let list: serde_json::Value = serde_json::from_slice(list).unwrap_or_default();
+    let apps = list["apps"].as_array().into_iter().flatten();
+    let app = |app: &serde_json::Value| {
+        let about = app.to_string();
+        Package::read(app["sha256"].as_str()?, about.as_bytes())
+    };
+    apps.filter_map(app).collect()
+}
+
 fn small(path: &Path) -> Result<Vec<u8>> {
     let file = OpenOptions::new()
         .read(true)
@@ -164,5 +178,20 @@ mod tests {
         assert_eq!(found[1].version.as_deref(), Some("1.2"));
         assert_eq!((found[1].digest.as_str(), found[1].bytes), ("abc", 9));
         assert!(!found[1].is_on);
+    }
+
+    #[test]
+    fn the_kept_list_is_known_after_a_restart() {
+        let root = std::env::temp_dir().join(format!("lumo-web-list-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        assert_eq!(online(&root), []);
+        let app = r#"{"sha256":"abc","id":"weather","title":"Weather","bytes":9}"#;
+        let list = format!(r#"{{"format":1,"number":1,"apps":[{app},{{"id":"later"}}]}}"#);
+        let file = [&[7; web::LIST_HEAD], list.as_bytes()].concat();
+        fs::write(root.join(web::LIST), file).unwrap();
+        let found = online(&root);
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].digest.as_str(), found[0].bytes), ("abc", 9));
     }
 }
