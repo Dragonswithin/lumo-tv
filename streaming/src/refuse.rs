@@ -26,9 +26,12 @@ macro_rules! keep_object {
     )*};
 }
 
-/// PlayReady's store would be in this folder. There is none.
-#[unsafe(export_name = "g_dstrDrmPath")]
-static DRM_PATH: [usize; 4] = [0; 4];
+/// PlayReady's store would be in this folder. There is none. The browser still writes a folder's
+/// name here before it starts PlayReady, so this must be in memory that takes a write. A page that
+/// asked for PlayReady ended the whole browser when it did not.
+#[allow(non_upper_case_globals)]
+#[unsafe(no_mangle)]
+static mut g_dstrDrmPath: [usize; 4] = [0; 4];
 
 /// PlayReady's own way to get memory. It gets none.
 #[unsafe(export_name = "Oem_MemAlloc")]

@@ -201,7 +201,10 @@ impl Program {
                         "LD_LIBRARY_PATH",
                         format!("{HERE}/oem:{}:{STOCK}:/lib", self.place()),
                     )
-                    .env("FONTCONFIG_FILE", format!("{HERE}/etc/fonts.conf"));
+                    .env("FONTCONFIG_FILE", format!("{HERE}/etc/fonts.conf"))
+                    // The browser ends on a page's request for PlayReady when no folder is named for
+                    // it. It gets none (`refuse.rs`), so nothing is kept in this one.
+                    .env("PLAYREADY_HOME", "/tmp");
                 command
             }
             Self::Cobalt => {
