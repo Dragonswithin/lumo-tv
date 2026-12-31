@@ -446,11 +446,13 @@ the streaming apps](../streaming/src/program.rs) starts it from its image on the
 user of its own, and the Hub has both apps if the TV has the image.
 
 Its [films](../streaming/programs/src/film.rs) play on that page as well, as far as they are not
-protected: H.264 and VP9 with AAC sound in 720p, shown by Base in their place on the page. Pause, a
-jump and the change to another film worked with the keys of the remote. After each of them the time on
-the page and the picture agreed, and no picture was left out. Cobalt asks for no HDR, no HEVC and no
-Opus. Its films in larger sizes are not tried, and it has not run on the TV or with YouTube's
-pages. YouTube may refuse a program that calls itself Cobalt 9.
+protected: H.264 and VP9 with AAC sound in 1080p, shown by Base in their place on the page or on the
+whole screen. Pause, a jump and the change to another film worked with the keys of the remote. After
+each of them the time on the page and the picture agreed, and no picture was left out. Cobalt asks for
+no HDR, no HEVC and no Opus. Its films in 4K are not tried.
+
+On December 31, 2026 YouTube's own pages opened in it on the TV, as a guest and without films, which
+that build did not have yet. So YouTube accepts a program that calls itself Cobalt 9.
 
 **Netflix has its launcher.** Its [unchanged program](../streaming/src/netflix.rs) runs in the same way,
 as a user of its own. It reads the TV's encrypted identity itself, and its signed program goes to
