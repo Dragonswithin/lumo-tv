@@ -3750,6 +3750,34 @@ OK plays, pauses or skips. Left or Right jumps 10 s. Up or Down for tracks. Back
 OK reproduce, pausa u omite. Izq. o der. salta 10 s. Arriba o abajo elige pistas. Atrás detiene.
 OK lit, met en pause ou passe. Gauche ou droite saute 10 s. Haut ou bas pour les pistes. Retour arrête.
 
+Info or Back hides this.
+Info o Atrás oculta esto.
+Info ou Retour masque ceci.
+
+{} frames per second
+{} imágenes por segundo
+{} images par seconde
+
+Mono
+=
+=
+
+{} channels
+{} canales
+{} canaux
+
+Plays as it is
+Se reproduce sin cambios
+Lu sans modification
+
+The server converts the sound
+El servidor convierte el sonido
+Le serveur convertit le son
+
+Converted by the server
+Convertido por el servidor
+Converti par le serveur
+
 Skip Intro
 Omitir la intro
 Passer l’intro

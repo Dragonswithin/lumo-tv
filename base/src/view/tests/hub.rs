@@ -707,6 +707,7 @@ fn player_captions_and_bar_clear_without_a_trace() {
                 next: None,
                 art: String::new(),
                 skips: Vec::new(),
+                format: None,
             }),
             art: None,
             skip: None,
@@ -743,6 +744,19 @@ fn player_captions_and_bar_clear_without_a_trace() {
     let written = tv.changed();
     assert!(written.height > 0 && written.height <= 196, "{written:?}");
     assert!(tv.is_complete());
+    let mut after_info = frame(true, Some(124), &words);
+    let player = after_info.hub.as_mut().unwrap().player.as_mut().unwrap();
+    player.bar.as_mut().unwrap().format = Some(lumo_line::player::format::Format {
+        size: Some([3840, 2160]),
+        ..Default::default()
+    });
+    let before = tv.visible();
+    tv.draw(&after_info);
+    assert!(tv.is_complete());
+    assert!(tv.visible().y < before.y && tv.visible().y > 400);
+    tv.draw(&frame(true, Some(124), &words));
+    assert!(tv.is_complete());
+    assert_eq!(tv.visible(), before);
     tv.draw(&frame(true, None, &words));
     assert!(tv.is_complete());
     assert!(tv.visible().y > 800);

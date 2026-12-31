@@ -42,6 +42,9 @@
 //! - `"skips":"intro 48000 110000"` on a film names the parts that somebody may want to jump over,
 //!   see `skip`.
 //!
+//! - `"format":"1920x1080 sdr hevc 24/s aac 2ch converted"` on a film is what the decoder really gets, see
+//!   `format`.
+//!
 //! A notice is a short message with the TV's ordinary timeout. Unlike
 //! a subtitle, it does not wait for another cue in order to disappear.
 //!
@@ -55,12 +58,14 @@
 pub mod art;
 pub mod browse;
 pub mod day;
+pub mod format;
 pub mod skip;
 use crate::cast::media::{Kind, Message};
 use crate::hub::valid;
 use crate::json::Value as Json;
 use crate::page::{self, Fields, LONGEST_TITLE, LONGEST_WHY, clean};
 use day::Day;
+use format::Format;
 use skip::Skip;
 use std::time::Duration;
 
@@ -328,6 +333,8 @@ pub struct Film {
     pub art: String,
     /// Only a film has these.
     pub skips: Vec<Skip>,
+    /// What the decoder gets of a film. `None` while nobody knows anything about it.
+    pub format: Option<Format>,
 }
 
 impl Film {
@@ -393,6 +400,9 @@ impl News {
                 }
                 if !film.skips.is_empty() {
                     fields.push(("skips", skip::write(&film.skips).into()));
+                }
+                if let Some(format) = &film.format {
+                    fields.push(("format", format.write().into()));
                 }
                 let mut sounds = Content::SOUNDS.into_iter();
                 if let Some((_, word)) = sounds.find(|(kind, _)| *kind == film.kind) {
@@ -464,6 +474,11 @@ impl News {
                 Content::Film => fields.text("skips").map(skip::read).unwrap_or_default(),
                 _ => Vec::new(),
             },
+            format: fields
+                .text("format")
+                .filter(|_| kind == Content::Film)
+                .map(Format::read)
+                .filter(|format| *format != Format::default()),
         }))
     }
 }
@@ -505,6 +520,7 @@ mod tests {
             next: None,
             art: String::new(),
             skips: Vec::new(),
+            format: None,
         }
     }
 
@@ -633,6 +649,7 @@ mod tests {
                 from: MINUTE,
                 to: 2 * MINUTE,
             }],
+            format: Some(Format::read("1920x1080 sdr hevc 24/s eac3 6ch converted")),
             ..film(State::Plays)
         };
         let mut news: Vec<_> = states

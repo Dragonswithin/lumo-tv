@@ -7,6 +7,7 @@ use crate::settings::{
     general::{HUB, NETWORK},
 };
 use lumo_line::page::{self, Question};
+mod info;
 mod jobs;
 mod library;
 mod photos;
@@ -380,6 +381,7 @@ fn report(state: State, seconds: u64, taken: u64) -> News {
         next: None,
         art: String::new(),
         skips: Vec::new(),
+        format: None,
     })
 }
 

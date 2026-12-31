@@ -136,6 +136,41 @@ impl Frame {
     }
 }
 
+/// How many channels a frame plays, with the one for deep bass. Nothing if a further part adds some to it.
+pub fn channels(data: &[u8]) -> Option<u8> {
+    /// By the number of the layout (ETSI TS 102 366, table 4.3), without the deep one.
+    const LAYOUTS: [u8; 8] = [2, 1, 2, 3, 3, 4, 4, 5];
+    if let [0xff, _, form, high, ..] = data {
+        return match (form & 1) << 2 | high >> 6 {
+            0 => None,
+            7 => Some(8),
+            count => Some(count),
+        };
+    }
+    let (first, length) = dolby(data)?;
+    let mut rest = data.get(length..)?;
+    while !rest.is_empty() {
+        let (part, length) = dolby(rest)?;
+        if part.samples == 0 {
+            return None;
+        }
+        rest = rest.get(length..)?;
+    }
+    let (layout, deep) = match first.code {
+        Code::DolbyDigitalPlus => (data[4] >> 1 & 7, data[4] & 1),
+        _ => {
+            let head = *data.get(6)?;
+            let layout = head >> 5;
+            // How loud the middle, the back and old surround sound are, each only where there is such a one.
+            let middle = layout & 1 == 1 && layout != 1;
+            let levels = [middle, layout & 4 != 0, layout == 2];
+            let before = 2 * levels.iter().filter(|is_there| **is_there).count();
+            (layout, head >> (4 - before) & 1)
+        }
+    };
+    Some(LAYOUTS[usize::from(layout)] + deep)
+}
+
 /// A frame of AAC and its length in bytes.
 fn aac(data: &[u8]) -> Option<(Frame, usize)> {
     const RATES: [u32; 12] = [
@@ -384,5 +419,71 @@ mod tests {
         assert_eq!(read(&frame(&[0xff, 0xfb, 0x90, 0x64], 384)), None);
         let many = vec![good; LONGEST / 256 + 1].concat();
         assert_eq!(read(&many), None);
+    }
+
+    #[test]
+    fn a_head_says_how_many_channels_play() {
+        // The first bytes of what FFmpeg makes of silence.
+        let heads: [(u8, [&[u8]; 3]); 6] = [
+            (
+                1,
+                [
+                    &[0x0b, 0x77, 0, 0, 0x54, 0x40, 0x2f, 0x84],
+                    &[0x0b, 0x77, 1, 0xa0, 0x72, 0x87],
+                    &[0xff, 0xf1, 0x50, 0x40, 3, 0x9f, 0xfc],
+                ],
+            ),
+            (
+                2,
+                [
+                    &[0x0b, 0x77, 0, 0, 0x54, 0x40, 0x43, 0xe1],
+                    &[0x0b, 0x77, 1, 0xa0, 0x74, 0x87],
+                    &[0xff, 0xf1, 0x50, 0x80, 3, 0xdf, 0xfc],
+                ],
+            ),
+            (
+                3,
+                [
+                    &[0x0b, 0x77, 0, 0, 0x54, 0x40, 0x6b, 0xe1],
+                    &[0x0b, 0x77, 1, 0xa0, 0x76, 0x87],
+                    &[0xff, 0xf1, 0x50, 0xc0, 4, 0x5f, 0xfc],
+                ],
+            ),
+            (
+                4,
+                [
+                    &[0x0b, 0x77, 0, 0, 0x54, 0x40, 0xcb, 0xe1],
+                    &[0x0b, 0x77, 1, 0xa0, 0x7c, 0x87],
+                    &[0xff, 0xf1, 0x51, 0, 4, 0x5f, 0xfc],
+                ],
+            ),
+            (
+                5,
+                [
+                    &[0x0b, 0x77, 0, 0, 0x54, 0x40, 0xea, 0xf8],
+                    &[0x0b, 0x77, 1, 0xa0, 0x7e, 0x87],
+                    &[0xff, 0xf1, 0x51, 0x40, 4, 0xff, 0xfc],
+                ],
+            ),
+            (
+                6,
+                [
+                    &[0x0b, 0x77, 0, 0, 0x54, 0x40, 0xeb, 0xf8],
+                    &[0x0b, 0x77, 1, 0xa0, 0x7f, 0x87],
+                    &[0xff, 0xf1, 0x51, 0x80, 5, 0x7f, 0xfc],
+                ],
+            ),
+        ];
+        for (count, heads) in heads {
+            for head in heads {
+                let length = dolby(head).or_else(|| aac(head)).unwrap().1;
+                assert_eq!(channels(&frame(head, length)), Some(count), "{head:x?}");
+            }
+        }
+        // Two further channels behind the usual six.
+        let main = frame(&[0x0b, 0x77, 1, 0xa0, 0x7f, 0x87], 834);
+        let further = frame(&[0x0b, 0x77, 0x41, 0xa0, 0x74, 0x87], 834);
+        assert_eq!(channels(&[main, further].concat()), None);
+        assert_eq!(channels(&[]), None);
     }
 }

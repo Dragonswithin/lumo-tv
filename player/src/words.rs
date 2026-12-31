@@ -2,6 +2,7 @@
 //! How the pages say what a `library` knows: times, numbers of episodes, languages, tracks, and
 //! whether the TV gets a film as it is.
 use crate::library::{Item, Kind, Medium, Picture, Range, Title, Track};
+use lumo_line::player::format::size_name;
 use std::time::Duration;
 
 /// A text of a server as one line of at most `limit` letters. `None` if nothing can be seen of it.
@@ -254,16 +255,7 @@ pub fn obstacle(track: &Track) -> &'static str {
 }
 
 fn picture(picture: &Picture) -> String {
-    // A film from a phone can stand upright.
-    let long = picture.width.max(picture.height);
-    let short = picture.width.min(picture.height);
-    let size = match long.max(short.saturating_mul(16) / 9) {
-        3200.. => "4K",
-        2240.. => "1440p",
-        1600.. => "1080p",
-        1200.. => "720p",
-        _ => "SD",
-    };
+    let size = size_name(picture.width, picture.height).unwrap_or("SD");
     let range = match picture.range {
         Range::Sdr => return size.into(),
         Range::Hdr10 => "HDR10",

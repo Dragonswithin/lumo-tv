@@ -66,8 +66,8 @@ fn the_controls_bring_the_offer_back_until_the_intro_is_nearly_over() {
     tv.player_news(ticket, news(State::Plays, 41, 0), at(11));
     assert_eq!(until(&mut tv, at(11)), None);
     press(&mut tv, Key::Info, at(12));
-    assert_eq!(until(&mut tv, at(15)), Some(Part::Intro));
-    assert_eq!(until(&mut tv, at(17)), None);
+    assert_eq!(until(&mut tv, at(17)), Some(Part::Intro));
+    assert_eq!(until(&mut tv, at(18)), None);
     press(&mut tv, Key::Info, at(25));
     assert_eq!(until(&mut tv, at(27)), Some(Part::Intro));
     // 2 s before its end.

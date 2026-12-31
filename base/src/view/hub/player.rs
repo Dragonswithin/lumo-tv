@@ -1,32 +1,46 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The picture of a film is behind the layer, or on it below these parts if the TV has to turn the
-//! film. Leave it untouched except for the captions and, briefly, the position, the controls and
-//! what OK jumps over.
+//! film. Leave it untouched except for the captions and, briefly, the position, the controls, what
+//! OK jumps over and, after Info, what the decoder gets.
 //! Music has no picture. `song` draws its screen.
 use super::{Area, Canvas, INK, MINT, SAFE, SOFT, WHITE, song};
 use crate::graphics::{Controls, Overlay};
 use crate::language;
-use crate::text::{BODY, LABEL, SMALL};
+use crate::text::{BODY, LABEL, SMALL, TITLE};
 use crate::tv::PlayerPicture;
 use crate::view::style::{GLASS, QUIET, THICK_GLASS};
+use lumo_line::player::format::{Format, Way};
 use lumo_line::player::{Film, State, skip::Part};
 use std::sync::Arc;
 use std::time::Duration;
 
 const BAR: Area = Area::new(SAFE.x, SAFE.bottom() - 196, SAFE.width, 196);
+/// So much higher is the bar while it also says what the decoder gets.
+const FORMAT: i32 = 170;
 const INSIDE: i32 = 36;
 const HINT: &str =
     "OK plays, pauses or skips. Left or Right jumps 10 s. Up or Down for tracks. Back stops.";
+const FORMAT_HINT: &str = "Info or Back hides this.";
 const ROW: i32 = 56;
 /// The most that the longest offer needs. It is at the right end, away from most subtitles.
 const OFFER: [i32; 2] = [560, 72];
+
+/// Where the bar is, also while it is away.
+fn bar(picture: &PlayerPicture) -> Area {
+    let has_format = picture
+        .bar
+        .as_ref()
+        .is_some_and(|film| film.format.is_some());
+    let more = if has_format { FORMAT } else { 0 };
+    Area::new(BAR.x, BAR.y - more, BAR.width, BAR.height + more)
+}
 
 fn captions(picture: &PlayerPicture) -> Area {
     if picture.words.is_empty() {
         return Area::default();
     }
     let bottom = if picture.bar.is_some() {
-        BAR.y - 16
+        bar(picture).y - 16
     } else {
         SAFE.bottom()
     };
@@ -41,7 +55,7 @@ fn offer(picture: &PlayerPicture) -> Area {
     }
     let below = match picture.bar.is_some() && !picture.words.is_empty() {
         true => captions(picture).y,
-        false => BAR.y,
+        false => bar(picture).y,
     };
     let [width, height] = OFFER;
     Area::new(SAFE.right() - width, below - 16 - height, width, height)
@@ -69,9 +83,9 @@ pub(super) fn changes(before: &PlayerPicture, now: &PlayerPicture) -> Option<Are
     }
     let mut changed = Area::default();
     if before.bar != now.bar {
-        changed = BAR;
+        changed = bar(before).around(bar(now));
     }
-    if before.words != now.words || before.bar.is_some() != now.bar.is_some() {
+    if before.words != now.words || captions(before) != captions(now) {
         changed = changed.around(captions(before)).around(captions(now));
     }
     if before.skip != now.skip || offer(before) != offer(now) {
@@ -99,12 +113,11 @@ impl Controls {
             self.0[2..].fill(None);
             return;
         };
-        let bar = if picture.bar.is_some() {
-            BAR
-        } else {
-            Area::default()
+        let below = match picture.bar.is_some() {
+            true => bar(picture),
+            false => Area::default(),
         };
-        let strip = bar.around(captions(picture)).around(offer(picture));
+        let strip = below.around(captions(picture)).around(offer(picture));
         paint(&mut self.0[2], strip, changed, |c| draw(c, picture, false));
 
         // The arrow includes a dark edge that may cross a screen edge.
@@ -155,14 +168,66 @@ fn clock(time: Duration) -> String {
     }
 }
 
-fn controls(canvas: &mut Canvas, film: &Film) {
-    if canvas.visible(BAR).is_empty() {
+/// What the decoder gets, without its size. A part that nobody knows is not there.
+fn details(format: &Format) -> String {
+    let rate = format
+        .rate
+        .map(|rate| language::tell(&format!("{rate} frames per second")));
+    let channels = format.channels.map(|count| match count {
+        1 => language::say("Mono").to_owned(),
+        2 => language::say("Stereo").to_owned(),
+        6 | 8 => format!("{}.1", count - 1),
+        _ => language::tell(&format!("{count} channels")),
+    });
+    let sound = format.sound_name().map(|name| match &channels {
+        Some(channels) => format!("{name} {channels}"),
+        None => name.to_owned(),
+    });
+    let way = format.way.map(|way| {
+        language::say(match way {
+            Way::Original => "Plays as it is",
+            Way::NewSound => "The server converts the sound",
+            Way::Converted => "Converted by the server",
+        })
+    });
+    let all = [
+        format.picture_name().map(Into::into),
+        rate,
+        sound,
+        way.map(Into::into),
+    ];
+    all.into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("   ·   ")
+}
+
+fn controls(canvas: &mut Canvas, film: &Film, area: Area) {
+    if canvas.visible(area).is_empty() {
         return;
     }
     let left = BAR.x + INSIDE;
     let width = BAR.width - 2 * INSIDE;
     let baseline = BAR.y + 61;
-    canvas.rounded(BAR, 28, GLASS);
+    canvas.rounded(area, 28, GLASS);
+    if let Some(format) = &film.format {
+        let heading = format.heading().unwrap_or_default();
+        canvas.text(
+            &TITLE,
+            left,
+            area.y + 90,
+            WHITE,
+            &TITLE.fit(&heading, width),
+        );
+        let details = details(format);
+        // Spanish and French need more room for a film that the server changes.
+        let font = if BODY.width(&details) <= width {
+            &BODY
+        } else {
+            &SMALL
+        };
+        canvas.text(font, left, area.y + 146, WHITE, &font.fit(&details, width));
+    }
     let state = language::say(match film.state {
         State::Opening => "Opening…",
         State::Plays => "Playing",
@@ -201,7 +266,11 @@ fn controls(canvas: &mut Canvas, film: &Film) {
             );
         }
     }
-    let words = SMALL.fit(language::say(HINT), width);
+    let hint = match film.format {
+        Some(_) => FORMAT_HINT,
+        None => HINT,
+    };
+    let words = SMALL.fit(language::say(hint), width);
     canvas.text(&SMALL, left, BAR.y + 156, SOFT, &words);
 }
 
@@ -232,7 +301,7 @@ pub(super) fn draw(canvas: &mut Canvas, picture: &PlayerPicture, opaque: bool) {
         canvas.rounded(Area::SCREEN, 0, INK);
     }
     if let Some(film) = &picture.bar {
-        controls(canvas, film);
+        controls(canvas, film, bar(picture));
     }
     if let Some(skip) = picture.skip {
         invite(canvas, offer(picture), skip.part);
@@ -270,6 +339,7 @@ pub(super) fn draw(canvas: &mut Canvas, picture: &PlayerPicture, opaque: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lumo_line::cast::{sound, video::Code};
 
     #[test]
     fn native_strip_matches_the_tv_controls_and_cursor_updates_independently() {
@@ -300,6 +370,7 @@ mod tests {
                 next: None,
                 art: String::new(),
                 skips: vec![],
+                format: None,
             }),
         };
         let tip = Area::new(1918, 1079, 42, 50);
@@ -333,12 +404,41 @@ mod tests {
     }
 
     #[test]
+    fn the_format_says_only_what_somebody_knows() {
+        let mut format = Format::default();
+        assert_eq!(details(&format), "");
+        format.sound = Some(sound::Code::Aac);
+        assert_eq!(details(&format), "AAC");
+        format.picture = Some(Code::Hevc);
+        format.rate = Some(24);
+        format.channels = Some(6);
+        format.way = Some(Way::Original);
+        let words = "HEVC   ·   24 frames per second   ·   AAC 5.1   ·   Plays as it is";
+        assert_eq!(details(&format), words);
+    }
+
+    #[test]
     fn player_controls_fit_in_all_languages() {
         assert_eq!(clock(Duration::from_secs(9)), "0:09");
         assert_eq!(clock(Duration::from_secs(7405)), "2:03:25");
         for lang in language::Language::ALL {
             language::speak(lang, || {
                 assert!(SMALL.width(language::say(HINT)) <= BAR.width - 2 * INSIDE);
+                assert!(SMALL.width(language::say(FORMAT_HINT)) <= BAR.width - 2 * INSIDE);
+                for way in [Way::Original, Way::NewSound, Way::Converted] {
+                    let format = |channels| Format {
+                        picture: Some(Code::H264),
+                        rate: Some(24),
+                        sound: Some(sound::Code::DolbyDigitalPlus),
+                        channels: Some(channels),
+                        way: Some(way),
+                        ..Format::default()
+                    };
+                    for channels in [1, 2, 5, 6, 8] {
+                        let words = details(&format(channels));
+                        assert!(SMALL.width(&words) <= BAR.width - 2 * INSIDE, "{words}");
+                    }
+                }
                 for state in ["Opening…", "Paused", "Playing", "Buffering…"] {
                     assert!(BODY.width(language::say(state)) < 400);
                 }

@@ -34,6 +34,7 @@ fn news(at: usize, state: State, seconds: u64, taken: u64) -> News {
         next: NAMES.get(at + 1).map(|name| (*name).into()),
         art: String::new(),
         skips: Vec::new(),
+        format: None,
     })
 }
 

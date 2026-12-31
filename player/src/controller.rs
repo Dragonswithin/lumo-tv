@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One film, driven by Base's display clock. No waiting on server,
 //! file or socket here. The transport carries out events in order.
+mod delivered;
 #[cfg(test)]
 mod tests;
 
@@ -10,7 +11,9 @@ use crate::pages::{Selection, Start};
 use crate::playback::{Event, Playback, instant};
 use crate::subtitles::Subtitles;
 use crate::words;
+use delivered::Delivered;
 use lumo_line::cast::media::{Kind, Message};
+use lumo_line::player::format::{Format, Way};
 use lumo_line::player::{Content, Film, News, Order, State};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -65,6 +68,7 @@ struct Stream {
     end: Option<Duration>,
     dropped: Option<u64>,
     refit: Option<Refit>,
+    delivered: Delivered,
 }
 
 impl Stream {
@@ -80,6 +84,7 @@ impl Stream {
             end: None,
             dropped: None,
             refit: None,
+            delivered: Delivered::default(),
         }
     }
 }
@@ -114,6 +119,8 @@ pub struct Controller {
     held: bool,
     text_ready: bool,
     lines: Vec<String>,
+    /// The base has yet to hear of a new format. The next clock says it, so that a jump stays one line.
+    is_format_new: bool,
 }
 
 impl Controller {
@@ -155,6 +162,7 @@ impl Controller {
             next: None,
             art: String::new(),
             skips: title.title.skips.clone(),
+            format: None,
         };
         let mut this = Self {
             film,
@@ -180,6 +188,7 @@ impl Controller {
             held: false,
             text_ready: false,
             lines: vec![],
+            is_format_new: false,
             title,
         };
         this.tell();
@@ -188,7 +197,36 @@ impl Controller {
         this
     }
 
+    /// What the decoder gets, and what the title says about its way there.
+    fn format(&self) -> Option<Format> {
+        let mut format = self.stream.delivered.format;
+        if format == Format::default() {
+            return None;
+        }
+        let title = &self.title.title;
+        let mut sounds = title.tracks.iter().filter(|t| t.medium == Medium::Sound);
+        let sound = match self.title.selected.sound {
+            Some(number) => sounds.find(|t| t.number == number),
+            None => sounds.find(|t| t.is_usual),
+        };
+        let is_same = sound.is_none_or(|track| track.is_original);
+        if format.sound.is_some() && format.channels.is_none() && !self.stream.converted {
+            // Sound for more than six speakers has parts whose places only the file names.
+            let count = sound.filter(|_| is_same).map(|track| track.channels);
+            format.channels = count.and_then(|n| u8::try_from(n).ok()).filter(|n| *n != 0);
+        }
+        format.way = match () {
+            () if self.stream.converted => Some(Way::Converted),
+            // Its sound is missing, so it does not play as it is.
+            () if title.only_picture => None,
+            () if is_same => Some(Way::Original),
+            () => Some(Way::NewSound),
+        };
+        Some(format)
+    }
+
     fn tell(&mut self) {
+        self.is_format_new = false;
         self.events
             .push_back(Event::Tell(News::Film(self.film.clone())));
     }
@@ -309,7 +347,13 @@ impl Controller {
         if self.stream.clock.is_some() || self.stream.dropped.is_some() {
             self.dropped = self.dropped();
         }
+        let delivered = std::mem::take(&mut self.stream.delivered);
         self.stream = Stream::new(number, to, convert || self.stream.converted);
+        if keep {
+            self.stream.delivered = delivered.moved();
+        } else {
+            self.film.format = None;
+        }
         self.film.position = to;
         self.film.state = State::Opening;
         self.progress = now;
@@ -402,7 +446,7 @@ impl Controller {
         // the picture, correct both the next skip and the server's bookmark.
         // An intervening moving clock may already have updated confirmed.
         let settled = self.paused && held && self.paused_at != Some(self.confirmed);
-        if first || before != self.film.state || due || settled {
+        if first || before != self.film.state || due || settled || self.is_format_new {
             self.tell();
         }
         // After a jump Base ignores stale cues until this confirmation.
@@ -662,6 +706,12 @@ impl Playback for Controller {
                     .push_back(Event::Wire(Message::of_shape(msg.number, refit.size)));
                 self.stream.refit = None;
             }
+        }
+        self.stream.delivered.hear(&msg);
+        let format = self.format();
+        if self.film.format != format {
+            self.film.format = format;
+            self.is_format_new = true;
         }
         self.events.push_back(Event::Wire(msg));
         if start && self.paused {
