@@ -357,7 +357,10 @@ impl Menu {
             tv.show_setup_code(now);
         } else if radio::is_page(place) {
             self.until = now + radio::STAYS;
-        } else if place == Place::WebApps(web_apps::Sheet::Offer) {
+        } else if matches!(
+            place,
+            Place::WebApps(web_apps::Sheet::Offer | web_apps::Sheet::Online)
+        ) {
             self.until = now + READING_STAYS;
         }
         let parts = match place {

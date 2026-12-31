@@ -6,6 +6,9 @@ use crate::language;
 use lumo_line::web::{App, LIMIT, valid_id, valid_title};
 use std::time::Instant;
 
+/// The row in the App Store.
+pub(super) const WEB_APPS: &str = "webapps";
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct Cards {
     order: Vec<String>,
@@ -70,6 +73,17 @@ pub(super) fn add_cast(page: &mut Page) {
             "Cast from a phone.",
         ),
     );
+}
+
+/// Hub's own store has the small apps that came with it. Web apps are in the menu.
+pub(super) fn add_web_apps(page: &mut Page) {
+    page.rows.push(link(
+        WEB_APPS,
+        lumo_line::web::NAME,
+        "tv.webapps",
+        "From the Internet",
+        "See which web apps Lumo TV offers, and install them.",
+    ));
 }
 
 /// The only allowed launch targets here are the first screen of each

@@ -1,0 +1,14 @@
+Immich Lite for Lumo TV
+
+Immich Lite is by cgbeaulieu and its contributors, under the Mozilla Public License 2.0
+(LICENSE-MPL-2.0.txt). It is an unofficial app of the community, not made or endorsed by Immich or FUTO.
+Its source is at https://github.com/cgbeaulieu/immich-lite, tag v0.3.2. This package has the files
+of the release com.cgbeaulieu.immichlite.ipk with changes for a TV with Lumo.
+
+The changes are made by web/trials.py with the files in web/tv of
+https://github.com/Dragonswithin/lumo-tv, which is their source. They are under the GNU General
+Public License, version 2 or later. As MPL-2.0 allows, you may also use the changed files under
+that license.
+
+Under the MIT License (LICENSE-MIT.txt):
+  lib/qrcode.js, Copyright (c) 2009 Kazuhiko Arase

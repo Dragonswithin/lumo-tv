@@ -418,6 +418,8 @@ pub(crate) mod tests {
                 publisher: None,
                 version: None,
                 experimental: false,
+                license: None,
+                source: None,
                 files: vec![
                     ("index.html".into(), index.len() as u64, false, hash(index)),
                     ("js/details.js".into(), 1, false, modules[0].into()),

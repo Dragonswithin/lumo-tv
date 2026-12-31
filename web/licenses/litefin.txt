@@ -1,0 +1,35 @@
+Litefin for Lumo TV
+
+Litefin is by Moaz Salem and its contributors, under the Mozilla Public License 2.0 (LICENSE-MPL-2.0.txt).
+Its source is at https://github.com/MoazSalem/litefin, tag v2.12.0. This package has the files of
+the release Litefin-2.12.0-webOS-Modern.ipk with changes for a TV with Lumo.
+
+The changes are made by web/trials.py with the files in web/tv of
+https://github.com/Dragonswithin/lumo-tv, which is their source. They are under the GNU General
+Public License, version 2 or later. As MPL-2.0 allows, you may also use the changed files under
+that license.
+
+These files of the release are not in this package. Fonts without the text of an open license:
+Litefin then shows the TV's own font. The subtitle engine libass (subtitles-octopus-worker.js and
+.wasm) needs WebAssembly, which the TV's web engine doesn't have, and Litefin uses libjass there.
+
+Parts of other authors in Litefin's files:
+
+Under the Apache License 2.0 (LICENSE-Apache-2.0.txt):
+  hls.js, Copyright (c) 2017 Dailymotion, with parts Copyright (c) 2013-2015 Brightcove
+  libjass, Copyright 2013 Arnav Singh
+  movi-player, https://github.com/mrujjwalg/movi-player
+  webOSTV.js, by LG Electronics
+
+Under the MIT License (LICENSE-MIT.txt):
+  assjs, Copyright (c) 2014 weizhenye
+  Babel's helpers, Copyright (c) 2014-present Sebastian McKenzie and other contributors
+  core-js, Copyright (c) 2014-2023 Denis Pushkarev
+  css-vars-ponyfill, Copyright (c) 2018 John Hildenbiddle
+  libpgs, Copyright (c) 2024 David Schulte
+  screenfull, Copyright (c) Sindre Sorhus
+  url-search-params-polyfill, Copyright (c) 2016 Jerry Bendy
+  whatwg-fetch, Copyright (c) 2014-2023 GitHub, Inc.
+
+Under the SIL Open Font License 1.1, with their texts beside them in assets/fonts:
+  Manrope, Silkscreen, Space Grotesk

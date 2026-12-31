@@ -33,6 +33,25 @@ impl std::fmt::Display for Denial {
 }
 impl std::error::Error for Denial {}
 
+/// The answer names another address. Only `fetch` goes there. For every other client it is a
+/// bad answer, because a library has one server.
+#[derive(Debug)]
+pub(crate) struct Moved(String);
+
+impl Moved {
+    pub fn of(error: &std::io::Error) -> Option<String> {
+        let moved: &Self = error.get_ref()?.downcast_ref()?;
+        Some(moved.0.clone())
+    }
+}
+
+impl std::fmt::Display for Moved {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the server names another address")
+    }
+}
+impl std::error::Error for Moved {}
+
 enum Size {
     Left(u64),
     Chunks { left: u64, separator: bool },
@@ -123,6 +142,13 @@ pub(super) fn response<R: BufRead>(mut reader: R, at: Option<u64>) -> Result<Bod
                 ErrorKind::ConnectionAborted,
                 Denial::Server,
             ));
+        }
+        (301 | 302 | 303 | 307 | 308, None) => {
+            let mut fields = parsed.headers.iter();
+            let field = fields.find(|h| h.name.eq_ignore_ascii_case("Location"));
+            let address = field.and_then(|h| std::str::from_utf8(h.value).ok());
+            let moved = Moved(address.ok_or_else(bad)?.into());
+            return Err(std::io::Error::new(ErrorKind::InvalidData, moved));
         }
         _ => return Err(bad()),
     }

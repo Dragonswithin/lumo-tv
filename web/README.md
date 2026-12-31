@@ -237,6 +237,56 @@ program, app-store entitlement or phone credentials go into this format.
 The package limit is 12 MiB in at most 768 files, with at most 8 MiB
 in one file and up to eight installed apps.
 
+### Get an app from the Internet
+
+**System → Apps → Web Apps → Install From the Internet** shows the apps that Lumo TV offers. The
+row **Web Apps** in Hub's App Store leads to the same page. An app is chosen there, then its page
+shows publisher, version, size, what it may reach, its license and where its source is, and only
+**Install** or **Update** gets it. Web Engine and Lumo Player have to be on the TV. The other rows are
+those of [an app from a USB drive](#install-an-app-from-a-usb-drive).
+
+- The TV asks for the list only when somebody opens this page. It says nothing about itself, and the
+  server sees only the address of the home network, as with every website.
+- The list is signed with a key of its own, and [`list.pub`](list.pub) is the public half that the TV
+  knows. The list has the SHA-256 of every app, so an app needs no signature.
+- The TV keeps the newest list that it has seen in `/data/lumo-extras/web-list` and refuses an older one.
+- `lumo-player fetch` does the download as Player's user, because Player has the HTTPS client and the
+  public certificates. [`online.rs`](src/online.rs) checks what comes.
+- These packages have nobody's server in them, so [a sign-in](#saved-sign-ins) lasts for one visit. An
+  update from an owner's package to one of these deletes the saved sign-in, and the page says so.
+
+The list and the apps are the files of the release `web-apps` in the GitHub project. A release needs no
+commit for a new version, its address never changes, and large files stay out of Git. GitHub sends each
+download on to another server, and `fetch` follows that.
+
+Make the key once and keep it on the owner's computer. Without its public half in `list.pub` every list
+is refused.
+
+```sh
+KEY=~/.local/share/lumo-tv/web-apps-key
+install -d -m700 "$KEY"
+test -e "$KEY/owner.pem" || (umask 077; openssl genpkey -algorithm ed25519 -out "$KEY/owner.pem")
+openssl pkey -in "$KEY/owner.pem" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n' > web/list.pub
+```
+
+For every new list, make all packages, sign, and upload the list last. The release itself is made
+once, with `gh release create web-apps --latest=false --title "Web apps" --notes "For Lumo TV"`.
+
+```sh
+OUT=$(mktemp -d /var/tmp/lumo-web-apps.XXXXXX)
+python3 -B web/trials.py --online --public litefin "$OUT/litefin.lwa"
+python3 -B web/trials.py --online --public immich-lite "$OUT/immich-lite.lwa"
+bash web/list.sh "$KEY" "$OUT/release" "$OUT"/*.lwa
+gh release upload web-apps "$OUT"/release/*.lwa --clobber
+gh release upload web-apps "$OUT/release/lumo-web-apps.bin" --clobber
+```
+
+`--public` adapts an app to the TV as `--tv` does and adds [its license and notices](licenses). It leaves
+out the files of Litefin that we may not pass on or that the TV can't use: 20 fonts without the text of an
+open license, and a subtitle engine for WebAssembly. Any other app comes from `web/pack.py` with
+`--publisher`, `--version`, `--license` and `--source`. A changed package needs a new version, because
+the TV offers an update only then.
+
 ### Install an app from a USB drive
 
 The TV can do this without a computer, in its menu under **System → Apps → Web Apps**.
@@ -265,7 +315,7 @@ and the page before the installation names the website. An older `lumo-web` refu
    also shows the version on the TV.
 2. **Install** or **Update** reads the drive again and only takes the package that
    the page has shown. The card in Hub appears by itself.
-3. The page of an installed app has **Update From USB**, **Turn Off** and **Remove**. Remove
+3. The page of an installed app has **Update From the Internet**, **Update From USB**, **Turn Off** and **Remove**. Remove
    asks first, and for the PIN if there is one. It deletes the sign-in too.
 
 An update keeps whether the app is on, and a saved sign-in if the new version

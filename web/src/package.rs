@@ -110,6 +110,11 @@ pub struct App {
     pub version: Option<String>,
     #[serde(default)]
     pub experimental: bool,
+    /// Apps from the Internet have both: the license by its short name, and where its source is.
+    #[serde(default)]
+    pub license: Option<String>,
+    #[serde(default)]
+    pub source: Option<String>,
     pub files: Vec<Entry>,
 }
 
@@ -574,6 +579,12 @@ impl App {
                 && app.version.as_deref().is_none_or(valid_version),
             "invalid publisher or version",
         )?;
+        let source = app.source.as_deref();
+        require(
+            app.license.as_deref().is_none_or(valid_title)
+                && source.is_none_or(|source| service_host(source).is_some()),
+            "invalid license or source",
+        )?;
         if let Some(site) = &app.remember {
             require(
                 app.online && crate::profile::approved(&app.id, site),
@@ -693,7 +704,7 @@ fn new_file(path: &Path, executable: bool) -> Result<File> {
     }))?;
     Ok(file)
 }
-fn write_new(path: &Path, data: &[u8], executable: bool) -> Result<()> {
+pub(crate) fn write_new(path: &Path, data: &[u8], executable: bool) -> Result<()> {
     let mut file = new_file(path, executable)?;
     file.write_all(data)?;
     file.sync_all()

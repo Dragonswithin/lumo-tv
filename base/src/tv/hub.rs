@@ -569,6 +569,7 @@ impl Tv {
         if reply.ask.part != &HUB || !address.starts_with(hub::PREFIX) {
             return false;
         }
+        let has_web = self.has_web_engine();
         let Some(visit) = &mut self.hub else {
             return true;
         };
@@ -614,6 +615,9 @@ impl Tv {
         };
         if name == "devices" && self.parts.contains(&&crate::settings::cast::GOOGLE_TERMS) {
             cards::add_cast(&mut page);
+        }
+        if name == "store" && has_web {
+            cards::add_web_apps(&mut page);
         }
         if matches!(name, ROOT | "edit") {
             visit.cards.read(lines);
@@ -786,6 +790,9 @@ impl Tv {
                     && self.parts.contains(&&crate::settings::cast::GOOGLE_TERMS) =>
             {
                 return self.show(Input::CAST, now);
+            }
+            "tv.webapps" if name == "store" && id == cards::WEB_APPS => {
+                self.menu = Some(Menu::online_apps(self, now));
             }
             "tv.hub" if name == "devices" && id == hub::ID => return self.home_hub(now),
             "tv.back" => self.back_hub(now),

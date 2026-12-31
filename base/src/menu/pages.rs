@@ -709,7 +709,7 @@ impl Entry {
                 "Install or remove Desktop, and choose what its browser may reach."
             }
             Self::Open(Place::WebApps(web_apps::Sheet::Main)) => {
-                "Install apps from a USB drive, update them, turn them off or remove them."
+                "Install apps from the Internet or a USB drive, update, turn off or remove them."
             }
             Self::Open(Place::WebApps(_)) => {
                 "Who made this app and what it may reach. Update it, turn it off or remove it."

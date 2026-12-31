@@ -112,13 +112,10 @@ fn framing_has_one_end_even_across_packet_boundaries() {
         assert!(read(bad).is_err(), "{bad}");
     }
     assert!(read(&format!("Field: {}\r\n\r\n", "x".repeat(16384))).is_err());
-    assert!(
-        parse(
-            "HTTP/1.1 302 Found\r\nLocation: http://other/\r\n\r\n",
-            None
-        )
-        .is_err()
-    );
+    let away = "HTTP/1.1 302 Found\r\nLocation: http://other/\r\n\r\n";
+    let error = parse(away, None).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::InvalidData);
+    assert_eq!(Moved::of(&error).as_deref(), Some("http://other/"));
     assert_eq!(parse("HTTP/1.1 204 OK\r\n\r\n", None).unwrap(), b"");
 }
 

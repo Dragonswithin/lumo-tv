@@ -53,7 +53,7 @@ def service(site):
 
 
 def package(root, app, title, online=False, *, remember=None, opens=None, publisher=None,
-            version=None, experimental=False):
+            version=None, experimental=False, license=None, source=None):
     if not re.fullmatch("[a-z][a-z0-9-]{0,31}", app) or app == "screen":
         raise ValueError("invalid app ID")
     if not named(title):
@@ -62,6 +62,10 @@ def package(root, app, title, online=False, *, remember=None, opens=None, publis
         raise ValueError("invalid publisher")
     if version is not None and not re.fullmatch(r"[a-zA-Z0-9._+-]{1,24}", version):
         raise ValueError("invalid version")
+    if license is not None and not named(license):
+        raise ValueError("invalid license")
+    if source is not None and not service(source):
+        raise ValueError("invalid address of the source")
     index = []
     payload = bytearray()
     for name, content in files(root):
@@ -80,7 +84,7 @@ def package(root, app, title, online=False, *, remember=None, opens=None, publis
         fields["opens"] = opens
     # Without them the package stays byte for byte as it was before these fields.
     for name, value in (("publisher", publisher), ("version", version),
-                        ("experimental", experimental or None)):
+                        ("experimental", experimental or None), ("license", license), ("source", source)):
         if value is not None:
             fields[name] = value
     header = json.dumps(fields, separators=(",", ":"), ensure_ascii=False).encode()
@@ -111,6 +115,8 @@ def main():
     parser.add_argument("--publisher", help="who made the app, shown on the TV before it is installed")
     parser.add_argument("--version", help="the publisher's version, shown on the TV")
     parser.add_argument("--experimental", action="store_true", help="say on the TV that the app is a trial")
+    parser.add_argument("--license", help="the short name of the app's license, such as MPL-2.0")
+    parser.add_argument("--source", metavar="ADDRESS", help="where the app's source is, with https")
     parser.add_argument("directory", type=Path)
     parser.add_argument("app_id")
     parser.add_argument("title")
@@ -120,7 +126,8 @@ def main():
         parser.error("write the package outside the source directory")
     try:
         data = package(args.directory, args.app_id, args.title, args.online,
-                       opens=args.opens, publisher=args.publisher, version=args.version, experimental=args.experimental)
+                       opens=args.opens, publisher=args.publisher, version=args.version,
+                       experimental=args.experimental, license=args.license, source=args.source)
         publish(args.output, data)
     except (OSError, ValueError) as error:
         parser.error(str(error))
