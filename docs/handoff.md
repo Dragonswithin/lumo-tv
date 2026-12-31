@@ -13,7 +13,12 @@ addresses. No new parts of the original are needed.
 
 In one closed guest a film of our own page played in the TV's browser with none left out. In Lumo's own engine the server held the film back for 12 s: the film stood still for
 about 7 s, went on by itself, and 1 of 1018 pictures was left out. Not shown in it: Plex, filters and gradients, which passed in a guest of their own with the same engine, a
-film in Player, a protected film, Cast, a page of a service, and the step from the installed engine to the new one.
+protected film, Cast, a page of a service, and the step from the installed engine to the new one.
+
+In a second guest Player played a 4K HDR10 film of 60 s from a USB drive. Right jumped from 0:13 to 0:23, the film went on and ended by itself on its page. The guest's display
+left out 55 of 357 pictures before the jump and 166 of 887 after it. Package `fa57049fe8f5` had left out none of 285 in the same film. Base handed over as many pictures in the
+same time as then, but the emulated decoder took them later. The computer was busy with a video conversion during the film. Whether that is the cause is not known, so the TV has
+to show a 4K film in Player.
 
 The way back to `97cd415e6e64`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
