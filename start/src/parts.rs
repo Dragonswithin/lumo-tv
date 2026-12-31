@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! `lumo-start parts FILE`: put the TV's browser, its way to protected films and Cobalt back on a TV
-//! that no longer has them, such as one that was cleaned before `clean` kept them.
+//! `lumo-start parts FILE`: put the TV's browser, its way to protected films, Cobalt and Netflix's
+//! program back on a TV that no longer has them, such as one that was cleaned before `clean` kept them.
 //!
 //! FILE is made on a PC from the owner's own saved copy of this TV, see `tools/streaming_parts.py`.
 //! It is never part of Git, a release or a download. Only names, sizes and SHA-256 sums are here,
@@ -8,7 +8,8 @@
 //! 11.0.120.1-1. Nothing of them is in Lumo. Among them are signed programs of the maker for the
 //! sealed part of the chip: three listed here, for Widevine, PlayReady and Netflix, and one inside the
 //! browser's image, for Apple's protection, which Lumo never starts. So FILE goes only to the TV
-//! that it came from and never into a guest. None of them is a certificate or a key.
+//! that it came from and never into a guest. None of them is a certificate or a key of this TV. The
+//! folder of Netflix's program had some of unknown origin, `data/credentials`. They are not listed.
 //!
 //! FILE is the line `HEADER` and then, for each part, a line `path size` and the bytes. The whole
 //! file is checked before anything is written, and so is the free space. A path that is there
@@ -22,6 +23,7 @@ use std::io::{BufRead, BufReader, Error, ErrorKind, Read, Result, Seek, SeekFrom
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 pub const HEADER: &str = "lumo-parts 1";
 /// What a draft is called, beside its place.
@@ -29,7 +31,7 @@ const DRAFT: &str = ".lumo-part";
 /// Kept free on a partition beyond the parts, in bytes.
 const SPARE: u64 = 1 << 20;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Part {
     /// Below `/`, beginning with `system/` or `data/`.
     pub path: &'static str,
@@ -37,8 +39,39 @@ pub struct Part {
     pub sha256: &'static str,
 }
 
-/// The parts of firmware 11.0.120.1-1. FILE may have any of them.
-pub const FILES: &[Part] = &[
+/// Netflix's program and the open libraries that it was built with, one per line: size, SHA-256 and path.
+const NETFLIX: &str = include_str!("parts/netflix");
+
+/// All the parts, `FILES` and those of `NETFLIX`. FILE may have any of them.
+pub fn files() -> &'static [Part] {
+    static ALL: OnceLock<Vec<Part>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut all = FILES.to_vec();
+        all.extend(NETFLIX.lines().filter_map(Part::read));
+        all
+    })
+}
+
+impl Part {
+    fn read(line: &'static str) -> Option<Self> {
+        let (size, rest) = line.split_once(' ')?;
+        let (sha256, path) = rest.split_once(' ')?;
+        let size = size.parse().ok()?;
+        Some(Self { path, size, sha256 })
+    }
+
+    /// Programs can be started, everything else only be read, whatever the caller's `umask` is: the
+    /// users of the streaming apps are not the owner.
+    fn mode(&self) -> u32 {
+        match self.path.starts_with("system/bin/netflix/bin/") {
+            true => 0o755,
+            false => 0o644,
+        }
+    }
+}
+
+/// The parts of firmware 11.0.120.1-1 for the browser, protected films and Cobalt.
+const FILES: &[Part] = &[
     Part {
         path: "system/build.prop",
         size: 1189,
@@ -195,6 +228,22 @@ pub const LINKS: &[(&str, &str)] = &[
     ("system/lib/libGLESv2.so.2.0", "libMali.so"),
     ("system/lib/libGLESv2.so.2", "libGLESv2.so.2.0"),
     ("system/lib/libGLESv2.so", "libGLESv2.so.2"),
+    // The open libraries of Netflix's program.
+    ("system/lib/libcurl.so.4", "libcurl.so.4.4.0"),
+    ("system/lib/libcares.so.2", "libcares.so.2.2.0"),
+    ("system/lib/libnghttp2.so.14", "libnghttp2.so.14.7.0"),
+    ("system/lib/libpng16.so.16", "libpng16.so.16.23.0"),
+    ("system/lib/libjpeg.so.9", "libjpeg.so.9.2.0"),
+    ("system/lib/libwebp.so.5", "libwebp.so.5.0.3"),
+    ("system/lib/libmng.so.1", "libmng.so.1.1.0.9"),
+    ("system/lib/libfreetype.so.6", "libfreetype.so.6.12.3"),
+    ("system/lib/libexpat.so.1", "libexpat.so.1.5.2"),
+    ("system/lib/libz.so.1", "libz.so.1.2.8"),
+    ("system/lib/libogg.so.0", "libogg.so.0.7.0"),
+    ("system/lib/libvorbisidec.so.1", "libvorbisidec.so.1.0.3"),
+    ("system/lib/libicudata.so.54", "libicudata.so.54.1"),
+    ("system/lib/libicui18n.so.54", "libicui18n.so.54.1"),
+    ("system/lib/libicuuc.so.54", "libicuuc.so.54.1"),
 ];
 
 /// What FILE has that the TV does not, and where.
@@ -354,8 +403,7 @@ impl Plan {
                 .write(true)
                 .create_new(true)
                 .open(&draft)?;
-            // Whatever the caller's `umask` is: the browser's own user has to read it.
-            new.set_permissions(Permissions::from_mode(0o644))?;
+            new.set_permissions(Permissions::from_mode(part.mode()))?;
             input.seek(SeekFrom::Start(*at))?;
             let sum = sum_of(&mut (&mut input).take(part.size), &mut new)?;
             new.sync_all()?;

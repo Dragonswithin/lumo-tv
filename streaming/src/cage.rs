@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What the processes of `lumo-streaming` may see and do: the mounts of the program and of the
 //! screen helper, the folders that stay covered, and how each gives up its rights. The program is one of
-//! `program`: the browser of the TV or Cobalt. Both get the same.
+//! `program`: the browser of the TV, Cobalt or Netflix's. All get the same, and Netflix's a little more.
 //!
 //! The program and the libraries of the original that it needs are read where the original has them,
 //! see `lumo_line::streaming`. Nothing of them is copied.
@@ -9,9 +9,10 @@
 //! What the program may send is not decided here. The base's packet filter does that by its user,
 //! see `net/src/going.rs`.
 
-use crate::program::Program;
+use crate::netflix;
+use crate::program::{Files, Program};
 use crate::shared::image;
-use lumo_line::streaming::{self, IMAGE_AT, LIBRARIES};
+use lumo_line::streaming::{self, IMAGE_AT};
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, File};
 use std::io::{Error, ErrorKind, Result};
@@ -53,8 +54,21 @@ pub fn shut_in(folder: &str, program: Program) -> Result<()> {
     }
     let home = File::open(home)?;
     // The new `/system` hides the original, so these are taken hold of too.
-    let lib = Path::new(streaming::original()).join("lib");
-    let libraries = LIBRARIES.map(|name| File::open(lib.join(name)));
+    let original = Path::new(streaming::original());
+    let mut libraries = Vec::new();
+    for name in program.libraries() {
+        libraries.push((name, File::open(original.join("lib").join(name))?));
+    }
+    let files = match program.files() {
+        Files::Folder(name) => Some(File::open(original.join(name))?),
+        Files::Image(_) => None,
+    };
+    let more = match program {
+        Program::Netflix => Some(netflix::Held::take()?),
+        Program::Browser | Program::Cobalt => None,
+    };
+    // By its path: `/proc/self/exe` is the file in the TV's own view, which cannot be shown in this one.
+    let myself = File::open(std::env::current_exe()?)?;
     let kept = format!("/proc/self/fd/{}", kept.as_raw_fd());
     // Of the system partition only what is put here. `/etc` leads to `/system/etc`.
     mount("tmpfs", "/system", "tmpfs", seen, "size=64k,mode=755")?;
@@ -62,15 +76,22 @@ pub fn shut_in(folder: &str, program: Program) -> Result<()> {
         fs::create_dir(name)?;
     }
     read_only(&kept, HERE)?;
-    for (name, library) in LIBRARIES.iter().zip(libraries) {
+    for (name, library) in &libraries {
         let at = format!("{STOCK}/{name}");
         File::create(&at)?;
-        // It has to stay open until it is mounted, so it has a name of its own.
-        let library = library?;
         read_only(&format!("/proc/self/fd/{}", library.as_raw_fd()), &at)?;
     }
     // Before `/data` and `/dev` are covered. Cast, which needs the one loop device too, rests.
-    image::open(Path::new(program.image()), program.place(), IMAGE_AT)?;
+    match (program.files(), &files) {
+        (Files::Image(image), _) => image::open(Path::new(image), program.place(), IMAGE_AT)?,
+        (Files::Folder(_), Some(files)) => {
+            read_only(
+                &format!("/proc/self/fd/{}", files.as_raw_fd()),
+                program.place(),
+            )?;
+        }
+        (Files::Folder(_), None) => return Err(ErrorKind::NotFound.into()),
+    }
     for name in program.replaced() {
         let own = format!("{HERE}/oem/{name}");
         read_only(&own, &format!("{}/{name}", program.place()))?;
@@ -89,12 +110,16 @@ pub fn shut_in(folder: &str, program: Program) -> Result<()> {
     mount("tmpfs", "/tmp", "tmpfs", own, "size=16m,mode=1777")?;
     mount("tmpfs", "/data", "tmpfs", own, "size=100m,mode=755")?;
     let at = program.home();
-    fs::create_dir(at)?;
+    fs::create_dir_all(at)?;
     // What a service keeps stays from one visit to the next. Nothing there can be run.
     let home = format!("/proc/self/fd/{}", home.as_raw_fd());
     mount(&home, at, "", libc::MS_BIND, "")?;
     let flags = libc::MS_BIND | libc::MS_REMOUNT | quiet | libc::MS_NODEV;
-    mount("", at, "", flags, "")
+    mount("", at, "", flags, "")?;
+    match more {
+        Some(more) => more.show(user, &format!("/proc/self/fd/{}", myself.as_raw_fd())),
+        None => Ok(()),
+    }
 }
 
 pub fn read_only(what: &str, at: &str) -> Result<()> {
@@ -109,12 +134,17 @@ pub fn read_only(what: &str, at: &str) -> Result<()> {
 /// too. The files of the root itself stay: they are those of the locked boot image. A root of its own
 /// would be tighter, but this kernel does not bind a folder of the boot's memory to another place.
 pub fn cover_the_rest() -> Result<()> {
+    cover_the_rest_but(&[])
+}
+
+/// The same, but for some that the cage has made new.
+pub fn cover_the_rest_but(more: &[&str]) -> Result<()> {
     let flags = libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
     for entry in fs::read_dir("/")? {
         let entry = entry?;
         let path = entry.path();
         let name = path.to_str().ok_or(ErrorKind::InvalidData)?;
-        if entry.file_type()?.is_dir() && !SEEN.contains(&name) {
+        if entry.file_type()?.is_dir() && !SEEN.contains(&name) && !more.contains(&name) {
             mount("tmpfs", name, "tmpfs", flags, "size=4k,mode=755")?;
         }
     }

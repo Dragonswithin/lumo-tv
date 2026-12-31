@@ -89,9 +89,22 @@ static MAIN: Thing<28> = thing(&[
     (0x6c, Call { one: fine }), // WaitIdle
 ]);
 static LAYER: Thing<40> = thing(&[
+    (
+        0x20,
+        Call {
+            give_first: get_surface,
+        },
+    ),
     (0x28, Call { one: fine }), // SetCooperativeLevel
     (0x2c, Call { two: get_form }),
+    // What a program asks of the whole layer. `screen` has its own answer to each: one size, all of
+    // it seen, black behind it and no pointer.
+    (0x34, Call { one: fine }), // SetConfiguration
+    (0x44, Call { one: fine }), // SetOpacity
+    (0x64, Call { one: fine }), // SetBackgroundMode
+    (0x6c, Call { one: fine }), // SetBackgroundColor
     (0x78, Call { give: make_window }),
+    (0x80, Call { one: fine }), // EnableCursor
 ]);
 static WINDOW: Thing<55> = with(
     thing(&[

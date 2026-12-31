@@ -35,6 +35,8 @@ impl Addresses {
         let table = match browser {
             Browser::Original | Browser::Lumo => &self.pages,
             Browser::Cobalt => &self.cobalt,
+            // Its program knows where its service is.
+            Browser::Netflix => return None,
         };
         table.get(number).cloned()
     }

@@ -19,7 +19,7 @@
 set -euo pipefail
 [[ $# == 2 && -f $2/apps && -f $2/oem/libstreaming.so ]] || { sed -n '3,18s/^# \{0,1\}//p' "$0" >&2; exit 2; }
 tv=$1 from=$(realpath -e "$2") to=/data/lumo-extras/streaming
-ours=' apps addresses oem etc fonts programs '
+ours=' apps addresses oem etc fonts programs netflix '
 on_tv() {
     # shellcheck disable=SC2086 # SSH can have options.
     ${SSH:-ssh} -o ConnectTimeout=5 "$tv" "PATH=/sbin; $1" <"${2:-/dev/null}"

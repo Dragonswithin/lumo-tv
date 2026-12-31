@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The programs of the original that `lumo-streaming` runs, each unchanged from its own image, and
-//! everything in which they differ: where the image goes, what stands in for the maker's libraries,
+//! The programs of the original that `lumo-streaming` runs, each unchanged from its own files, and
+//! everything in which they differ: where the files go, what stands in for the maker's libraries,
 //! what is kept from one visit to the next, the words that they start with and how they end.
 //!
 //! - `Browser` is `conjure`, the TV's browser for the pages of streaming services.
@@ -8,11 +8,15 @@
 //!   the program knows by its own name which of the two apps it is. After its first page it only follows
 //!   YouTube's addresses. `libprograms.so` of `streaming/programs` stands in for the maker's libraries.
 //!
-//! Both run in the same cage (`cage`) and with the same open files (`lumo-streaming.rs`). Each has a
+//! - `Netflix` is the TV's program for that service. It needs a few things more, see `netflix`, and shares
+//!   the library with Cobalt.
+//!
+//! All run in the same cage (`cage`) and with the same open files (`lumo-streaming.rs`). Each has a
 //! user of its own, so neither sees what the other keeps, and each has its own rules in the packet
 //! filter.
 use crate::cage::{HERE, STOCK};
-use lumo_line::streaming::{self, COBALT, IMAGE};
+use crate::netflix;
+use lumo_line::streaming::{self, COBALT, GRAPHICS, IMAGE, LIBRARIES, NETFLIX, OPEN_LIBRARIES};
 use std::os::unix::process::CommandExt;
 use std::process::Command;
 
@@ -20,7 +24,19 @@ use std::process::Command;
 pub enum Program {
     Browser,
     Cobalt,
+    Netflix,
 }
+
+/// Where a program's files are in the original.
+#[derive(Clone, Copy)]
+pub enum Files {
+    /// An image, which begins `IMAGE_AT` bytes into this file.
+    Image(&'static str),
+    /// A folder of the system partition, in `streaming::original()`.
+    Folder(&'static str),
+}
+
+const ALL: [Program; 3] = [Program::Browser, Program::Cobalt, Program::Netflix];
 
 /// The maker's libraries in the browser's image that Lumo's own stand in for. The browser looks
 /// beside itself first (its RPATH is `$ORIGIN`), so Lumo's are laid over these names.
@@ -56,19 +72,21 @@ const PICTURE: [&str; 6] = [
 /// Where the page of YouTube TV begins, as Cobalt gets it from the list.
 const LIVE: &str = "https://www.youtube.com/tv/upg";
 
+/// What the TV is called where a program asks for its name.
+const MODEL: &str = "M60-D1";
+
 impl Program {
     /// The word for a trial at the login and between the processes of `lumo-streaming`.
     pub fn word(self) -> &'static str {
         match self {
             Self::Browser => "browser",
             Self::Cobalt => "cobalt",
+            Self::Netflix => "netflix",
         }
     }
 
     pub fn named(word: &str) -> Option<Self> {
-        [Self::Browser, Self::Cobalt]
-            .into_iter()
-            .find(|program| program.word() == word)
+        ALL.into_iter().find(|program| program.word() == word)
     }
 
     /// Which program opens an app of the list. Lumo's own Web Engine is none of them.
@@ -76,31 +94,44 @@ impl Program {
         match app.browser {
             streaming::Browser::Original => Some(Self::Browser),
             streaming::Browser::Cobalt => Some(Self::Cobalt),
+            streaming::Browser::Netflix => Some(Self::Netflix),
             streaming::Browser::Lumo => None,
         }
     }
 
-    /// Its user, which `net/src/going.rs` has the rules for. Cobalt gets no further than TLS.
+    /// Its user, which `net/src/going.rs` has the rules for. Cobalt and Netflix's
+    /// program reach only the ports that they need.
     pub fn user(self) -> u32 {
         match self {
             Self::Browser => 26203,
             Self::Cobalt => 26208,
+            Self::Netflix => 26210,
         }
     }
 
-    /// Its image, which begins `IMAGE_AT` bytes into the file.
-    pub fn image(self) -> &'static str {
+    pub fn files(self) -> Files {
         match self {
-            Self::Browser => IMAGE,
-            Self::Cobalt => COBALT,
+            Self::Browser => Files::Image(IMAGE),
+            Self::Cobalt => Files::Image(COBALT),
+            Self::Netflix => Files::Folder(NETFLIX),
         }
     }
 
-    /// Where it looks for its own files, and so where its image appears.
+    /// The libraries of the original that it finds in `STOCK`.
+    pub fn libraries(self) -> Vec<&'static str> {
+        let graphics = LIBRARIES[..GRAPHICS].iter();
+        match self {
+            Self::Browser | Self::Cobalt => LIBRARIES.to_vec(),
+            Self::Netflix => graphics.chain(&OPEN_LIBRARIES).copied().collect(),
+        }
+    }
+
+    /// Where it looks for its own files, and so where they appear.
     pub fn place(self) -> &'static str {
         match self {
             Self::Browser => "/system/bin/chromium",
             Self::Cobalt => "/system/bin/cobalt",
+            Self::Netflix => netflix::PLACE,
         }
     }
 
@@ -108,7 +139,7 @@ impl Program {
     pub fn replaced(self) -> &'static [&'static str] {
         match self {
             Self::Browser => &REPLACED,
-            Self::Cobalt => &[],
+            Self::Cobalt | Self::Netflix => &[],
         }
     }
 
@@ -117,6 +148,7 @@ impl Program {
         match self {
             Self::Browser => "home",
             Self::Cobalt => "home-cobalt",
+            Self::Netflix => "home-netflix",
         }
     }
 
@@ -125,13 +157,27 @@ impl Program {
         match self {
             Self::Browser => "/data/chromium",
             Self::Cobalt => "/data/cobalt",
+            Self::Netflix => netflix::HOME,
         }
     }
 
     /// Whether a letter `X` among the keys asks it to end, see `keys` in `streaming/programs`. The
     /// browser ends by SIGTERM.
     pub fn ends_by_key(self) -> bool {
-        self == Self::Cobalt
+        self != Self::Browser
+    }
+
+    /// Folders of the root that it sees besides those of every program. The cage has made them new.
+    pub fn sees(self) -> &'static [&'static str] {
+        match self {
+            Self::Browser | Self::Cobalt => &[],
+            Self::Netflix => &["/protected"],
+        }
+    }
+
+    /// Whether what it writes may name this TV. Then it goes nowhere without a look at each line.
+    pub fn may_name_the_tv(self) -> bool {
+        self == Self::Netflix
     }
 
     /// The program on `address`, with its environment. `firmware` is the version of the TV's
@@ -171,11 +217,27 @@ impl Program {
                     .env("COBALT_SYSTEM_BRAND", "VIZIO")
                     .env("LUMO_FIRMWARE", firmware)
                     // The name of the TV, which its page can show to a phone. No service hears of Lumo.
-                    .env("LUMO_NAME", "M60-D1")
+                    .env("LUMO_NAME", MODEL)
                     // The original's start script names two folders for PlayReady. Nothing is there.
                     .env("COBALT_PLAYREADY_KEY_PATH", "/tmp/")
                     .env("COBALT_PLAYREADY_DRM_PATH", "/tmp/")
                     .env("LD_LIBRARY_PATH", format!("{HERE}/programs:{STOCK}:/lib"));
+                command
+            }
+            // It has no address: its first message goes to the service, which names its pages.
+            Self::Netflix => {
+                let place = self.place();
+                // The way to its signed program comes before the library that refuses such calls.
+                let libraries = format!("{HERE}/netflix:{HERE}/programs:{place}/lib:{STOCK}:/lib");
+                let mut command = Command::new(format!("{place}/bin/netflix"));
+                command
+                    .args(options)
+                    .env_clear()
+                    .env("HOME", home)
+                    .env("LUMO_FIRMWARE", firmware)
+                    .env("LUMO_NAME", MODEL)
+                    .env("LD_LIBRARY_PATH", libraries)
+                    .envs(netflix::settings());
                 command
             }
         }
@@ -209,7 +271,7 @@ mod tests {
 
     #[test]
     fn the_list_and_the_words_name_the_same_programs() {
-        for program in [Program::Browser, Program::Cobalt] {
+        for program in ALL {
             assert_eq!(Program::named(program.word()), Some(program));
             // What Lumo's reset removes.
             assert!(streaming::HOMES.contains(&program.kept()));
@@ -234,6 +296,7 @@ mod tests {
             of.map(|app| app.name.as_str()).collect()
         };
         assert_eq!(names(Program::Cobalt), ["YouTube", "YouTube TV"]);
+        assert_eq!(names(Program::Netflix), ["Netflix"]);
         assert!(names(Program::Browser).contains(&"Prime Video"));
     }
 }

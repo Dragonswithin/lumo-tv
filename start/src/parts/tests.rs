@@ -3,7 +3,7 @@
 //! what `clean` keeps and what the streaming apps need.
 use super::*;
 use crate::stock;
-use lumo_line::streaming::{IMAGE, LIBRARIES};
+use lumo_line::streaming::{IMAGE, LIBRARIES, NETFLIX, OPEN_LIBRARIES};
 use std::os::unix::fs::MetadataExt;
 
 const MADE_UP: &[Part] = &[
@@ -87,21 +87,42 @@ fn only_missing_parts_of_the_list_are_written() {
 #[test]
 fn the_list_brings_all_that_the_apps_need_and_clean_keeps_it() {
     let has = |path: &str| {
-        FILES.iter().any(|part| part.path == path) || LINKS.iter().any(|(name, _)| *name == path)
+        files().iter().any(|part| part.path == path) || LINKS.iter().any(|(name, _)| *name == path)
     };
     assert!(has(IMAGE.trim_start_matches('/')));
-    for name in LIBRARIES {
+    assert!(has(&format!("system/{NETFLIX}/bin/netflix")));
+    for name in LIBRARIES.iter().chain(&OPEN_LIBRARIES) {
         assert!(has(&format!("system/lib/{name}")), "{name}");
     }
-    for path in FILES
+    for path in files()
         .iter()
         .map(|part| part.path)
         .chain(LINKS.iter().map(|it| it.0))
     {
         let kept = match path.split_once('/').unwrap() {
-            ("system", rest) => stock::SYSTEM.contains(&rest),
+            ("system", rest) => {
+                stock::SYSTEM.contains(&rest) || Path::new(rest).starts_with(NETFLIX)
+            }
             (_, rest) => stock::DATA.contains(&rest),
         };
         assert!(kept, "{path}");
     }
+}
+
+#[test]
+fn netflix_comes_whole_without_an_identity_and_its_programs_can_start() {
+    let lines = super::NETFLIX.lines().count();
+    let read: Vec<_> = super::NETFLIX.lines().filter_map(Part::read).collect();
+    assert_eq!((read.len(), files().len()), (lines, lines + FILES.len()));
+    let paths: BTreeSet<_> = files().iter().map(|part| part.path).collect();
+    assert_eq!(paths.len(), files().len());
+    assert!(stock::SYSTEM.contains(&NETFLIX));
+    let is_secret = |path: &str| path.contains("credentials") || path.ends_with(".enc");
+    assert!(!paths.iter().any(|path| is_secret(path)));
+    let mode = |end: &str| {
+        let part = files().iter().find(|part| part.path.ends_with(end));
+        part.unwrap().mode()
+    };
+    assert_eq!(mode("netflix/bin/netflix"), 0o755);
+    assert_eq!(mode("netflix/data/etc/conf/common.xml"), 0o644);
 }

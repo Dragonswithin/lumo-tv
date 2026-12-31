@@ -1,26 +1,27 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Runs a program of the original, shut in: the TV's own browser, or Cobalt for YouTube.
+//! Runs a program of the original, shut in: the TV's own browser, Cobalt for YouTube, or Netflix's.
 //!
 //! - `lumo-streaming open ID [ADDRESS]` is how `lumo-base` starts it, see `lumo_line::streaming`: one
 //!   app of the list in the extra's folder, at its own start page or at ADDRESS on one of its hosts.
 //! - `lumo-streaming [cobalt] FOLDER SECONDS ADDRESS [OPTION...]` is a trial at the login, which
-//!   ends after the seconds.
+//!   ends after the seconds. `lumo-streaming netflix FOLDER SECONDS` has no address.
 //!
 //! Each of the letters `UDLROB` on standard input is one press of an arrow, OK or Back, which the page
 //! receives through `keys` in the library. `watch` passes them on and ends the visit. The program
 //! itself and the libraries of the original are those of the TV, see `program` and `cage`. FOLDER, or the
 //! extra's folder, has what Lumo brings:
 //!
-//! - `oem` has Lumo's library for the browser under the names of the maker's ones, and `programs` the
-//!   one for Cobalt.
+//! - `oem` has Lumo's library for the browser under the names of the maker's ones, `programs` the
+//!   one for Cobalt and Netflix's, and `netflix` the way to Netflix's signed program.
 //! - `fonts` and `etc/fonts.conf` are what it writes with.
-//! - `home` and `home-cobalt` are made here and stay: what a service keeps in the program, such as
+//! - `home`, `home-cobalt` and `home-netflix` are made here and stay: what a service keeps in the program, such as
 //!   who is signed in.
 //! - `look`, if root has put it there, asks for a view of the page, see `look`.
 //!
 //! Protected films, with Widevine, go the way of the Cast receiver's: the browser asks a process of
 //! its own for every step with a key, see `seal`, and the base has the pictures opened. Cobalt has no
-//! such process yet, so it plays no protected films.
+//! such process yet, so it plays no protected films. Netflix's program needs one already to say hello to
+//! its service, see `nfseal`.
 //!
 //! The browser is from 2019, Cobalt is still older, and both open pages of others. So, like Google's
 //! receiver in `cast/src`, each runs as a user without rights in mounts of its own, see `cage`. The
@@ -39,6 +40,8 @@ mod answers;
 mod cage;
 #[path = "../look.rs"]
 mod look;
+#[path = "../netflix.rs"]
+mod netflix;
 #[path = "../nfseal.rs"]
 mod nfseal;
 #[path = "../program.rs"]
@@ -86,6 +89,13 @@ const KEYS: libc::c_int = 8;
 /// browser gets it, see `seal`.
 const _: () = assert!(LICENCE == PICTURES + 1 && KEYS == LICENCE + 1);
 const _: () = assert!(screen::PICTURE_FILE == KEYS + 1);
+/// The connection to the process of `nfseal`, only for Netflix's program.
+const SIGNED: libc::c_int = webcrypto::client::FILE;
+/// Above the last number with a place of its own.
+const FREE: libc::c_int = SIGNED + 1;
+const _: () = assert!(SIGNED > screen::PICTURE_FILE);
+/// All that is only for the program, and nothing for a helper.
+const PROGRAMS: [libc::c_int; 6] = [MEDIA, PICTURES, LICENCE, KEYS, screen::PICTURE_FILE, SIGNED];
 /// The argument that makes this program the writer of `look`'s messages.
 const MESSAGES: &str = "messages";
 /// The user of that process.
@@ -102,7 +112,15 @@ const FIRST: &str = "first";
 const MYSELF: &str = "/proc/self/exe";
 
 fn main() -> ExitCode {
-    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mut args = std::env::args();
+    let name = args.next().unwrap_or_default();
+    let args: Vec<_> = args.collect();
+    if Path::new(&name)
+        .file_name()
+        .is_some_and(|name| name == "sh")
+    {
+        return netflix::shell(&args);
+    }
     let end = match args.split_first() {
         Some((word, _)) if word == screen::ARGUMENT => screen::run(),
         Some((word, _)) if word == MESSAGES => look::keep_messages(),
@@ -117,8 +135,13 @@ fn main() -> ExitCode {
             [word, folder] if word == nfseal::CHECK => nfseal::check(Some(folder)),
             [word, id] if word == OPEN => open(id, None),
             [word, id, address] if word == OPEN => open(id, Some(address)),
+            [word] if word == netflix::ANSWER_SPLASH => netflix::answer_splash(),
             [word, rest @ ..] if word == Program::Cobalt.word() => {
                 return trial(Program::Cobalt, rest);
+            }
+            [word, folder, seconds, rest @ ..] if word == Program::Netflix.word() => {
+                let args = [&[folder.clone(), seconds.clone(), String::new()], rest].concat();
+                return trial(Program::Netflix, &args);
             }
             rest => return trial(Program::Browser, rest),
         },
@@ -149,7 +172,7 @@ fn trial(program: Program, args: &[String]) -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "lumo-streaming open ID [ADDRESS] | webcrypto-check [FOLDER] | [cobalt] FOLDER SECONDS ADDRESS [OPTION...]"
+        "lumo-streaming open ID [ADDRESS] | webcrypto-check [FOLDER] | [cobalt] FOLDER SECONDS ADDRESS [OPTION...] | netflix FOLDER SECONDS"
     );
     ExitCode::from(2)
 }
@@ -202,6 +225,7 @@ fn show(
     let taken = [
         (nobody.try_clone()?, LICENCE),
         (nobody.try_clone()?, screen::PICTURE_FILE),
+        (nobody.try_clone()?, SIGNED),
     ];
     for (file, place) in handed.iter().chain(&taken) {
         // SAFETY: nothing of this program uses the number. The copy stays open over `exec`.
@@ -217,14 +241,29 @@ fn show(
     let mut look = look::Look::find(folder);
     // Protected films need the base, which has their pictures opened. The process for them starts
     // here, while the TV's own files can still be seen.
-    let mut licence = None;
-    let seal = match opener {
-        Some(opener) if program == Program::Browser => {
+    // `way` is the program's end of the connection to that process, and its number.
+    let mut way = None;
+    let seal = match (program, opener) {
+        (Program::Browser, Some(opener)) => {
             let (questions, browsers) = pair()?;
             let others = [MEDIA, PICTURES, LICENCE, KEYS];
             let seal = seal::start(folder, questions, opener, others);
-            licence = seal.is_some().then_some(browsers);
+            way = seal.is_some().then_some((browsers, LICENCE));
             seal
+        }
+        // Without it the program says itself that it cannot go on.
+        (Program::Netflix, _) => {
+            let (orders, programs) = pair()?;
+            match nfseal::start(folder, orders, &PROGRAMS) {
+                Ok(seal) => {
+                    way = Some((programs, SIGNED));
+                    Some(seal)
+                }
+                Err(error) => {
+                    eprintln!("lumo-streaming: no way to Netflix's signed program: {error}");
+                    None
+                }
+            }
         }
         _ => None,
     };
@@ -259,17 +298,23 @@ fn show(
     let mut helper = helper.spawn()?;
     // SAFETY: as above.
     check(unsafe { libc::dup2(nobody.as_raw_fd(), screen::PICTURE_FILE) })?;
-    // The browser's words go to a process of their own if somebody wants them.
+    // The program's words go to a process of their own if somebody wants them. In a trial they come
+    // straight to the login, but not those of a program that may name this TV.
+    let kept = match &look {
+        Some(look) => Some(Stdio::from(look.messages.try_clone()?)),
+        None if time.is_some() && program.may_name_the_tv() => Some(std::io::stderr().into()),
+        None => None,
+    };
     let mut writer = None;
     let mut to_writer = None;
-    if let Some(look) = &look {
+    if let Some(kept) = kept {
         let (from, to) = pipe()?;
         let mut command = Command::new(MYSELF);
         command
             .arg(MESSAGES)
             .env_clear()
             .stdin(Stdio::from(from))
-            .stdout(Stdio::from(look.messages.try_clone()?));
+            .stdout(kept);
         // SAFETY: only system calls in the child.
         unsafe { command.pre_exec(|| cage::change_user(WRITER)) };
         writer = Some(command.spawn()?);
@@ -278,7 +323,7 @@ fn show(
     // Only the pages in the browser ask.
     let mut answering = match program {
         Program::Browser => Some(answer(&versions.firmware)?),
-        Program::Cobalt => None,
+        Program::Cobalt | Program::Netflix => None,
     };
     // From here on, the next process is the first one in a namespace of its own.
     // SAFETY: as above.
@@ -306,9 +351,12 @@ fn show(
     unsafe { command.pre_exec(cage::end_with_parent) };
     // The first process and the browser write there.
     match to_writer {
-        // Pages' own messages are among the browser's lines from this level on.
         Some(to) => {
-            command.arg("--v=0").stderr(Stdio::from(to));
+            if program == Program::Browser {
+                // Pages' own messages are among its lines from this level on.
+                command.arg("--v=0");
+            }
+            command.stderr(Stdio::from(to));
         }
         None if time.is_none() => {
             command.stderr(Stdio::null());
@@ -316,19 +364,20 @@ fn show(
         None => {}
     }
     // Only now, so that no other helper gets it.
-    if let Some(licence) = &licence {
+    if let Some((way, number)) = &way {
         // SAFETY: the number is taken by a connection of this program. The copy stays open over
         // `exec`.
-        check(unsafe { libc::dup2(licence.as_raw_fd(), LICENCE) })?;
+        check(unsafe { libc::dup2(way.as_raw_fd(), *number) })?;
     }
-    drop(licence);
     let mut first = command.spawn()?;
     // It would keep the browser's end of the connection to the screen helper open. That one hides
     // the layer and ends only when nobody has this end any more.
     drop(command);
-    // The process for protected films hears its end when the browser's copies are the last ones.
-    // SAFETY: as above.
-    check(unsafe { libc::dup2(nobody.as_raw_fd(), LICENCE) })?;
+    // That process hears its end when the program's copies are the last ones.
+    if let Some((_, number)) = way.take() {
+        // SAFETY: as above.
+        check(unsafe { libc::dup2(nobody.as_raw_fd(), number) })?;
+    }
 
     let mut words = File::from(words);
     words.write_all(&[1])?;
@@ -375,7 +424,7 @@ fn base_opener() -> Result<Option<OwnedFd>> {
 fn above(from: libc::c_int) -> Result<OwnedFd> {
     // SAFETY: the calls make one more number for a file that is open here, and close the old.
     unsafe {
-        let copy = libc::fcntl(from, libc::F_DUPFD_CLOEXEC, screen::PICTURE_FILE + 1);
+        let copy = libc::fcntl(from, libc::F_DUPFD_CLOEXEC, FREE);
         check(copy)?;
         libc::close(from);
         Ok(OwnedFd::from_raw_fd(copy))
@@ -418,11 +467,7 @@ fn key_pipe() -> Result<File> {
     // The writing end must not be in the way of `KEYS`, where a plain copy would go.
     // SAFETY: the call makes one more number for the same pipe, which nobody else has.
     let write = unsafe {
-        let number = libc::fcntl(
-            write.as_raw_fd(),
-            libc::F_DUPFD_CLOEXEC,
-            screen::PICTURE_FILE + 1,
-        );
+        let number = libc::fcntl(write.as_raw_fd(), libc::F_DUPFD_CLOEXEC, FREE);
         check(number)?;
         OwnedFd::from_raw_fd(number)
     };
@@ -444,7 +489,7 @@ fn first(args: &[String]) -> Result<()> {
     // SAFETY: this process has one thread.
     check(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
     mount("proc", "/proc", "proc", flags, "")?;
-    cage::cover_the_rest()?;
+    cage::cover_the_rest_but(program.sees())?;
     let mut browser = program.command(address, firmware, options);
     browser
         .current_dir(program.home())

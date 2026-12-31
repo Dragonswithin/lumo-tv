@@ -446,6 +446,13 @@ the streaming apps](../streaming/src/program.rs) starts it from its image on the
 user of its own, and the Hub has both apps if the TV has the image. It cannot play a film yet, and it
 has not run on the TV or with YouTube's pages.
 
+**Netflix has its launcher.** Its [unchanged program](../streaming/src/netflix.rs) runs in the same way,
+as a user of its own. It reads the TV's encrypted identity itself, and its signed program goes to
+the chip through a [process of its own](../streaming/src/nfseal.rs). In a closed guest on December
+31, 2026 it opened its window and had that program loaded, with stand-ins for the identity and the
+chip. Then it ended, because only a real identity takes it further. So its sign-in page can only be
+tried on the TV, and it has not run there yet.
+
 **Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
 Tubi falls under it, because 15 of 18 films from its front page needed a license. Its live TV and
 open films also played in the Web Engine's version on a computer, but opening the page would take

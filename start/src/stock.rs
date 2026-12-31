@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The files of the original that `clean` keeps for two extras: Streaming Apps, which is the TV's
-//! own browser and Cobalt for YouTube, and Google's Cast receiver. Protected films need the sealed part of the chip, and
+//! own browser, Cobalt for YouTube and Netflix's program, and Google's Cast receiver. Protected films need the sealed part of the chip, and
 //! only these programs reach it. Nobody could bring them back to a TV that deleted them.
 //!
 //! These are names only. None of the files is in Lumo or its downloads. `clean::system` and
@@ -15,6 +15,40 @@ pub const SYSTEM: &[&str] = &[
     "build.prop",
     // Google's receiver, whole and as Google shipped it.
     "chrome",
+    // Netflix's program, whole, and the open libraries that it was built with.
+    "bin/netflix",
+    "lib/libcrypto.so.1.0.0",
+    "lib/libssl.so.1.0.0",
+    "lib/libcurl.so.4",
+    "lib/libcurl.so.4.4.0",
+    "lib/libcares.so.2",
+    "lib/libcares.so.2.2.0",
+    "lib/libnghttp2.so.14",
+    "lib/libnghttp2.so.14.7.0",
+    "lib/libpng16.so.16",
+    "lib/libpng16.so.16.23.0",
+    "lib/libjpeg.so.9",
+    "lib/libjpeg.so.9.2.0",
+    "lib/libwebp.so.5",
+    "lib/libwebp.so.5.0.3",
+    "lib/libmng.so.1",
+    "lib/libmng.so.1.1.0.9",
+    "lib/libfreetype.so.6",
+    "lib/libfreetype.so.6.12.3",
+    "lib/libexpat.so.1",
+    "lib/libexpat.so.1.5.2",
+    "lib/libz.so.1",
+    "lib/libz.so.1.2.8",
+    "lib/libogg.so.0",
+    "lib/libogg.so.0.7.0",
+    "lib/libvorbisidec.so.1",
+    "lib/libvorbisidec.so.1.0.3",
+    "lib/libicudata.so.54",
+    "lib/libicudata.so.54.1",
+    "lib/libicui18n.so.54",
+    "lib/libicui18n.so.54.1",
+    "lib/libicuuc.so.54",
+    "lib/libicuuc.so.54.1",
     // Graphics: the driver of the chip and the names it is loaded under. Browser and receiver.
     "lib/libMali.so",
     "lib/libEGL.so",

@@ -20,12 +20,13 @@
 //! | --- | --- |
 //! | 26203, the streaming browser | As the relay for the internet and the search for names, and TCP to the four ports on the TV where the pages ask about it |
 //!
-//! Cobalt, the TV's old program for YouTube, runs in the same cage and gets still less. Its pages need
-//! nothing else, and with its old OpenSSL nothing should go out without TLS:
+//! The TV's old programs for YouTube and Netflix run in the same cage and get still less. Cobalt's pages
+//! need nothing but TLS. Netflix's program sends its first message without it, encrypted in its own way:
 //!
 //! | User | What it may send |
 //! | --- | --- |
 //! | 26208, Cobalt | As the search for names, and TCP to port 443 of public addresses outside the home |
+//! | 26210, Netflix's program | The same, and TCP to port 80 there |
 //!
 //! A web app can open the website of somebody else (`opens` in `web/README.md`). The network process of
 //! such a visit has a user of its own, which `web/runtime/launch.c` gives it. That of every other web app
@@ -69,9 +70,11 @@ const NAMES: u32 = 26202;
 const STREAMING: u32 = 26203;
 /// `WEBSITE_UID` in `web/runtime/ipc.h`. Comes right after `STREAMING`, for the same reason.
 const WEBSITE: u32 = 26204;
-/// Cobalt. 26205 to 26207 are helpers of the streaming apps that no rule here is about.
+/// Cobalt. 26205 to 26207, 26209 and 26211 are helpers of the streaming apps that no rule here is about.
 const COBALT: u32 = 26208;
-const HTTPS: RangeInclusive<u16> = 443..=443;
+const NETFLIX: u32 = 26210;
+/// The programs that reach only these ports on the internet.
+const FEW_PORTS: [(u32, &[u16]); 2] = [(COBALT, &[443]), (NETFLIX, &[80, 443])];
 /// Where the pages of a service ask for their helper script and about the TV, on the TV itself. The
 /// numbers are those of their scripts. 4567 is where the original had a helper of Amazon's, and
 /// Lumo only notes that a page asks there.
@@ -150,14 +153,12 @@ const fn v6(address: [u16; 3], prefix: u8) -> Network {
 
 /// The rules for every packet that the TV sends.
 pub fn going() -> Vec<Rule> {
-    vec![
-        by(DESKTOP..=DESKTOP, Then::Drop),
-        by(OTHERS, Then::Users),
-        by(COBALT..=COBALT, Then::Users),
-    ]
+    let mut rules = vec![by(DESKTOP..=DESKTOP, Then::Drop), by(OTHERS, Then::Users)];
+    rules.extend(FEW_PORTS.map(|(user, _)| by(user..=user, Then::Users)));
+    rules
 }
 
-/// The rules for a packet of `OTHERS` and of `COBALT`. `near` are the networks that the TV reaches without a router,
+/// The rules for a packet of `OTHERS` and of `FEW_PORTS`. `near` are the networks that the TV reaches without a router,
 /// and `names` the name servers that it uses. What no rule takes is dropped.
 pub fn users(family: Family, near: &[Network], names: &[Ipv4Addr]) -> Vec<Rule> {
     let near = near_ones(family, near);
@@ -194,7 +195,7 @@ pub fn users(family: Family, near: &[Network], names: &[Ipv4Addr]) -> Vec<Rule> 
     rules.extend(ends.map(|end| to(end, drop())));
     if family == Family::V4 {
         for name in names.iter().take(MOST) {
-            for users in [NAMES..=WEBSITE, COBALT..=COBALT] {
+            for users in few_ports().chain(std::iter::once(NAMES..=WEBSITE)) {
                 for what in [What::Udp(ALL, NAME_SERVER), What::Tcp(NAME_SERVER)] {
                     let rule = Rule {
                         what,
@@ -208,17 +209,23 @@ pub fn users(family: Family, near: &[Network], names: &[Ipv4Addr]) -> Vec<Rule> 
     rules.push(by(NAMES..=NAMES, Then::Drop));
     let homes = HOME.iter().filter(fits).chain(&near);
     for home in homes {
-        for users in [INTERNET..=INTERNET, STREAMING..=WEBSITE, COBALT..=COBALT] {
+        for users in few_ports().chain([INTERNET..=INTERNET, STREAMING..=WEBSITE]) {
             rules.push(to(*home, by(users, Then::Drop)));
         }
     }
-    rules.push(Rule {
-        what: What::Tcp(HTTPS),
-        ..by(COBALT..=COBALT, Then::Accept)
-    });
-    rules.push(by(COBALT..=COBALT, Then::Drop));
+    for (user, ports) in FEW_PORTS {
+        rules.extend(ports.iter().map(|port| Rule {
+            what: What::Tcp(*port..=*port),
+            ..by(user..=user, Then::Accept)
+        }));
+        rules.push(by(user..=user, Then::Drop));
+    }
     rules.push(Rule::new(What::Protocol(TCP), Then::Accept));
     rules
+}
+
+fn few_ports() -> impl Iterator<Item = RangeInclusive<u32>> {
+    FEW_PORTS.iter().map(|(user, _)| *user..=*user)
 }
 
 fn by(users: RangeInclusive<u32>, then: Then) -> Rule {
@@ -475,11 +482,17 @@ mod tests {
     }
 
     #[test]
-    fn cobalt_reaches_the_names_and_tls_on_the_internet_only() {
+    fn the_old_programs_reach_the_names_and_few_ports_on_the_internet_only() {
+        for (user, ports) in FEW_PORTS {
+            reaches_only(user, ports);
+        }
+    }
+
+    fn reaches_only(user: u32, ports: &[u16]) {
         let may = |to: &str, into, protocol, port| {
             let to = to.parse().unwrap();
             let packet = Packet {
-                user: COBALT,
+                user,
                 to,
                 into,
                 protocol,
@@ -488,15 +501,19 @@ mod tests {
             leaves(&near(), &packet)
         };
         for to in PUBLIC {
-            assert!(tcp(COBALT, to), "{to}");
-            for port in [1, 80, 442, 444, 8080] {
-                assert!(!may(to, "eth0", 6, port), "{to} {port}");
+            assert!(tcp(user, to), "{to}");
+            for port in [1, 80, 442, 443, 444, 8080] {
+                assert_eq!(
+                    may(to, "eth0", 6, port),
+                    ports.contains(&port),
+                    "{to} {port}"
+                );
             }
         }
         for to in AT_HOME.iter().chain(&NOWHERE) {
-            assert!(!tcp(COBALT, to), "{to}");
+            assert!(!tcp(user, to), "{to}");
         }
-        for port in ANSWERS.into_iter().chain([53, 443, 7345, 9000]) {
+        for port in ANSWERS.into_iter().chain([53, 80, 443, 7345, 9000]) {
             assert!(!may("127.0.0.1", "lo", 6, port), "{port}");
         }
         assert!(may("192.168.1.1", "eth0", 17, 53) && may("9.9.9.9", "eth0", 6, 53));

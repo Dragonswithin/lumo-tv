@@ -64,15 +64,20 @@ for name in chromium_graphics_1.0.so chromium_platform_1.0.so chromium_sys_info_
     directfb-1.4.so.0 direct-1.4.so.0 fusion-1.4.so.0; do
     ln -sfn libstreaming.so "$folder/oem/lib$name"
 done
-# For Cobalt, which shows YouTube and YouTube TV: one library under every name that it and the TV's
-# graphics library ask for.
+# For Cobalt, which shows YouTube and YouTube TV, and for Netflix's program: one library under every
+# name that they and the TV's graphics library ask for.
 mkdir -p "$folder/programs"
 install -m 644 "$out/libprograms.so" "$folder/programs/libprograms.so"
 for name in am.so DslSysClient.so tplfTdpClient.so tplfconmgrClient.so tplfavctrlClient.so tplfavClient.so \
     tplfnetClient.so tplfTtsClient.so Utility.so CodecUtil.so TridCrypto.so playready2tee.so armorgate.so \
     armorutil.so rmchannel.so llad.so gbus.so oemcrypto_libtee.so directfb-1.4.so.0 direct-1.4.so.0 \
-    fusion-1.4.so.0 fusiondale-0.1.so.2; do
+    fusion-1.4.so.0 fusiondale-0.1.so.2 tplfsetupClient.so TridXMLParser.so; do
     ln -sfn libprograms.so "$folder/programs/lib$name"
+done
+# Before those, for Netflix's program alone: the way to its signed program.
+mkdir -p "$folder/netflix"
+for name in armorgate.so rmchannel.so llad.so CPUComm.so; do
+    ln -sfn ../oem/libwebcrypto.so "$folder/netflix/lib$name"
 done
 bsdtar -xOf "$sources"/fonts-dejavu-core_*.deb data.tar.xz | bsdtar -xf - -C "$work/out" \
     --include '*/DejaVuSans.ttf' --include '*/DejaVuSans-Bold.ttf' --include '*/fonts-dejavu-core/copyright'

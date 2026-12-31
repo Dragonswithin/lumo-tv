@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What Base and `lumo-streaming` agree on. That program shows one app at a time in a program that
-//! the TV was made with, for films that need the TV's licensed path: the TV's browser, or Cobalt for
-//! YouTube. It is an optional extra. Without its program, its list or the files of the original that an
+//! the TV was made with, for films that need the TV's licensed path: the TV's browser, Cobalt for
+//! YouTube, or Netflix's own. It is an optional extra. Without its program, its list or the files of the original that an
 //! app needs, nothing of that app shows on the TV.
 //!
 //! The list is Lumo's own and comes with the extra: a file with one flat JSON object per line, such
@@ -17,6 +17,8 @@
 //! Two more fields may be there:
 //!
 //! - `"browser":"cobalt"` for YouTube's pages, in the TV's own program for them.
+//! - `"browser":"netflix"` for Netflix, in the TV's own program for it. That one finds its service
+//!   itself, so its line has no address and no number.
 //! - `"browser":"lumo"` for a service that needs no licensed path and opens in Lumo's own Web
 //!   Engine, through `lumo-web open ID`, see `web/src/service.rs`. Its address follows the rules of
 //!   `web::service_host`, and may have a `?` and a `#`. `"original"`, the TV's own browser, is the
@@ -46,8 +48,8 @@ pub const FOLDER: &str = "/data/lumo-extras/streaming";
 /// In `FOLDER`.
 pub const LIST: &str = "apps";
 /// The folders in `FOLDER` in which the services keep who is signed in: the TV's own browser, Cobalt,
-/// and Lumo's engine. No update touches them, and Lumo's reset removes them.
-pub const HOMES: [&str; 3] = ["home", "home-cobalt", LUMO_HOME];
+/// Netflix's program and Lumo's engine. No update touches them, and Lumo's reset removes them.
+pub const HOMES: [&str; 4] = ["home", "home-cobalt", "home-netflix", LUMO_HOME];
 /// It has a folder for each app that was open, see `web/src/kept.rs`.
 pub const LUMO_HOME: &str = "home-lumo";
 /// The first word for `PROGRAM`, before the name of an app.
@@ -95,6 +97,36 @@ pub const LIBRARIES: [&str; 20] = [
     "libsoftokn3.so",
     "libsqlite3.so",
 ];
+/// How many of `LIBRARIES`, from the first on, are the graphics.
+pub const GRAPHICS: usize = 10;
+/// The TV's program for Netflix, a folder in `original()`.
+pub const NETFLIX: &str = "bin/netflix";
+/// This TV's identity for Netflix, encrypted for its chip. Only the owner can put it there, and without it the
+/// program ends at once.
+pub const NETFLIX_IDENTITY: &str = "/data/lumo-extras/identity/netflix/native_netflix_esn.bin.enc";
+/// Lumo's way to Netflix's signed program, in `FOLDER`, under the names that the program asks for.
+pub const NETFLIX_LIBRARY: &str = "netflix/libarmorgate.so";
+/// The open libraries that Netflix's program was built with, in the versions of the original's `lib`.
+/// Newer ones have other names and other functions.
+pub const OPEN_LIBRARIES: [&str; 17] = [
+    "libcrypto.so.1.0.0",
+    "libssl.so.1.0.0",
+    "libcurl.so.4",
+    "libcares.so.2",
+    "libnghttp2.so.14",
+    "libpng16.so.16",
+    "libjpeg.so.9",
+    "libwebp.so.5",
+    "libmng.so.1",
+    "libfreetype.so.6",
+    "libexpat.so.1",
+    "libz.so.1",
+    "libogg.so.0",
+    "libvorbisidec.so.1",
+    "libicudata.so.54",
+    "libicui18n.so.54",
+    "libicuuc.so.54",
+];
 /// The most apps that the TV offers.
 pub const LIMIT: usize = 200;
 /// A longer file is no list of ours.
@@ -118,6 +150,8 @@ pub enum Browser {
     Original,
     /// The TV's program for YouTube, through `PROGRAM` as well.
     Cobalt,
+    /// The TV's program for Netflix, through `PROGRAM` too.
+    Netflix,
     /// Lumo's Web Engine.
     Lumo,
 }
@@ -165,6 +199,23 @@ fn has_cobalt() -> bool {
     Path::new(COBALT).is_file() && library.is_file() && has_libraries()
 }
 
+/// The same for Netflix's program, with the way to its signed program and this TV's identity. Nobody
+/// opens that one here.
+fn has_netflix() -> bool {
+    let original = Path::new(original());
+    let library = |name: &&str| original.join("lib").join(name).is_file();
+    let ours = [COBALT_LIBRARY, NETFLIX_LIBRARY];
+    original.join(NETFLIX).join("bin/netflix").is_file()
+        && ours
+            .iter()
+            .all(|name| Path::new(FOLDER).join(name).is_file())
+        && Path::new(NETFLIX_IDENTITY).is_file()
+        && LIBRARIES[..GRAPHICS]
+            .iter()
+            .chain(&OPEN_LIBRARIES)
+            .all(library)
+}
+
 /// Whether the Web Engine is on this TV and can open a page of this list.
 fn has_engine() -> bool {
     let root = Path::new(web::EXTRAS);
@@ -179,9 +230,10 @@ pub fn installed() -> Vec<App> {
     if !Path::new(PROGRAM).is_file() {
         return Vec::new();
     }
-    let ways: [Way; 3] = [
+    let ways: [Way; 4] = [
         (Browser::Original, has_browser),
         (Browser::Cobalt, has_cobalt),
+        (Browser::Netflix, has_netflix),
         (Browser::Lumo, has_engine),
     ];
     can_open(apps(Path::new(FOLDER)), &ways)
@@ -263,6 +315,7 @@ impl App {
         let browser = match take("browser").as_deref() {
             None | Some("original") => Browser::Original,
             Some("cobalt") => Browser::Cobalt,
+            Some("netflix") => Browser::Netflix,
             Some("lumo") => Browser::Lumo,
             Some(_) => return None,
         };
@@ -280,6 +333,7 @@ impl App {
                 let host = start.split(['/', '?', '#', ':']).nth(3)?.to_owned();
                 (start, vec![host])
             }
+            None if browser == Browser::Netflix => (String::new(), Vec::new()),
             None => {
                 let hosts = take("hosts")?;
                 (
@@ -299,9 +353,12 @@ impl App {
         app.is_valid().then_some(app)
     }
 
-    /// The first page has to be at one of the hosts, or it could not open.
+    /// The first page has to be at one of the hosts, or it could not open. Netflix's program has none.
     fn is_valid(&self) -> bool {
         let start = &self.start;
+        if self.browser == Browser::Netflix {
+            return valid_id(&self.id) && is_name(&self.name) && start.is_empty();
+        }
         let rest = start.strip_prefix("https://");
         let Some(rest) = rest.or_else(|| start.strip_prefix("http://")) else {
             return false;
@@ -475,6 +532,18 @@ mod tests {
         ];
         let alone = can_open(vec![test.clone()], &ways);
         assert_eq!(alone, [test]);
+    }
+
+    #[test]
+    fn netflix_has_no_address_and_takes_none() {
+        let line = r#"{"id":"netflix","name":"Netflix","browser":"netflix"}"#;
+        let app = read_plain(line).unwrap();
+        assert_eq!((app.browser, app.start.as_str()), (Browser::Netflix, ""));
+        assert_eq!(app.at("https://a.example/"), None);
+        assert_eq!(
+            read_plain(&line.replace(r#","browser":"netflix""#, "")),
+            None
+        );
     }
 
     #[test]

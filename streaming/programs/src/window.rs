@@ -8,7 +8,7 @@
 //! The buffer holds the keys of `keys`. FusionDale, through which the maker's programs sent each other
 //! messages, is an object that can only be held and let go: nobody here sends one.
 use crate::cxx::This;
-use crate::directfb::{Call, Thing, object, thing};
+use crate::directfb::{Call, Thing, fine, object, thing};
 use crate::keys::{self, Event};
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
@@ -25,6 +25,11 @@ pub const WINDOW_MORE: &[(usize, Call)] = &[
             give_first: get_buffer,
         },
     ),
+    // There is one buffer and one window, so both are in their places already.
+    (0x30, Call { one: fine }), // AttachEventBuffer
+    (0x80, Call { one: fine }), // RaiseToTop
+    (0x84, Call { one: fine }), // LowerToBottom
+    (0x98, Call { one: fine }), // RequestFocus
 ];
 static BUFFER: Thing<16> = thing(&[
     (0x10, Call { one: empty }), // Reset

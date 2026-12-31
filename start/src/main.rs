@@ -63,7 +63,7 @@ const HELP: &str = "lumo-start [root=FOLDER] COMMAND
   extra cast             read Google's Cast receiver from the standard input, as one squashfs
                          image. Lumo offers it as an input after its next start
   extra cast remove      take it away again, also after the next start
-  parts FILE             put the TV's own browser back where the original had it, from a file
+  parts FILE             put the TV's own browser, YouTube and Netflix back where the original had them, from a file
                          that was made of your own saved copy. It writes only what is missing
 
   login                  the same: Lumo's own login, as long as Lumo runs. Port 2222, or 22 if
@@ -388,7 +388,7 @@ fn bring_back(places: &Places, file: &Path) -> Result<()> {
         system: &places.system,
         data: &data,
     };
-    let plan = parts::plan(file, &to, parts::FILES)?;
+    let plan = parts::plan(file, &to, parts::files())?;
     plan.found.iter().for_each(|line| println!("{line}"));
     plan.check_space(&to, parts::free)?;
     let apply = || plan.apply(file, &to, parts::LINKS, |line| println!("{line}"));

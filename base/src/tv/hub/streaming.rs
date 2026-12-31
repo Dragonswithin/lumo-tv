@@ -40,7 +40,7 @@ impl super::Visit {
                 summary: "Online".into(),
             };
             let help = match app.browser {
-                Browser::Original | Browser::Cobalt => HELP,
+                Browser::Original | Browser::Cobalt | Browser::Netflix => HELP,
                 Browser::Lumo => HELP_LUMO,
             };
             self.page
@@ -79,8 +79,8 @@ impl Tv {
         self.streaming.iter().find(|app| app.id == web.id())
     }
 
-    /// Whether a program of the original is open, the TV's own browser or Cobalt, and needs the layer
-    /// below. `lumo-streaming` runs both.
+    /// Whether a program of the original is open, the TV's own browser, Cobalt or Netflix's, and needs
+    /// the layer below. `lumo-streaming` runs both.
     pub fn streaming_open(&self) -> bool {
         let app = self.service_open();
         !self.asleep && app.is_some_and(|app| app.browser != Browser::Lumo)
@@ -265,7 +265,7 @@ pub(super) mod tests {
     fn an_app_in_the_web_engine_leaves_the_layer_below_to_the_receiver() {
         let now = Instant::now();
         let (mut tv, ticket) = open(now);
-        for original in [Browser::Original, Browser::Cobalt] {
+        for original in [Browser::Original, Browser::Cobalt, Browser::Netflix] {
             tv.streaming[0].browser = original;
             assert!(tv.streaming_open());
         }

@@ -1,5 +1,6 @@
 {"id":"youtube","name":"YouTube","number":"1","browser":"cobalt"}
 {"id":"youtube-tv","name":"YouTube TV","number":"3","browser":"cobalt"}
+{"id":"netflix","name":"Netflix","browser":"netflix"}
 {"id":"prime-video","name":"Prime Video","number":"4"}
 {"id":"tubi","name":"Tubi","number":"61"}
 {"id":"pluto-tv","name":"Pluto TV","number":"65"}
