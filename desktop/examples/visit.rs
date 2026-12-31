@@ -17,7 +17,7 @@ use lumo_desktop::session::{End, USER};
 use lumo_desktop::store::FOLDER;
 use lumo_desktop::visit::{Ask, News};
 use lumo_desktop::{FRAME_BYTES, HEIGHT, Input, WIDTH};
-use lumo_line::desktop::Why;
+use lumo_line::desktop::{PROTOCOL, Why};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Error, Read, Result, Write};
@@ -42,7 +42,7 @@ impl Visit {
     fn open(program: &str) -> Result<Self> {
         let (line, other) = UnixStream::pair()?;
         let program = Command::new(program)
-            .args(["open", "1280", "us", "", "24", "UTC0"])
+            .args(["open", PROTOCOL, "1280", "us", "", "24", "UTC0"])
             .stdin(Stdio::from(OwnedFd::from(other)))
             .spawn()?;
         Ok(Self {

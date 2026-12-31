@@ -18,7 +18,7 @@ use lumo_desktop::stages;
 use lumo_desktop::store::{FOLDER, INTERFACE, Store};
 use lumo_desktop::visit::{self, News};
 use lumo_desktop::{Trouble, browser, home, install, mcp, place::Place, repair};
-use lumo_line::desktop::{Job, Outcome};
+use lumo_line::desktop::{Job, Outcome, PROTOCOL};
 use std::io::{self, Error, Result, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
@@ -63,7 +63,7 @@ exit 1
 "#;
 
 const USAGE: &str = "lumo-desktop version\n\
-    lumo-desktop open 1280|1920 LAYOUT VARIANT 12|24 ZONE   from the Hub only\n\
+    lumo-desktop open PROTOCOL 1280|1920 LAYOUT VARIANT 12|24 ZONE   from the Hub only\n\
     lumo-desktop check          look for damage in the files of Desktop, change nothing\n\
     lumo-desktop repair         repair them, some can be lost\n\
     lumo-desktop install        install or update Desktop from a USB drive\n\
@@ -83,12 +83,12 @@ fn main() -> ExitCode {
     match words[..] {
         ["version"] => {
             println!(
-                "Lumo Desktop {}, image interface {INTERFACE}",
+                "Lumo Desktop {}, image interface {INTERFACE}, {PROTOCOL}",
                 env!("CARGO_PKG_VERSION")
             );
             ExitCode::SUCCESS
         }
-        ["open", ref wishes @ ..] if fit(wishes) => match base() {
+        ["open", PROTOCOL, ref wishes @ ..] if fit(wishes) => match base() {
             Ok(owner) => open(&owner, wishes),
             Err(error) => {
                 eprintln!("Lumo Desktop: {error}");

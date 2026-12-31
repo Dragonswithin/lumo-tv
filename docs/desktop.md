@@ -6,8 +6,8 @@ never needs it, and it runs on the TV alone. Nothing depends on a computer.
 
 **In development.** The Hub has the card, and Base opens, pauses, resumes and
 ends the desktop and gives it keyboard and mouse [in a guest](#checked-so-far).
-The card stays hidden while no desktop is installed. No release has the program
-`lumo-desktop` yet, so no TV can install one.
+The card stays hidden while no desktop is installed. A release can take the program
+`lumo-desktop` [with a switch](#its-program-in-a-release). None on a TV has it yet.
 
 ## What a person gets
 
@@ -180,6 +180,27 @@ PIN, both ask for it, like a factory reset.
 
 Phones and assistants have no order for any of this.
 
+### Its program in a release
+
+`lumo-desktop` is an addition to a release, like Lumo Player. The image isn't in
+one. `DESKTOP_ACTION` is `add`, `update` or `remove`, together with
+`build-base-update` or any `PART` of
+[`build-part-update`](alone.md#changing-one-part):
+
+    make build-base-update DESKTOP_ACTION=add HUB_BASE=ARCHIVE OUT=NEW_FOLDER
+    make build-part-update PART=desktop DESKTOP_ACTION=update HUB_BASE=ARCHIVE OUT=NEW_FOLDER
+
+Without it, an installed `lumo-desktop` stays as it is. Base and `lumo-desktop`
+have to speak the same messages. `PROTOCOL` in
+[`desktop.rs`](../line/src/desktop.rs) has their number, and
+[`release.py`](../start/release.py) refuses a release whose two programs have
+different ones. A Base from before this number needs an update together with
+`lumo-desktop`. `make check-desktop-release` checks all of it offline.
+
+Before `remove`, use **Remove Desktop** on the TV. Without the program the menu
+can't delete the image or the files, and they stay on the TV's storage. A factory
+reset still deletes the files, because Base does that itself.
+
 ## For assistants
 
 `lumo-desktop mcp` answers an AI assistant over standard input and output, like
@@ -343,9 +364,8 @@ program in its place.
 
 1. An image with the helper for typing on a phone. It has interface number 2, and
    an image with number 1 doesn't open any more.
-2. `lumo-desktop` in a release, and installing from a download. Desktop must stay
-   out of Base's table of programs, because Base deletes the folder of a missing
-   one.
+2. Installing from a download. Desktop must stay out of Base's table of programs,
+   because Base deletes the folder of a missing one.
 3. A question when Lumo Player or a web app needs the memory of a paused desktop.
 4. The address field and the buttons of the browser's window.
 5. The browser on the open web.

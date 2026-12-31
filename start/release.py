@@ -28,6 +28,7 @@ LICENSE = "etc/licenses/FFmpeg-LICENSE"
 ADDITIONS = "etc/additions.sha256"
 PLAYER = "bin/lumo-player"
 PLAYER_NOTICE = "etc/licenses/Player-CA-COPYRIGHT"
+DESKTOP = "bin/lumo-desktop"
 DIRECTORIES = {"", "bin", "etc", "etc/licenses", "bin/wifi", "original", "owner"}
 HUB = {"share", "share/lumo-hub"}
 LINKS = {"bin/run_plfapp.sh": "lumo-base", "bin/lumo-shell": "lumo-start",
@@ -186,6 +187,13 @@ def player_protocol(program):
     return versions.pop()
 
 
+def desktop_protocol(program):
+    # `PROTOCOL` in line/src/desktop.rs. Base says it when it opens the desktop.
+    versions = set(re.findall(rb"lumo-desktop-protocol-([0-9]{4})", program))
+    require(len(versions) == 1, "missing or ambiguous Desktop protocol")
+    return versions.pop()
+
+
 def check_player_logins(before, files):
     # A removal uses the incoming starter with the previous Player.
     # For an addition or update, check the Player that will write the files.
@@ -272,6 +280,9 @@ def contents(raw, *, reversible=False, reference=False):
                 "Player needs Hub and a compatible Base")
         if not reference:
             check_player_logins({}, files)
+    if DESKTOP in files:
+        protocols = [desktop_protocol(files[name]) for name in (DESKTOP, "bin/lumo-base")]
+        require(hub and protocols[0] == protocols[1], "Desktop needs Hub and a compatible Base")
     # The version is computed exactly as in tree.sh, without the version file.
     h = sha256()
     digests = {k: sha256(v).hexdigest() for k, v in files.items()}

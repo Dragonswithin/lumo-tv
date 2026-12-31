@@ -360,7 +360,7 @@ fn the_next_one_waits_until_the_last_one_has_gone() {
     assert_eq!(owner.running.strong_count(), 0);
     assert_eq!(
         fs::read_to_string(&words).unwrap(),
-        "open 1280 us  24 UTC0\n".repeat(2)
+        format!("open {PROTOCOL} 1280 us  24 UTC0\n").repeat(2)
     );
 }
 

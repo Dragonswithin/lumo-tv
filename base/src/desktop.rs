@@ -14,7 +14,7 @@
 use lumo_base::note;
 use lumo_base::tv::{DesktopLeave, DesktopWish, Tv};
 use lumo_line::desktop::{
-    self, Access, Ask, Decision, End, Found, HEIGHT, News, Outcome, Rect, WIDTH, Why,
+    self, Access, Ask, Decision, End, Found, HEIGHT, News, Outcome, PROTOCOL, Rect, WIDTH, Why,
 };
 use lumo_line::hid::Input;
 use lumo_line::web::{Frame, MAGIC, Message};
@@ -262,7 +262,7 @@ impl Owner {
         let (stream, other) = UnixStream::pair()?;
         let mut command = Command::new(&self.program);
         command
-            .arg("open")
+            .args(["open", PROTOCOL])
             .args(LOOKS)
             .args([hours, &zone])
             .env_clear()

@@ -8,7 +8,7 @@ export LC_ALL=C
 saved=$1 parts=$2 binaries=$3 catalog=$4 out=$5 mode=${6:---hub}
 [[ $mode == --base || $mode == --base-hub || $mode == --hub || $mode == --hub-web || $mode == --web || $mode == --cast || $mode == --cast-receiver ||
     $mode == --cast-library || $mode == --cast-launcher || $mode == --network || $mode == --base-network || $mode == --phone || $mode == --updater ||
-    $mode == --base-hub-network || $mode == --base-phone-network || $mode == --base-phone-updater || $mode == --bluetooth ||
+    $mode == --base-hub-network || $mode == --base-phone-network || $mode == --base-phone-updater || $mode == --bluetooth || $mode == --desktop ||
     $mode == --hub-program || $mode == --web-controller || $mode == --player-add || $mode == --player-update || $mode == --player-remove ||
     $mode == --player-add-with-base || $mode == --player-update-with-base ||
     $mode == --player-add-with-base-phone || $mode == --player-update-with-base-phone ||
@@ -96,6 +96,29 @@ cmp -s "$work/saved.tar" "$work/rebuilt.tar" ||
 before=$(<"$work/tree/etc/version")
 rm -rf -- "$work/tree"
 
+# The program of Lumo Desktop can go with every kind of update. Without an action an installed
+# one stays as it is. start/release.py refuses it beside a Base with other messages. Its image
+# and files are in no release, so they stay on the TV.
+desktop=$files/additions/lumo-desktop
+case ${DESKTOP_ACTION:-keep} in
+    keep) [[ $mode != --desktop ]] || stop 'Missing Desktop action.' ;;
+    add) [[ ! -e $desktop ]] || stop 'Use update for an installed Desktop.' ;;
+    update|remove) [[ -s $desktop ]] || stop 'No Desktop is installed.' ;;
+    *) stop 'Unknown Desktop action.' ;;
+esac
+case ${DESKTOP_ACTION:-keep} in
+    add|update)
+        [[ -f $binaries/lumo-desktop && -s $binaries/lumo-desktop && ! -L $binaries/lumo-desktop ]] ||
+            stop 'Expected a fresh Desktop program.'
+        mkdir -p "$files/additions"
+        install -m 755 -t "$files/additions" -- "$binaries/lumo-desktop" ;;
+    remove)
+        rm -- "$desktop"
+        if [[ -z $(find "$files/additions" -mindepth 1 -print -quit) ]]; then
+            rmdir -- "$files/additions"
+        fi ;;
+esac
+
 # The optional program and its notice always travel together. A combined
 # update preserves every other addition, including the installed Player.
 if [[ $mode == --bluetooth || $mode == --base-hub-network || $mode == --base-phone-network || $mode == --base-phone-updater ]]; then
@@ -132,6 +155,8 @@ if [[ $mode == --bluetooth || $mode == --base-hub-network || $mode == --base-pho
             install -m 755 -t "$files" -- "$binaries"/lumo-{base,phone,start,update}
         fi
     fi
+elif [[ $mode == --desktop ]]; then
+    : # Nothing else changes.
 elif [[ $mode == --base ]]; then
     # The existing extras, including their launchers and catalog, stay intact.
     install -m 755 -t "$files" -- "$binaries/lumo-base"

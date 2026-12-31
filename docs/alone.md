@@ -356,6 +356,9 @@ make build-part-update PART=network HUB_BASE="$saved" OUT="$new"
 | `build-part-update PART=web` | Only the Web controller, `lumo-web`. It requires a qualified Base and Cast combination. The active engine and [fixed return](#return-across-a-web-engine-change) stay the same. |
 | `build-part-update PART=updater` | `lumo-start` and `lumo-update`, for the [update from the menu](#an-update-from-the-menu). Its page also needs a `lumo-base` that knows it. |
 
+Both commands also take `DESKTOP_ACTION=add`, `update` or `remove` for
+[the program of Lumo Desktop](desktop.md#its-program-in-a-release). `PART=desktop` changes only that one.
+
 `saved` is the `release.tar` that the TV runs, and `new` a new private folder. Install it with
 `alone.sh ... update FOLDER --from "$saved"`, as above. The `release.tar` in it is the start for the next part.
 

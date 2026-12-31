@@ -10,7 +10,7 @@ home_tasks := test-home check-home-arm check-home-remote check-home-rollback \
               fetch-home-radio check-home-accessories check-home-phone check-home-phone-arm \
               fetch-home-fallback check-home-fallback check-home-starter check-home-service \
               fetch-home-assistant check-home-assistant
-base_tasks := fetch-base fetch-bluetooth fetch-cast-media build-cast-media build-cast-release test-cast-player check-line-users test-base test-web test-player check-player-server check-player-mp4 check-player-versions check-player-vp9 check-player-uhd check-player-conversion check-player-portrait check-player-discovery check-player-service check-player-change check-player-interruption check-player-seek check-player-access check-player-hub check-player-captions check-player-library check-player-music check-player-books check-player-pictures fetch-player-navidrome check-player-navidrome check-player-immich check-player-files fetch-player-roots check-player-arm build-player check-player-release build-player-release build-base build-player-inspector build-web-inspector check-base-remote check-first-phone check-base-rights \
+base_tasks := fetch-base fetch-bluetooth fetch-cast-media build-cast-media build-cast-release test-cast-player check-line-users test-base test-web test-player check-player-server check-player-mp4 check-player-versions check-player-vp9 check-player-uhd check-player-conversion check-player-portrait check-player-discovery check-player-service check-player-change check-player-interruption check-player-seek check-player-access check-player-hub check-player-captions check-player-library check-player-music check-player-books check-player-pictures fetch-player-navidrome check-player-navidrome check-player-immich check-player-files fetch-player-roots check-player-arm build-player check-player-release build-player-release check-desktop-release build-base build-player-inspector build-web-inspector check-base-remote check-first-phone check-base-rights \
               test-hub check-hub-assistant check-hub-core check-hub-arm check-hub-rights \
               build-hub build-hub-catalog build-hub-inspector build-hub-release check-hub-release build-base-update build-part-update
 .PHONY: test-desktop build-desktop build-desktop-helper
@@ -33,6 +33,8 @@ help:
 	@echo 'make test-hub         Test the optional Lumo Hub input, its store and local apps'
 	@echo 'make test-web         Check the Web Engine controller, packaging and stdio MCP'
 	@echo 'make test-desktop     Check the program of the optional Lumo Desktop'
+	@echo 'make check-desktop-release   Check adding, updating and removing that program offline'
+	@echo '    build-base-update and build-part-update take DESKTOP_ACTION=add|update|remove, also PART=desktop'
 	@echo 'make build-desktop OUT=FOLDER   Build that program and its stand-in for Base for the TV'
 	@echo 'make build-desktop-helper IMAGE=FILE OUT=FOLDER   Build the program inside the desktop image'
 	@echo 'make test-player      Test Lumo Player and its stand-in server on loopback'

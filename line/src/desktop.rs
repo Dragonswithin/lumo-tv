@@ -31,6 +31,10 @@ pub const NAME: &str = "Desktop";
 /// such a card in its saved order. With a new kind of name it would refuse the whole file.
 pub const CARD: &str = "web.desktop";
 pub const PROGRAM: &str = "/system/bin/lumo-desktop";
+/// The first word after `open`. Raise the number with every change here that the other program
+/// wouldn't understand, also of a `Job`. `lumo-desktop` refuses another one, and
+/// `start/release.py` finds it in both programs, so no release has two that don't fit.
+pub const PROTOCOL: &str = "lumo-desktop-protocol-0001";
 /// Everything of the desktop on the TV's storage.
 pub const FOLDER: &str = "/data/lumo-extras/desktop";
 /// The name of `FOLDER` among the extras.

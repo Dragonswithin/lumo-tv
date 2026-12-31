@@ -192,6 +192,9 @@ PY
         release_reader
         bash player/tests/with_base.sh "$work/with-base"
         bash player/tests/release.sh "$work" ;;
+    check-desktop-release)
+        release_reader
+        bash desktop/tests/release.sh "$work/desktop" ;;
     check-hub-release)
         prepare_catalog hub/catalog
         release_reader
@@ -448,7 +451,7 @@ VIEW
                         # Base, the startup program and the USB updater.
                         crates=(base phone start first)
                         programs=(lumo-base lumo-phone lumo-start lumo-update) ;;
-                    bluetooth) crates=() programs=() ;;
+                    bluetooth|desktop) crates=() programs=() ;;
                     hub) crates=(hub) programs=(lumo-hub) variant=--hub-program ;;
                     network) crates=(net) programs=(lumo-net) ;;
                     phone) crates=(phone) programs=(lumo-phone) ;;
@@ -510,6 +513,18 @@ VIEW
                 programs=(lumo-base lumo-phone lumo-start lumo-hub)
                 variant=--hub
             fi
+            case ${DESKTOP_ACTION:-keep} in
+                keep) [[ $variant != --desktop ]] || stop 'Choose DESKTOP_ACTION=add, update or remove.' ;;
+                add|update|remove)
+                    [[ $1 == build-base-update || $1 == build-part-update ]] ||
+                        stop 'DESKTOP_ACTION goes with build-base-update or build-part-update.'
+                    export DESKTOP_ACTION
+                    if [[ $DESKTOP_ACTION != remove ]]; then
+                        crates+=(desktop)
+                        programs+=(lumo-desktop)
+                    fi ;;
+                *) stop 'Unknown DESKTOP_ACTION.' ;;
+            esac
             if [[ $1 == build-web-support ]]; then
                 : "${WEB_RECEIPT:?missing web payload receipt}"
                 [[ $WEB_RECEIPT == /*/engine.json ]] || stop 'Use an absolute path to engine.json.'
@@ -582,6 +597,10 @@ for crate in $6; do
     features=()
     if [[ $crate == bluetooth ]]; then
         features=(--config 'source.vendor.directory="/mnt/le-vendor"')
+    fi
+    if [[ $crate == desktop ]]; then
+        # Without the helper, which belongs to the image and needs a shared library.
+        features=(--no-default-features --features install)
     fi
     if [[ $crate == base && ${LUMO_MENU_GPU:-off} == window ]]; then
         features=(--features menu-gpu)
