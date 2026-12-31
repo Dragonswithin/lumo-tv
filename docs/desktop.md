@@ -219,6 +219,8 @@ the beginning of the image's SHA-256. The tools take no lock, so nobody has to
 wait for an assistant to open the desktop.
 
 - **On the TV** the command is `/system/bin/lumo-desktop mcp`, as root over SSH.
+  [`tv-mcp.sh`](../desktop/tv-mcp.sh) on the owner's computer finds the TV and starts it,
+  so an assistant's settings need only this one command.
 - **On a computer** `lumo-desktop mcp --review /absolute/folder` checks an image
   before it goes to a TV. The folder has a `lumo-desktop.bin` or is a copy of an
   installed desktop. It belongs to the person who asks, like the one above it, and

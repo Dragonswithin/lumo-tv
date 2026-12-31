@@ -6,6 +6,10 @@ The release before it is `def49b8095b7`. The fixed fallback remains `2f4561eaaa9
 Only for the reference TV, because it has Add a Phone. It took the place of `da87d665e288`, which was never installed.
 The owner's episode of 1920x804 with such dots, refused before, played 47 s from Jellyfin in Player with no picture left out.
 The owner then watched a full show in Player without a fault, and the new order of a library works with the real server.
+**Lumo Desktop is installed** since 21:09 PST, with the image `774d467ac60d`. It went over the owner's SSH instead of a USB drive: the image first,
+its stamp last, and `desktop_verify` found every byte right. The owner opened it from Hub at the first try. It used 290 MB of its 482 MB with
+programs open, and 373 MB of the TV's memory stayed free. **Install From USB** itself has not been used on the TV yet.
+The owner's Bluetooth keyboard, which was refused before, pairs and types.
 In a closed guest the package's own programs opened HDMI-5, paired a virtual phone and played a film with such dots from USB in Player, with
 pause, a jump and the end. The desktop part [passed with `da87d665e288`](desktop.md) and is the same here. Both guests started
 directly with the new version. The update from `def49b8095b7` ran on the TV without a retry.
