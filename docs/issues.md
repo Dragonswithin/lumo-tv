@@ -264,6 +264,7 @@ and the earlier manager comparison have different scope.
 | Disney+ Cast | Introduction reached | The same full subscriber test |
 | Netflix TV app | No qualified publisher release on Lumo | An authorized removable app and the full subscriber test |
 | Disney+ TV app | No qualified publisher release on Lumo | An authorized removable app and the full subscriber test |
+| Home videos in H.264 above 1920×1088 | They do not play from Immich or USB, and Player says that the video is too wide or too tall. The chip gives no picture. In software the TV drew [180 and 223 of 240 pictures](changes/movie-completion.md#reference-checks-before-the-decoder) of films no larger than 1920×1088 at 24 fps. | None. Ken decided on December 30, 2026 to leave it so, without smaller copies from Immich and without FFmpeg. |
 
 The optional [Cast video path](../cast/src/media/protected.rs)
 uses the TV's own licensed facilities for eligible video.
