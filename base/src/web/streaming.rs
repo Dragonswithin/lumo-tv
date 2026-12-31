@@ -12,7 +12,7 @@ use lumo_base::worker::{Job, MovieSource};
 use lumo_line::cast::media::Link;
 use lumo_line::cast::memory::Memory;
 use lumo_line::cast::seal::{Keys, Opener};
-use lumo_line::streaming::{App, Browser, MEDIA, OPEN, OPENER, PICTURES, PROGRAM};
+use lumo_line::streaming::{App, MEDIA, OPEN, OPENER, PICTURES, PROGRAM};
 use lumo_line::web::{self, Message};
 use std::io::{Error, ErrorKind, Read, Result};
 use std::os::fd::{AsRawFd, RawFd};
@@ -69,13 +69,13 @@ pub(super) fn installed(web: &[web::App]) -> Vec<App> {
     apps
 }
 
-/// The keys for the films of an app. Only Netflix's program has them of PlayReady.
+/// The keys for the films of an app.
 fn whose_keys(id: &str) -> Keys {
     let apps = lumo_line::streaming::installed();
     let app = apps.into_iter().find(|app| app.id == id);
-    match app.map(|app| app.browser) {
-        Some(Browser::Netflix) => Keys::PlayReady,
-        _ => Keys::Widevine,
+    match app.is_some_and(|app| app.has_playready()) {
+        true => Keys::PlayReady,
+        false => Keys::Widevine,
     }
 }
 

@@ -6,6 +6,8 @@
 //! `streaming/media` has this module, too, with `chrome_72` set. That browser's interface lacks a few
 //! fields, and it pushes pictures and sound from a thread of its own each, see `alone`.
 //! `streaming/programs` has it with `no_chromium` set, for programs without these classes, see `direct`.
+//! `amazon` has it with `amazon` set, for the player of Prime Video: PlayReady instead of Widevine, and a
+//! seal with each packet of sound.
 mod alone;
 mod audio;
 pub(crate) mod decryptor;
@@ -17,7 +19,7 @@ mod peaks;
 mod protected;
 mod rate;
 mod session;
-#[cfg(all(test, not(no_chromium)))]
+#[cfg(all(test, not(any(amazon, no_chromium))))]
 mod tests;
 mod video;
 mod waiting;
@@ -364,12 +366,13 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
             let terms = (calls.encryption)(buffer);
             let context = (calls.context)(buffer);
             if !(terms.is_null() && context.is_null()) {
-                // Only pictures of a film that was described as protected.
-                if d.track == Track::Sound {
+                // Only pictures of a film that was described as protected. Amazon's sound has its seal
+                // here, too, and its films are never described.
+                if d.track == Track::Sound && !cfg!(amazon) {
                     d.session.borrow_mut().lost_sound();
                     return FAILED;
                 }
-                if !d.session.borrow().is_protected() {
+                if d.track == Track::Picture && !d.session.borrow().is_protected() {
                     return refuse("a sealed picture", "the film was described as clear");
                 }
                 seal = match protected::seal(terms, context, size) {
@@ -390,7 +393,7 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
                 return refuse("a packet", "it has no bytes");
             }
             let pts = (calls.time)(buffer);
-            if d.track == Track::Sound {
+            if d.track == Track::Sound && !cfg!(amazon) {
                 let mut session = d.session.borrow_mut();
                 match decryptor::take((ptr as usize, size, pts)) {
                     Passed::Clear if !session.expects_checked_sound => {}
@@ -435,7 +438,9 @@ unsafe extern "C" fn sound_config(this: This, config: This) -> bool {
     let mut session = unsafe { decoder(this) }.session.borrow_mut();
     // SAFETY: the vector in it lives as long.
     let description = unsafe { c.extra.read() }.unwrap_or_default();
-    let Some(audio) = audio::Audio::open(c, description, session.by_itself()) else {
+    // Amazon's player has no decoder of its own.
+    let by_itself = session.by_itself() && !cfg!(amazon);
+    let Some(audio) = audio::Audio::open(c, description, by_itself) else {
         // Chromium's AudioDecoderSoftwareWrapper can retry with decoded PCM.
         say(&format!(
             "this library does not take sound of code {}, {} channels, {} per second, scheme {}",
@@ -475,6 +480,8 @@ fn code(stream: Stream, dolby_vision: bool) -> Option<Code> {
         (7, 0 | 13) => Some(Code::Vp9),
         // Main and Main 10. A file that the receiver opens by itself is always called Main.
         (8, 21 | 22) => Some(Code::Hevc),
+        // Amazon's player names no profile. It asks its description of the TV what may come.
+        (8, 0) if cfg!(amazon) => Some(Code::Hevc),
         DOLBY_VISION if dolby_vision => Some(Code::Hevc),
         _ => None,
     }

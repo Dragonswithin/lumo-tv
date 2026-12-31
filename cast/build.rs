@@ -19,7 +19,7 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(cast_gpu_assets)");
     // Never set here. The libraries of streaming/media and streaming/programs share src/media.rs, and
     // each sets its own.
-    println!("cargo:rustc-check-cfg=cfg(chrome_72, no_chromium)");
+    println!("cargo:rustc-check-cfg=cfg(amazon, chrome_72, no_chromium)");
     println!("cargo:rerun-if-env-changed=LUMO_CAST_GPU");
     if env::var_os("CARGO_FEATURE_GPU_VIDEO").is_some()
         && env::var("TARGET").unwrap() == "armv7-unknown-linux-musleabihf"

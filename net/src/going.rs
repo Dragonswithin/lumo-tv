@@ -27,6 +27,9 @@
 //! | --- | --- |
 //! | 26208, Cobalt | As the search for names, and TCP to port 443 of public addresses outside the home |
 //! | 26210, Netflix's program | The same, and TCP to port 80 there |
+//! | 26214, the way out of Amazon's server for Prime Video | The same as Netflix's program |
+//!
+//! Amazon's server itself has no network, see `streaming/src/amazon.rs`.
 //!
 //! A web app can open the website of somebody else (`opens` in `web/README.md`). The network process of
 //! such a visit has a user of its own, which `web/runtime/launch.c` gives it. That of every other web app
@@ -73,8 +76,14 @@ const WEBSITE: u32 = 26204;
 /// Cobalt. 26205 to 26207, 26209 and 26211 to 26213 are helpers of the streaming apps that no rule here is about.
 const COBALT: u32 = 26208;
 const NETFLIX: u32 = 26210;
+/// `streaming/src/amazon/way.rs`.
+const AMAZON: u32 = 26214;
 /// The programs that reach only these ports on the internet.
-const FEW_PORTS: [(u32, &[u16]); 2] = [(COBALT, &[443]), (NETFLIX, &[80, 443])];
+const FEW_PORTS: [(u32, &[u16]); 3] = [
+    (COBALT, &[443]),
+    (NETFLIX, &[80, 443]),
+    (AMAZON, &[80, 443]),
+];
 /// Where the pages of a service ask for their helper script and about the TV, on the TV itself. The
 /// numbers are those of their scripts. 4567 is where the original had a helper of Amazon's, and
 /// Lumo only notes that a page asks there.

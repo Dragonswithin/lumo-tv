@@ -33,6 +33,27 @@ negotiates the right video mode (see [the control
 files](index.md)). It prepares `/data/tv/amazon/playready/nvram` for
 the DRM data-store.
 
+## How a film passes
+
+- The page sends the address of a film and its PlayReady header. The server's player fetches the
+  lists and the pieces itself with its own curl, takes them apart and hands single packets of
+  H.264, HEVC, AAC or Dolby Digital Plus to `libSigmaMediaPipeline.so`.
+- **The packets stay sealed.** The pipeline adds the key's name, the start value and the sealed
+  parts, and passes them to the same interface that the Cast receiver has. The player's own
+  `amazon_playready_decrypt` is not part of that way.
+- The licence question goes to the page, which asks Amazon with the viewer's account. The answer
+  comes back to the server and goes to PlayReady.
+
+## With Lumo
+
+The server, its player and the pipeline are the TV's own, unchanged. Lumo's library `amazon/` stands
+in for the Cast library and for Amazon's PlayReady library. It hands sealed packets to Base, and
+licence calls to `lumo-playready`, the sealed process that Netflix has too. The chip has one user at a
+time. `amazon_playready_decrypt`, which would give back opened data, is refused and noted.
+
+The server has no device and no network of its own. Its player reaches the internet through
+`streaming/src/amazon/way.rs`, ports 80 and 443 only. HDR and Dolby Vision are off for now.
+
 ## Why it matters for Lumo
 
 The Amazon app has a dedicated playback path. A successful local

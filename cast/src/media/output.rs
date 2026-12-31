@@ -79,19 +79,19 @@ fn open() -> Option<Shared> {
     }))
 }
 
-#[cfg(not(chrome_72))]
+#[cfg(not(any(chrome_72, amazon)))]
 thread_local! {
     static OUTPUT: Option<Shared> = open();
 }
 
 /// The connection, if this receiver has one.
-#[cfg(not(chrome_72))]
+#[cfg(not(any(chrome_72, amazon)))]
 pub(super) fn shared() -> Option<Shared> {
     OUTPUT.with(Clone::clone)
 }
 
-/// The same for all threads of Chrome 72. A second connection on the same socket would mix up both.
-#[cfg(chrome_72)]
+/// The same for all threads of Chrome 72 and of Amazon's player. A second connection on the same socket would mix up both.
+#[cfg(any(chrome_72, amazon))]
 pub(super) fn shared() -> Option<Shared> {
     struct All(Option<Shared>);
     // SAFETY: only calls from the browser get here, and `super::alone` lets in one at a time. Each of

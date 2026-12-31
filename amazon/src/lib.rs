@@ -7,9 +7,20 @@
 //! `lumo-tv-vizio`.
 //!
 //! What the server can learn here: the model's name from `LUMO_MODEL`. **It gets no address of a
-//! network card**, see `Tplf_NET_Init`. Everything about pictures and protection is refused, so no film
-//! plays yet.
+//! network card**, see `Tplf_NET_Init`.
+//!
+//! Its films go to Lumo's own parts: `cast` is the library that the pipeline plays through, and
+//! `playready` the one that the player gets its licences with. Neither opens a device.
 #![allow(non_snake_case)]
+#![allow(dead_code, reason = "the receiver uses more of the shared modules")]
+mod cast;
+mod playready;
+#[path = "../../playready/src/wire.rs"]
+mod wire;
+
+// The shared files name each other from the root.
+use cast::shared::{cxx, frames};
+use cast::{av_settings, directfb, gain, graphics, keep, licence, say};
 use std::ffi::{CStr, c_char};
 
 /// What a call of the maker's answers if it did not work.
@@ -37,9 +48,10 @@ answers!(NO; Tplf_NET_Init);
 // So nobody asks these any more, but the library does not load without them.
 answers!(OK; Tplf_NET_Exit, Tplf_NET_InstallCallback, Tplf_NET_UnInstallCallback, Dsl_SYS_Init);
 answers!(1; Tplf_NET_IsInitializationDone, Tplf_NET_IsConnected);
-// No name of an interface, no picture, and no PlayReady for now.
-answers!(NO; Tplf_NET_GetActivedIface, Tplf_NET_GetIfaceName, Tplf_VCTRL_Init, Tplf_VCTRL_Exit,
-    Tplf_VCTRL_EnableSeamless, Tplf_VCTRL_SetAR, Tplf_SETUP_CrashProcess, amazon_playready_getKID);
+// No name of an interface.
+answers!(NO; Tplf_NET_GetActivedIface, Tplf_NET_GetIfaceName, Tplf_SETUP_CrashProcess);
+// Base puts a film on the whole screen and keeps its shape by itself, also when its size changes.
+answers!(OK; Tplf_VCTRL_Init, Tplf_VCTRL_Exit, Tplf_VCTRL_EnableSeamless, Tplf_VCTRL_SetAR);
 
 /// The address of the network card. See `Tplf_NET_Init` above for why nobody gets it.
 #[unsafe(no_mangle)]
@@ -85,18 +97,6 @@ pub unsafe extern "C" fn Dsl_SYS_GetModelName(name: *mut c_char) -> i32 {
 unsafe extern "C" {
     fn getenv(name: *const c_char) -> *const c_char;
 }
-
-// The media pipeline names four functions of the Cast receiver's media library. Nothing plays.
-#[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib10InitializeERKNSt3__16vectorINS2_12basic_stringIcNS2_11char_traitsIcEENS2_9allocatorIcEEEENS7_IS9_EEEE")]
-pub extern "C" fn media_initialize() {}
-#[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib26CreateMediaPipelineBackendERKNS0_25MediaPipelineDeviceParamsE")]
-pub extern "C" fn media_backend() -> usize {
-    0
-}
-#[unsafe(export_name = "_ZN10chromecast5media14CastMediaShlib8FinalizeEv")]
-pub extern "C" fn media_finalize() {}
-#[unsafe(export_name = "_ZN10chromecast5media19SetMediaMinLogLevelEi")]
-pub extern "C" fn media_log_level() {}
 
 #[cfg(test)]
 mod tests {

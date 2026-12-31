@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Amazon's server for Prime Video, `amazonHawaiiServer`, in a space of its own, and the door to it.
+//! Amazon's server for Prime Video, `amazonHawaiiServer`, in a space of its own, and the two doors of it.
 //!
 //! The page of Prime Video asks a server on the TV at port 4567 and shows nothing without it. The
 //! server is the TV's and unchanged, with its player, its media pipeline and the library that
@@ -13,17 +13,21 @@
 //! - The door, `lumo-streaming amazon-door PID`, listens on the loopback of the TV for the browser
 //!   and passes each connection into the server's space. Nothing else reaches the server. `talk` has a
 //!   line in the log for the kinds of messages that go through it.
-//! - `lumo-streaming amazon-check [FOLDER]` starts both, asks what the page asks first, and says
-//!   whether the server answered and kept the TV's ID empty.
+//! - `way` is the other door, through which the server's player fetches a film from the internet.
+//! - `lumo-streaming amazon-check [FOLDER]` starts all three, asks what the page asks first, and says
+//!   whether the server answered and kept the TV's ID empty, and whether `way` is there.
 //!
-//! Films are not there yet: the chip's decoder and PlayReady are refused.
+//! The server plays the films of the page, not the browser, so it gets what the browser has otherwise:
+//! the connection to Base, and the one to `lumo-playready` for the licences. Packets leave it as sealed
+//! as they came, see `amazon/src/cast.rs`.
 use crate::cage::{self, check as done, mount};
+use crate::prseal;
 use lumo_line::marks::MODEL;
-use lumo_line::streaming::{self, FOLDER};
+use lumo_line::streaming::{self, AMAZON_LOG, FOLDER};
 use std::fs::{self, DirBuilder, File};
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown, symlink};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -35,15 +39,19 @@ use talk::Talk;
 
 #[path = "amazon/talk.rs"]
 mod talk;
+#[path = "amazon/way.rs"]
+pub mod way;
 
 /// The words that ask for the check and for the door.
 pub const CHECK: &str = "amazon-check";
 pub const DOOR: &str = "amazon-door";
 /// Where the page asks.
 pub const PORT: u16 = 4567;
-/// The users of the server and of the door. No network rule names them.
+/// The users of the server and of the door. No network rule names them. That of `way` has one.
 const SERVER_USER: u32 = 26212;
 const DOOR_USER: u32 = 26213;
+/// The word for a trial of the browser that has the server too.
+pub const TRIAL: &str = "amazon";
 pub const PROGRAM: &str = "bin/amazon/amazonHawaiiServer";
 /// What the server's library reads about this kind of TV.
 pub const DESCRIPTION: &str = "misc/atsc_system.xml";
@@ -102,27 +110,45 @@ const SCREEN: [(&str, &str); 2] = [
     ("AMAZON_DPI_VIDEOSCREENWIDTH", "3840"),
     ("AMAZON_DPI_VIDEOSCREENHEIGHT", "2160"),
 ];
+/// The TV's list of who may vouch for a server, and the folder for it.
+const ROOTS: &str = "ca-certificates.crt";
+const ROOTS_FOLDER: &str = "/system/etc/ssl/certs/";
+/// The pieces of a film wait in the server's own memory, still sealed. Its player takes 200 MB if nobody
+/// says how much, and half of the TV's 1.25 GB are free at best. This is half a minute in 4K.
+const PIECES_MB: &str = "64";
 
-/// The server and its door. Both end with this.
+/// The server and its doors. All end with this.
 pub struct Amazon {
     server: Child,
-    door: Child,
+    doors: [Child; 2],
+}
+
+/// What the server gets of the launcher's files.
+#[derive(Default)]
+pub struct Given<'a> {
+    /// Those of Base for films, which keep their numbers.
+    pub base: &'a [libc::c_int],
+    /// The connection to `lumo-playready`.
+    pub playready: Option<OwnedFd>,
 }
 
 impl Amazon {
     pub fn end(mut self) -> Result<()> {
-        self.door.kill()?;
-        self.door.wait()?;
+        for door in &mut self.doors {
+            door.kill()?;
+            door.wait()?;
+        }
         self.server.kill()?;
         self.server.wait()?;
         Ok(())
     }
 }
 
-/// Start both, in the TV's own view of its files and its network. The port must be free.
-/// `others` are the browser's files, which neither of the two may have. With `is_heard`, what the
-/// server prints goes to this program's standard error, which only the check asks for.
-pub fn start(folder: &str, others: &[libc::c_int], is_heard: bool) -> Result<Amazon> {
+/// Start all three, in the TV's own view of its files and its network. The port must be free.
+/// `others` are the numbers of the launcher's files, which none of them may have, apart from what the
+/// server is `given`. With `is_heard`, what the server prints goes to this program's standard error,
+/// which only the check asks for.
+pub fn start(folder: &str, given: Given, others: &[libc::c_int], is_heard: bool) -> Result<Amazon> {
     let original = Path::new(streaming::original());
     let mut files: Vec<(PathBuf, String)> = LIBRARIES
         .iter()
@@ -143,6 +169,13 @@ pub fn start(folder: &str, others: &[libc::c_int], is_heard: bool) -> Result<Ama
         let why = format!("{} is not there", file.display());
         return Err(Error::new(ErrorKind::NotFound, why));
     }
+    let mut vouched = original.join("etc/ssl/certs").join(ROOTS);
+    if vouched.is_file() {
+        files.push((
+            std::mem::take(&mut vouched),
+            format!("{ROOTS_FOLDER}{ROOTS}"),
+        ));
+    }
     let doors = [
         TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, PORT)))?,
         TcpListener::bind(SocketAddr::from((Ipv6Addr::LOCALHOST, PORT)))?,
@@ -153,18 +186,34 @@ pub fn start(folder: &str, others: &[libc::c_int], is_heard: bool) -> Result<Ama
         .env("LD_LIBRARY_PATH", format!("{CHIP}:/system/lib:/lib"))
         .env("LUMO_MODEL", MODEL)
         .envs(SCREEN)
+        .env("HTTP_PROXY", way::PROXY)
+        .env("CA_BUNDLE_PATH", ROOTS_FOLDER)
+        .env("CA_BUNDLE_FILENAME", ROOTS)
+        .env("AMAZON_CACHE_SIZE", PIECES_MB)
         .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null());
     if !is_heard {
         command.stderr(Stdio::null());
     }
-    let others = others.to_vec();
-    let close = others.clone();
+    let close = others.to_vec();
+    let not_given: Vec<_> = others
+        .iter()
+        .copied()
+        .filter(|file| !given.base.contains(file))
+        .collect();
+    let log = std::io::stderr().as_fd().try_clone_to_owned()?;
+    let playready = given.playready;
     let space = move || {
-        for file in &others {
-            // SAFETY: nothing of this process uses these files.
-            unsafe { libc::close(*file) };
+        // SAFETY: nothing of this process uses these files, and the two numbers are among them.
+        unsafe {
+            for file in &not_given {
+                libc::close(*file);
+            }
+            if let Some(playready) = &playready {
+                done(libc::dup2(playready.as_raw_fd(), prseal::PROGRAM_FILE))?;
+            }
+            done(libc::dup2(log.as_raw_fd(), AMAZON_LOG))?;
         }
         shut_in(&files)?;
         cage::change_user(SERVER_USER)?;
@@ -174,23 +223,29 @@ pub fn start(folder: &str, others: &[libc::c_int], is_heard: bool) -> Result<Ama
     // SAFETY: this program has one thread, so no lock is taken at the time of the fork.
     unsafe { command.pre_exec(space) };
     let server = command.spawn()?;
-    let [four, six] = doors.map(OwnedFd::from);
-    let mut door = Command::new("/proc/self/exe");
-    door.args([DOOR, &server.id().to_string()])
-        .env_clear()
-        .stdin(Stdio::from(four))
-        .stdout(Stdio::from(six));
-    // SAFETY: only system calls in the child.
-    unsafe {
-        door.pre_exec(move || {
-            for file in &close {
-                libc::close(*file);
-            }
-            Ok(())
-        })
+    let door = |word: &str, [input, output]: [Stdio; 2]| {
+        let mut door = Command::new("/proc/self/exe");
+        door.args([word, &server.id().to_string()])
+            .env_clear()
+            .stdin(input)
+            .stdout(output);
+        let close = close.clone();
+        // SAFETY: only system calls in the child.
+        unsafe {
+            door.pre_exec(move || {
+                for file in &close {
+                    libc::close(*file);
+                }
+                Ok(())
+            })
+        };
+        door.spawn()
     };
-    let door = door.spawn()?;
-    Ok(Amazon { server, door })
+    let doors = [
+        door(DOOR, doors.map(OwnedFd::from).map(Stdio::from))?,
+        door(way::WAY, [Stdio::null(), Stdio::null()])?,
+    ];
+    Ok(Amazon { server, doors })
 }
 
 /// Build what the server sees. It has all rights still.
@@ -216,7 +271,7 @@ fn shut_in(files: &[(PathBuf, String)]) -> Result<()> {
         "/system/lib",
         "/system/bin/amazon",
         "/system/misc",
-        "/system/etc",
+        ROOTS_FOLDER,
     ] {
         fs::create_dir_all(folder)?;
     }
@@ -347,19 +402,26 @@ fn pass(page: TcpStream, server: TcpStream) -> Result<()> {
     Ok(())
 }
 
-fn copy(mut from: TcpStream, mut to: TcpStream, mut talk: Talk) {
+fn copy(from: TcpStream, to: TcpStream, mut talk: Talk) {
+    carry(from, to, |piece| {
+        talk.take(piece, |line| eprintln!("{line}"))
+    });
+}
+
+/// Copy one way until either side ends. `see` gets each piece.
+fn carry(mut from: TcpStream, mut to: TcpStream, mut see: impl FnMut(&[u8])) {
     let mut room = [0; 16 * 1024];
     while let Ok(length @ 1..) = from.read(&mut room) {
         if to.write_all(&room[..length]).is_err() {
             break;
         }
-        talk.take(&room[..length], |line| eprintln!("{line}"));
+        see(&room[..length]);
     }
     let _ = to.shutdown(Shutdown::Both);
     let _ = from.shutdown(Shutdown::Both);
 }
 
-/// Start both, ask what the page asks first, and end them again.
+/// Start all, ask what the page asks first, and end them again.
 #[allow(
     clippy::print_stdout,
     reason = "somebody at a login asks, not the base"
@@ -368,8 +430,9 @@ pub fn check(folder: Option<&str>) -> Result<()> {
     // SAFETY: this program has one thread. The calls only change what it and its children see.
     done(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
-    let mut amazon = start(folder.unwrap_or(FOLDER), &[], true)?;
+    let mut amazon = start(folder.unwrap_or(FOLDER), Given::default(), &[], true)?;
     let answer = ask();
+    let way = way::check(amazon.server.id());
     if let Some(ended) = amazon.server.try_wait()? {
         println!("Amazon's server had ended: {ended}");
     }
@@ -388,6 +451,8 @@ pub fn check(folder: Option<&str>) -> Result<()> {
         }
         None => return Err(Error::other("Amazon's server does not describe the TV")),
     }
+    way?;
+    println!("The way out for films is there, and refuses the TV itself");
     Ok(())
 }
 

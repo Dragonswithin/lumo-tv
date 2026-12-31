@@ -4,7 +4,8 @@
 //! messages apart. A question is a word for the call and its fields, an answer the library's number
 //! and its fields. Words are 32 bits, little endian, and a field of any length has its length first.
 //!
-//! `lumo-playready-program` (`playready/program`) asks, `licence` answers. No key and no credential
+//! `lumo-playready-program` (`playready/program`) asks, or Amazon's player through
+//! `amazon/src/playready.rs`, and `licence` answers. No key and no credential
 //! goes over this: a challenge and a licence are what the program sends to its service and gets
 //! from it, the licence with its keys closed.
 
@@ -37,6 +38,12 @@ pub mod ask {
     pub const END: u32 = 10;
     /// A call that is not passed on. The field is its name, for the log.
     pub const REFUSED: u32 = 11;
+    /// The library's usual calls, which Amazon's player makes. This one asks for the name of the key in
+    /// the header, as the library writes it.
+    pub const HEADER_KEY: u32 = 12;
+    pub const USUAL_CHALLENGE: u32 = 13;
+    pub const USUAL_RESPONSE: u32 = 14;
+    pub const USUAL_BIND: u32 = 15;
 }
 
 /// A message being written.

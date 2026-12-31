@@ -10,6 +10,9 @@
 //! Only the scheme `cenc` passes, with keys of Widevine, for H.264 and HEVC. The chip needs changes
 //! inside the packets of VP9 and VP8, and a second queue for the second layer of Dolby Vision. The
 //! sound comes another way, see `decryptor`.
+//!
+//! Amazon's player (`amazon/src/cast.rs`, with `amazon` set) has PlayReady instead. It describes every
+//! film as clear, so each one counts as protected if the process for that is there.
 use super::Bytes;
 use super::video::Config;
 use crate::cxx::{Text, This};
@@ -21,8 +24,9 @@ const START: usize = 16;
 /// The receiver's numbers for a film in the clear and for `cenc`, see `EncryptionScheme`.
 const CLEAR: i32 = 0;
 const AES_CTR: i32 = 1;
-/// Its number for Widevine, see chromecast/public/media/cast_key_system.h.
-const WIDEVINE: i32 = 3;
+/// The number of Widevine, or of PlayReady for Amazon's player, see
+/// chromecast/public/media/cast_key_system.h.
+const SYSTEM: i32 = if cfg!(amazon) { 2 } else { 3 };
 /// Its codes H.264 and HEVC. Dolby Vision has one of its own.
 const TAKEN: [i32; 2] = [1, 8];
 
@@ -56,6 +60,7 @@ pub(super) fn licensed(scheme: i32) -> bool {
 /// Whether the pictures of a film are encrypted, or nothing if nobody here can play it.
 pub(super) fn is_protected(config: &Config) -> Option<bool> {
     match config.encryption {
+        CLEAR if cfg!(amazon) => Some(TAKEN.contains(&config.codec) && licence::is_ready()),
         CLEAR => Some(false),
         scheme if TAKEN.contains(&config.codec) && licensed(scheme) => Some(true),
         _ => None,
@@ -77,7 +82,7 @@ pub(super) unsafe fn seal(terms: This, context: This, length: usize) -> Result<S
     unsafe {
         let calls = &**context.cast::<*const Context>();
         let system = (calls.system)(context);
-        if system != WIDEVINE {
+        if system != SYSTEM {
             return Err(format!("its key system is number {system}"));
         }
         let calls = &**terms.cast::<*const Terms>();

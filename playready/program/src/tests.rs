@@ -3,7 +3,7 @@
 //! maker's functions.
 use super::*;
 use lumo_line::cast::seal::{Open, OpenNamed, Opened, Opener};
-use playready_lumo::licence::{Calls, Licences, Policy as Hear, Right};
+use playready_lumo::licence::{Calls, Licences, Policy as Hear, Right, Usual};
 use playready_lumo::{maker, serve::serve};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 
@@ -129,6 +129,48 @@ unsafe extern "C" fn policy(data: *const c_void, kind: u32, _: *const c_void) ->
     VERDICT.load(Relaxed)
 }
 
+// The usual calls are those of Amazon's player, see `amazon/src/playready_tests.rs`.
+unsafe extern "C" fn not_key(_: *mut c_void, _: u32, _: *mut u8, _: *mut u32) -> i32 {
+    unreachable!()
+}
+unsafe extern "C" fn not_challenge(
+    _: *mut c_void,
+    _: *const *const Right,
+    _: u32,
+    _: *const c_void,
+    _: *const u16,
+    _: u32,
+    _: *mut u8,
+    _: *mut u32,
+    _: *mut u16,
+    _: *mut u32,
+    _: *mut u8,
+    _: *mut u32,
+) -> i32 {
+    unreachable!()
+}
+unsafe extern "C" fn not_response(
+    _: *mut c_void,
+    _: u32,
+    _: *const c_void,
+    _: *const c_void,
+    _: *const u8,
+    _: u32,
+    _: *mut u8,
+) -> i32 {
+    unreachable!()
+}
+unsafe extern "C" fn not_bind(
+    _: *mut c_void,
+    _: *const *const Right,
+    _: u32,
+    _: Option<Hear>,
+    _: *const c_void,
+    _: *mut c_void,
+) -> i32 {
+    unreachable!()
+}
+
 const CALLS: Calls = Calls {
     reinitialize,
     property,
@@ -138,6 +180,12 @@ const CALLS: Calls = Calls {
     commit,
     query,
     unbind,
+    usual: Usual {
+        key: not_key,
+        challenge: not_challenge,
+        response: not_response,
+        bind: not_bind,
+    },
 };
 
 /// What the stand-in was asked to open: the context, the list and the word.

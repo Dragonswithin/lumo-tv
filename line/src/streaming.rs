@@ -62,6 +62,9 @@ pub const HOMES: [&str; 5] = [
 ];
 /// See `streaming/src/prkept.rs`.
 pub const PLAYREADY_HOME: &str = "home-playready";
+/// The number under which `amazon/src/cast.rs` finds the launcher's messages. What Amazon's server
+/// itself prints goes nowhere.
+pub const AMAZON_LOG: i32 = 11;
 /// It has a folder for each app that was open, see `web/src/kept.rs`.
 pub const LUMO_HOME: &str = "home-lumo";
 /// The first word for `PROGRAM`, before the name of an app.
@@ -383,6 +386,16 @@ impl App {
             webgl,
         };
         app.is_valid().then_some(app)
+    }
+
+    /// Whether a server of Amazon's on the TV plays the films of this app's page.
+    pub fn has_amazon(&self) -> bool {
+        self.id == "prime-video"
+    }
+
+    /// Whether the keys for its films are PlayReady's. All others have Widevine's.
+    pub fn has_playready(&self) -> bool {
+        self.browser == Browser::Netflix || self.has_amazon()
     }
 
     /// The first page has to be at one of the hosts, or it could not open. Netflix's program has none.

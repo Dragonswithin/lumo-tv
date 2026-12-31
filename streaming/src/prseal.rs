@@ -11,8 +11,9 @@
 //! says what it misses. It takes no licence and talks to nobody. Close the streaming apps
 //! and Cast first: the chip has one user at a time.
 //!
-//! A visit to Netflix starts the same process with `playready serve`, see `start`: it answers the
-//! program's licence calls and Base's questions to open pictures until one of the two is gone. Its
+//! A visit to Netflix or Prime Video starts the same process with `playready serve`, see `start`: it
+//! answers the licence calls of Netflix's program or of Amazon's server, and Base's questions to open
+//! packets, until one of the two is gone. Its
 //! words go where this program's standard error goes. It starts only if the owner has put the files
 //! into `IDENTITY`.
 use crate::cage::{self, check as done, mount};

@@ -99,7 +99,7 @@ const _: () = assert!(LICENCE == PICTURES + 1 && KEYS == LICENCE + 1);
 const _: () = assert!(screen::PICTURE_FILE == KEYS + 1);
 /// The connection to the process of `nfseal`, only for Netflix's program.
 const SIGNED: libc::c_int = webcrypto::client::FILE;
-/// The connection to `lumo-playready`, also only for Netflix's program.
+/// The connection to `lumo-playready`, for Netflix's program or for Amazon's server.
 const PLAYREADY: libc::c_int = prseal::PROGRAM_FILE;
 /// Above the last number with a place of its own.
 const FREE: libc::c_int = SIGNED + 1;
@@ -152,6 +152,7 @@ fn main() -> ExitCode {
         }
         _ => match args.as_slice() {
             [word, server] if word == amazon::DOOR => amazon::door(server),
+            [word, server] if word == amazon::way::WAY => amazon::way::run(server),
             [word] if word == amazon::CHECK => amazon::check(None),
             [word, folder] if word == amazon::CHECK => amazon::check(Some(folder)),
             [word] if word == prseal::CHECK => prseal::check(None),
@@ -162,13 +163,16 @@ fn main() -> ExitCode {
             [word, id, address] if word == OPEN => open(id, Some(address)),
             [word] if word == netflix::ANSWER_SPLASH => netflix::answer_splash(),
             [word, rest @ ..] if word == Program::Cobalt.word() => {
-                return trial(Program::Cobalt, rest);
+                return trial(Program::Cobalt, rest, false);
+            }
+            [word, rest @ ..] if word == amazon::TRIAL => {
+                return trial(Program::Browser, rest, true);
             }
             [word, folder, seconds, rest @ ..] if word == Program::Netflix.word() => {
                 let args = [&[folder.clone(), seconds.clone(), String::new()], rest].concat();
-                return trial(Program::Netflix, &args);
+                return trial(Program::Netflix, &args, false);
             }
-            rest => return trial(Program::Browser, rest),
+            rest => return trial(Program::Browser, rest, false),
         },
     };
     told(end)
@@ -184,7 +188,7 @@ fn told(end: Result<()>) -> ExitCode {
     }
 }
 
-fn trial(program: Program, args: &[String]) -> ExitCode {
+fn trial(program: Program, args: &[String], with_amazon: bool) -> ExitCode {
     let [folder, seconds, address, options @ ..] = args else {
         return usage();
     };
@@ -192,12 +196,19 @@ fn trial(program: Program, args: &[String]) -> ExitCode {
         return usage();
     };
     let time = Duration::from_secs(seconds);
-    told(show(program, folder, Some(time), address, options, false))
+    told(show(
+        program,
+        folder,
+        Some(time),
+        address,
+        options,
+        with_amazon,
+    ))
 }
 
 fn usage() -> ExitCode {
     eprintln!(
-        "lumo-streaming open ID [ADDRESS] | webcrypto-check [FOLDER] | playready-check [FOLDER] | amazon-check [FOLDER] | [cobalt] FOLDER SECONDS ADDRESS [OPTION...] | netflix FOLDER SECONDS"
+        "lumo-streaming open ID [ADDRESS] | webcrypto-check [FOLDER] | playready-check [FOLDER] | amazon-check [FOLDER] | [cobalt | amazon] FOLDER SECONDS ADDRESS [OPTION...] | netflix FOLDER SECONDS"
     );
     ExitCode::from(2)
 }
@@ -223,7 +234,7 @@ fn open(id: &str, address: Option<&str>) -> Result<()> {
     // SAFETY: the call makes standard error another name for the log.
     cage::check(unsafe { libc::dup2(log.as_raw_fd(), 2) })?;
     // Prime Video's page asks a server of Amazon's on the TV.
-    let amazon = app.id == "prime-video";
+    let amazon = app.has_amazon();
     show(program, FOLDER, None, &app.start, asked.as_slice(), amazon)
 }
 
@@ -272,7 +283,21 @@ fn show(
     // `ways` are the program's ends of the connections to such processes, and their numbers.
     let mut ways = Vec::new();
     let mut playready = None;
+    // Amazon's server plays the films of Prime Video, with PlayReady. The chip has one user at a time.
+    let mut for_amazon = None;
     let seal = match (program, opener) {
+        (_, Some(opener)) if with_amazon => {
+            let (questions, servers) = pair()?;
+            match prseal::start(folder, questions, opener, &PROGRAMS) {
+                Ok(Some(process)) => {
+                    for_amazon = Some(servers);
+                    playready = Some(process);
+                }
+                Ok(None) => eprintln!("lumo-streaming: no PlayReady files for Prime Video"),
+                Err(error) => eprintln!("lumo-streaming: no PlayReady: {error}"),
+            }
+            None
+        }
         (Program::Browser | Program::Cobalt, Some(opener)) => {
             let (questions, programs) = pair()?;
             let others = [MEDIA, PICTURES, LICENCE, KEYS];
@@ -309,12 +334,25 @@ fn show(
     };
     // Amazon's server too: it sees the TV's own files before the cage covers them.
     let server = with_amazon
-        .then(|| amazon::start(folder, &[MEDIA, PICTURES, LICENCE, KEYS], false))
+        .then(|| {
+            let given = amazon::Given {
+                base: &[MEDIA, PICTURES],
+                playready: for_amazon,
+            };
+            amazon::start(folder, given, &PROGRAMS, false)
+        })
         .and_then(|server| {
             server
                 .inspect_err(|error| eprintln!("lumo-streaming: no server of Amazon's: {error}"))
                 .ok()
         });
+    if server.is_some() {
+        // Base has one film at a time, and only one program may speak on its connection.
+        for place in [MEDIA, PICTURES] {
+            // SAFETY: nothing of this program uses the number. The copy stays open over `exec`.
+            check(unsafe { libc::dup2(nobody.as_raw_fd(), place) })?;
+        }
+    }
     cage::shut_in(folder, program)?;
     names.follow()?;
 

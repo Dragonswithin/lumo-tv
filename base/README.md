@@ -431,7 +431,7 @@ send anything.
 | 26202 (search for names) | Port 53 of the name servers that the TV uses |
 | 26204 (the website that a [web app](../web/README.md#install-an-app-from-a-usb-drive) opens) | As 26200 and 26202 |
 | 26208 (Cobalt, for YouTube) | As 26202, and TCP to port 443 of public addresses outside the home |
-| 26210 (Netflix's program) | As 26208, and TCP to port 80 there |
+| 26210 (Netflix's program) and 26214 (the way out of Prime Video's server) | As 26208, and TCP to port 80 there |
 
 These rules are on every TV, with or without the desktop, and also while **Firewall** is off. `lumo-net`
 loads them before any interface has an address. The kernel exchanges the whole table in one step, and it

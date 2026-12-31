@@ -4,7 +4,7 @@
 //!
 //! What they are, their order and their sizes were read from the calls of the TV's Netflix program,
 //! see `docs/netflix-extra.md` in `lumo-tv-vizio`. An answer below zero is a failure.
-use crate::licence::Calls;
+use crate::licence::{Calls, Usual};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::io::{Error, Result};
 
@@ -131,6 +131,12 @@ impl Maker {
             commit: function!("Drm_Reader_Commit"),
             query: function!("Drm_Reader_QueryDecryptContext"),
             unbind: function!("Drm_Reader_Unbind"),
+            usual: Usual {
+                key: function!("Drm_Content_GetProperty"),
+                challenge: function!("Drm_LicenseAcq_GenerateChallenge"),
+                response: function!("Drm_LicenseAcq_ProcessResponse"),
+                bind: function!("Drm_Reader_Bind"),
+            },
         })
     }
 

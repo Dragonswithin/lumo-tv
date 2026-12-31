@@ -11,9 +11,14 @@
 //! each call, with the output levels of a playback one, which are all that the program's own callback
 //! reads, and accepts it, as the program's does with every licence. The program's side then has its
 //! callback hear the same, and takes its answer. Nothing is left out or made softer here.
+//!
+//! Netflix's program makes the calls here, and Amazon's player some of those in `usual`.
+mod usual;
+
 use crate::wire::{self, FAILED, LEVELS, Reader, Writer, ask};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::c_void;
+pub use usual::Usual;
 
 /// More than the program's memory for a decrypt context and for an answer to a licence, in words of
 /// 8 bytes.
@@ -80,6 +85,7 @@ pub struct Calls {
     pub commit: unsafe extern "C" fn(*mut c_void, Option<Policy>, *const c_void) -> i32,
     pub query: unsafe extern "C" fn(*mut *mut c_void, *const u8, u32) -> i32,
     pub unbind: unsafe extern "C" fn(*mut c_void, *mut c_void) -> i32,
+    pub usual: Usual,
 }
 
 /// What one call of the policy callback said.
@@ -216,7 +222,7 @@ impl<'a> Licences<'a> {
                 self.note(name);
                 number(FAILED)
             }
-            _ => return None,
+            _ => return self.usual(call, question),
         };
         Some(answer.done())
     }
@@ -267,7 +273,33 @@ impl<'a> Licences<'a> {
         let rights = Rights::read(question)?;
         let key = question.field()?;
         let asks = question.word()? != 0;
-        if key.len() != wire::KEY_ID || slot == 0 {
+        if key.len() != wire::KEY_ID {
+            return None;
+        }
+        let context = self.context(slot)?;
+        let mut heard: Vec<Heard> = Vec::new();
+        let pv = (&raw mut heard).cast_const().cast();
+        // SAFETY: see `call`. The context stays until it is unbound.
+        let result = unsafe {
+            (self.calls.bind)(
+                self.state,
+                rights.pointers.as_ptr(),
+                rights.pointers.len() as u32,
+                asks.then_some(hear as Policy),
+                pv,
+                key.as_ptr(),
+                context,
+            )
+        };
+        if result < 0 {
+            self.contexts.remove(&slot);
+        }
+        Some(told(Writer::new(result as u32), &heard).done())
+    }
+
+    /// The memory of a film's decrypt context, empty. Nothing if there are too many.
+    fn context(&mut self, slot: u32) -> Option<*mut c_void> {
+        if slot == 0 {
             return None;
         }
         if !self.contexts.contains_key(&slot) && self.contexts.len() >= CONTEXTS {
@@ -280,24 +312,7 @@ impl<'a> Licences<'a> {
             .or_insert_with(|| Box::new([0; CONTEXT_WORDS]));
         // As the program clears its own before each.
         context.fill(0);
-        let mut heard: Vec<Heard> = Vec::new();
-        let pv = (&raw mut heard).cast_const().cast();
-        // SAFETY: see `call`. The context stays until it is unbound.
-        let result = unsafe {
-            (self.calls.bind)(
-                self.state,
-                rights.pointers.as_ptr(),
-                rights.pointers.len() as u32,
-                asks.then_some(hear as Policy),
-                pv,
-                key.as_ptr(),
-                context.as_mut_ptr().cast(),
-            )
-        };
-        if result < 0 {
-            self.contexts.remove(&slot);
-        }
-        Some(told(Writer::new(result as u32), &heard).done())
+        Some(context.as_mut_ptr().cast())
     }
 
     fn unbind(&mut self, slot: u32) -> i32 {
