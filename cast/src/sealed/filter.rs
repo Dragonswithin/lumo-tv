@@ -53,12 +53,17 @@ fn program(processor: u32, calls: &[u32], limits: &[Limit]) -> Vec<libc::sock_fi
 
 #[cfg(target_arch = "arm")]
 #[allow(unused_imports, reason = "each helper takes one of the two")]
-pub use chip::{begin, begin_also};
+pub use chip::{begin, begin_also, begin_with};
 
 /// Only the TV has these calls and orders.
 #[cfg(not(target_arch = "arm"))]
 pub fn begin() -> Result<()> {
     Err(Error::other("this is not the TV"))
+}
+#[cfg(not(target_arch = "arm"))]
+#[allow(dead_code)]
+pub fn begin_with(_: &[u32], _: &[libc::c_long]) -> Result<()> {
+    begin()
 }
 
 #[cfg(target_arch = "arm")]
@@ -163,8 +168,14 @@ mod chip {
 
     /// With these orders to drivers besides `REQUESTS`, for a helper with other libraries of the maker.
     pub fn begin_also(more: &[u32]) -> Result<()> {
+        begin_with(more, &[])
+    }
+
+    /// With these calls besides `CALLS` too.
+    pub fn begin_with(more: &[u32], more_calls: &[libc::c_long]) -> Result<()> {
         let requests = [&REQUESTS[..], more].concat();
-        let calls = CALLS.map(|call| call as u32);
+        let calls = [&CALLS[..], more_calls].concat();
+        let calls: Vec<u32> = calls.into_iter().map(|call| call as u32).collect();
         // A thread may take a name, and nothing else about the process changes any more.
         let name = [libc::PR_SET_NAME as u32];
         let limits: [Limit; 2] = [

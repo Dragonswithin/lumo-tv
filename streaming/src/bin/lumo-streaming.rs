@@ -43,6 +43,8 @@ mod look;
 mod nfseal;
 #[path = "../program.rs"]
 mod program;
+#[path = "../prseal.rs"]
+mod prseal;
 #[path = "../seal.rs"]
 mod seal;
 #[path = "../watch.rs"]
@@ -107,6 +109,8 @@ fn main() -> ExitCode {
             answers::run(rest.first().map_or("", String::as_str))
         }
         _ => match args.as_slice() {
+            [word] if word == prseal::CHECK => prseal::check(None),
+            [word, folder] if word == prseal::CHECK => prseal::check(Some(folder)),
             [word] if word == nfseal::CHECK => nfseal::check(None),
             [word, folder] if word == nfseal::CHECK => nfseal::check(Some(folder)),
             [word, id] if word == OPEN => open(id, None),

@@ -1,0 +1,20 @@
+[package]
+name = "lumo-playready"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+
+# The process that holds the TV's PlayReady library, away from the program that shows films, see src/lib.rs.
+# The library is for the TV's C library (gnueabihf), and the loader starts it as a program.
+[lib]
+name = "playready_lumo"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+panic = "abort"
+strip = true
+
+[workspace]
