@@ -48,7 +48,7 @@ mod shared {
 
 use cage::{BROWSER, HERE, HOME, SCREEN_DEVICE, STOCK, check, mount};
 use lumo_line::cast::seal::{SOCKET as LICENCE, adopt};
-use lumo_line::streaming::{self, FOLDER, OPEN, OPENER};
+use lumo_line::streaming::{self, Browser, FOLDER, OPEN, OPENER};
 use shared::names::Names;
 use shared::{frames, screen};
 use std::fs::{self, File};
@@ -141,7 +141,9 @@ fn usage() -> ExitCode {
 /// A visit of the base to one app of the list.
 fn open(id: &str, address: Option<&str>) -> Result<()> {
     let listed = streaming::apps(Path::new(FOLDER));
-    let app = listed.into_iter().find(|app| app.id == id);
+    let app = listed
+        .into_iter()
+        .find(|app| app.id == id && app.browser == Browser::Original);
     let app = app.ok_or(ErrorKind::NotFound)?;
     let app = match address {
         Some(address) => app.at(address).ok_or(ErrorKind::PermissionDenied)?,

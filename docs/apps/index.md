@@ -70,7 +70,7 @@ Each pulled program was pinned against its upstream where one exists
 
 - **conjure** = Chromium 72.0.3626.121 exact, plus a small private
   Vizio patch layer — see [browser-stacks.md](browser-stacks.md).
-- **cobalt** = Cobalt 21.lts.5-era with a private Sigma Starboard port.
+- **cobalt** = Cobalt 9 by its own name, with a private Sigma Starboard port.
 - **lighttpd** = 1.4.35-devel (Vizio build); its embedded build paths
   expose Vizio's internal Hudson CI layout (`DCP_SYS/3rdParty/`
   vendored third-party tree).
