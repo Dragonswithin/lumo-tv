@@ -1,11 +1,13 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed** `def49b8095b7` for `2bed783b341e`, with Web Engine `6e339987bf8d`. Built from
-`b8cf0ad7`. Only for the reference TV, because it has Set Up a Phone. The exception in `start/release.py`
-does not name its Base and Phone Control yet, because the owner has to allow the page for this build too. New since `2bed783b341e`:
+**Installed and kept** `def49b8095b7` with Web Engine `6e339987bf8d`, December 30, 2026, 17:03 PST. Built from `b8cf0ad7`.
+The release before it is `2bed783b341e`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.0 s after the start.
+Only for the reference TV: the owner allows Add a Phone in its builds (`dce53468`).
+**Not seen on the TV yet:** whether HDMI-5 answers a computer that starts beside another input (`051b`), the owner's Bluetooth keyboard,
+and an upright film on the real graphics chip. New since `2bed783b341e`:
 
-- HDMI-5 leaves a computer 60 s to start and answers it while the TV shows something else. Nobody has seen the second part on a TV.
+- HDMI-5 leaves a computer 60 s to start and answers it while the TV shows something else.
 - Bluetooth mice and keyboards with descriptions that were refused, one more try for a lost link, and the reason of a failed pairing in the log.
 - Films that were filmed upright, turned by the graphics chip. Base, Player and the Web Engine's renderer belong together for this.
 - System with eight rows, and everything about phones on one page.
@@ -16,7 +18,7 @@ and System, changed between HDMI-5 and Hub, and answered a phone. Another showed
 of Add a Phone and paired a virtual phone. No faults in the kernel logs. The new renderer was not run in them. It drew
 a turned film in the earlier guest of `442ba85f`, on a stand-in for the graphics chip.
 
-**Installed and kept** `2bed783b341e` with Web Engine `564b79e5e363`, December 30, 2026, 15:32 PST.
+**Replaced** `2bed783b341e` with Web Engine `564b79e5e363`, on the TV from 15:32 to 17:03 PST on December 30, 2026.
 The release before it is `0eedca2cfeaf`. The fixed fallback remains `2f4561eaaa97`. HDMI-1 came back
 at 4K60. Built from `729cd16` and the exception of `6b5c32c`. Only for the reference TV, because it has
 Set Up a Phone. The first pairing with the owner's phone worked at 15:51, with Wi-Fi off on the phone. The Library Access question
@@ -49,7 +51,7 @@ Everything else is byte for byte as installed. Built with
   and **Not Now** left access off. No faults in the kernel log. HDMI signal,
   soundbar, sign-ins, Bolt and the Wi-Fi transfer were simulated.
 - A full restart during the trial at 14:00 on December 30 brought back `0eedca2cfeaf`.
-- Web Engine — engine `564b79e5e363` is on the TV with `2bed783b341e`. It adds the
+- Web Engine — engine `564b79e5e363` came to the TV with `2bed783b341e`. It adds the
   [new library, the launcher and the fonts](changes/web.md#the-next-engine) to `ccfba74798db`.
   Its guest passed with system `13731e8ae058`. It did not open apps or scroll faster there. No film was played. Without
   the base's film socket a page has [no video element](changes/web.md#the-next-engine), also on the TV's engine. It stays like this.
