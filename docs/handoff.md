@@ -12,7 +12,8 @@ does not name its Base and Phone Control yet, because the owner has to allow the
 - For the desktop, which is not in it: the question about unsaved work, installing it from the menu, and the phone's touchpad and keyboard.
 
 The starter, the USB updater, Hub and Cast are byte for byte as installed. One guest start with the package's own programs opened the menu
-and System, changed between HDMI-5 and Hub, and answered a phone. No faults in the kernel log. The new renderer was not run in it. It drew
+and System, changed between HDMI-5 and Hub, and answered a phone. Another showed the code
+of Add a Phone and paired a virtual phone. No faults in the kernel logs. The new renderer was not run in them. It drew
 a turned film in the earlier guest of `442ba85f`, on a stand-in for the graphics chip.
 
 **Installed and kept** `2bed783b341e` with Web Engine `564b79e5e363`, December 30, 2026, 15:32 PST.
