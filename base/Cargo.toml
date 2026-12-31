@@ -23,7 +23,7 @@ bluetooth-setup = []
 memchr = "2"
 serde_json = "1"
 libc = "0.2"
-lumo-line = { path = "../line" }
+lumo-line = { path = "../line", features = ["typing"] }
 lumo-start = { path = "../start" }
 
 [dev-dependencies]

@@ -22,7 +22,7 @@ required-features = ["bluetooth-setup"]
 [dependencies]
 httparse = "1"
 libc = "0.2"
-lumo-line = { path = "../line" }
+lumo-line = { path = "../line", features = ["typing"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

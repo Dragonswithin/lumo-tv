@@ -9,6 +9,9 @@ description = "How the programs of Lumo TV speak with each other: JSON objects, 
 [features]
 # What only the tests of the other crates need: chance, and a look at the translations of a page. No program has it.
 dice = []
+# What a phone types into the optional desktop. Without it `lumo-first`, which starts the TV and never
+# needs this, stays byte for byte as it is.
+typing = []
 
 [dependencies]
 libc = "0.2"

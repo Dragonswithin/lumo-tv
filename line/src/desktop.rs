@@ -17,6 +17,7 @@
 //! desktop ends with it. Only `Ask::Type` has text that somebody types, one character each.
 //! No message has a window title or a file name, and neither keys nor text reach a log.
 use crate::hid::Input;
+#[cfg(any(test, feature = "typing"))]
 use crate::typing::{Stroke, Typed};
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Write};
@@ -256,6 +257,7 @@ impl Outcome {
 pub enum Ask {
     Input(Input),
     /// From a phone, and independent of the desktop's keyboard layout.
+    #[cfg(any(test, feature = "typing"))]
     Type(Typed),
     Taken,
     Pause,
@@ -282,7 +284,9 @@ impl Ask {
             Self::Choose(Decision::OpenDesktop) => [9, 0, 0, 0],
             Self::Choose(Decision::CloseAnyway) => [9, 1, 0, 0],
             Self::Network(access) => [10, access as u32, 0, 0],
+            #[cfg(any(test, feature = "typing"))]
             Self::Type(Typed::Char(char)) => [11, char.into(), 0, 0],
+            #[cfg(any(test, feature = "typing"))]
             Self::Type(Typed::Stroke(stroke)) => {
                 [12, stroke.code().into(), stroke.mods().into(), 0]
             }
@@ -311,7 +315,9 @@ impl Ask {
             [9, 0, 0, 0] => Self::Choose(Decision::OpenDesktop),
             [9, 1, 0, 0] => Self::Choose(Decision::CloseAnyway),
             [10, access, 0, 0] => Self::Network(Access::from_number(access)),
+            #[cfg(any(test, feature = "typing"))]
             [11, number, 0, 0] => Self::Type(Typed::char(number)?),
+            #[cfg(any(test, feature = "typing"))]
             [12, code, mods, 0] => {
                 let stroke = Stroke::new(code.try_into().ok()?, mods.try_into().ok()?)?;
                 Self::Type(Typed::Stroke(stroke))
