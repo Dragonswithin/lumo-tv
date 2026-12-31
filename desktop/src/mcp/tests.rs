@@ -134,6 +134,7 @@ fn a_pause_and_the_memory_come_from_the_groups_of_the_session() {
         |name: &str, text: &str| fs::write(groups.join("lumo-desktop").join(name), text).unwrap();
     group("memory.usage_in_bytes", "123\n");
     group("memory.max_usage_in_bytes", "456\n");
+    group("memory.memsw.usage_in_bytes", "223\n");
     for (word, state) in [
         ("THAWED\n", "open"),
         ("FREEZING\n", "paused"),
@@ -147,6 +148,7 @@ fn a_pause_and_the_memory_come_from_the_groups_of_the_session() {
     assert_eq!(found["memory"]["desktop_bytes"], 123);
     assert_eq!(found["memory"]["desktop_most_bytes"], 456);
     assert_eq!(found["memory"]["desktop_limit_bytes"], json!(null));
+    assert_eq!(found["memory"]["desktop_on_storage_bytes"], 100);
     assert_eq!(found["memory"]["needed_to_open_bytes"], 454 << 20);
     assert_eq!(found["repair_has_failed"], false);
     assert_eq!(found["visits_with_this_image"]["count"], 0);

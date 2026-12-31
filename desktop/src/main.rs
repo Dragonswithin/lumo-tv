@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The program `lumo-desktop` on the TV. Base starts `open` with a Unix stream as standard
-//! input and speaks the messages of `lumo_line::desktop`. It runs as root, has one thread
-//! and stays outside the desktop. The same file runs again as the session's monitor.
+//! input and speaks the messages of `lumo_line::desktop`. It runs as root and
+//! stays outside the desktop. It has one thread, and some more only while `session::away` turns
+//! its files off. The same file runs again as the session's monitor.
 //!
 //! `open` goes through these steps and undoes them in reverse order: folder and stamp
 //! (`store`), Home (`home`), memory, mounts (`place`), the session. A step that fails is
@@ -9,16 +10,18 @@
 //!
 //! `mcp` answers an assistant and changes nothing.
 //!
+//! `tidy` is for a start of the TV: opening the folder deletes what `session::away` has left there.
+//!
 //! The other words are a `Job` each: `check` and `repair` for a damaged Home (`repair`),
 //! `install` from a USB drive (`install`) and three ways to delete (`store`). They answer with
 //! their exit status, and go on if Base ends. An image that is new from an update has to show
 //! a picture in its first visit. Otherwise `open` brings the one before back.
-use lumo_desktop::session::{self, BROWSER_SESSION_MIB, Folders, PRESSURE_MIB, Session};
+use lumo_desktop::session::{self, Away, BROWSER_SESSION_MIB, Folders, PRESSURE_MIB, Session};
 use lumo_desktop::stages;
 use lumo_desktop::store::{FOLDER, INTERFACE, Store};
 use lumo_desktop::visit::{self, News};
 use lumo_desktop::{Trouble, browser, health, home, install, mcp, place::Place, repair};
-use lumo_line::desktop::{Job, Outcome, PROTOCOL};
+use lumo_line::desktop::{Job, Outcome, PROTOCOL, TIDY};
 use std::io::{self, Error, Result, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
@@ -70,6 +73,7 @@ const USAGE: &str = "lumo-desktop version\n\
     lumo-desktop remove         remove Desktop and keep its files\n\
     lumo-desktop delete-files   delete the files of Desktop and keep Desktop\n\
     lumo-desktop remove-all     delete both\n\
+    lumo-desktop tidy           delete what a desktop has left that couldn't close\n\
     lumo-desktop mcp            answer an assistant on standard input, change nothing\n\
     lumo-desktop mcp --review FOLDER   the same for a desktop in a folder on a computer";
 
@@ -92,6 +96,14 @@ fn main() -> ExitCode {
             Ok(owner) => open(&owner, wishes),
             Err(error) => {
                 eprintln!("Lumo Desktop: {error}");
+                ExitCode::FAILURE
+            }
+        },
+        [TIDY] => match Store::open(Path::new(FOLDER)) {
+            // Whoever has the lock does it.
+            Ok(_) | Err(Trouble::InUse) => ExitCode::SUCCESS,
+            Err(trouble) => {
+                eprintln!("{trouble}");
                 ExitCode::FAILURE
             }
         },
@@ -256,6 +268,8 @@ fn show(
         root: &root,
         disk: &disk,
     };
+    // It lives longer than the session, and its files go before Home closes.
+    let mut away = Away::new(store.folder());
     let visit = Session::spawn(folders, BROWSER_SESSION_MIB, &argv)
         .map_err(Trouble::from)
         .and_then(|session| {
@@ -263,8 +277,9 @@ fn show(
             // An image without a browser has none of its parts, and Base says so.
             let parts = browser::parts(&root, &disk);
             let parts = parts.as_ref().map(browser::Paths::borrow);
-            visit::serve(owner, session, parts, shown)
+            visit::serve(owner, session, &mut away, parts, shown)
         });
+    drop(away);
     // Also after a crash of the desktop. The first failure is the one to report.
     let closed = place.close();
     visit?;

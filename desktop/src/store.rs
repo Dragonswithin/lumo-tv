@@ -7,11 +7,13 @@
 //!   does that and keeps the way back in `before`.
 //! - `home.ext4` holds the person's files, see `home`.
 //! - `health` counts how the visits went, see `health`.
+//! - `swap.0` and so on are a paused desktop that had to leave the memory, see `session::away`.
 //! - `mnt` is the empty mount point of `place`.
 //!
 //! Opening compares owner, size and stamp. It doesn't read 200 MB each time. The full
 //! check belongs to `install`. `Store` holds a lock on the folder while it lives.
 //! The lock ends with the process, also after a crash. `look` reads without it.
+use crate::session::away;
 use crate::trouble::Trouble;
 pub use lumo_line::desktop::FOLDER;
 use lumo_line::desktop::STAMP;
@@ -106,6 +108,7 @@ impl Store {
         if unsafe { libc::flock(lease.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err(Trouble::InUse);
         }
+        away::clear(folder)?;
         Ok(Self {
             folder: folder.to_owned(),
             _lease: Some(lease),

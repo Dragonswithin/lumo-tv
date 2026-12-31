@@ -200,6 +200,10 @@ impl Scope {
                 "desktop_bytes": now.memory("memory.usage_in_bytes"),
                 "desktop_most_bytes": now.memory("memory.max_usage_in_bytes"),
                 "desktop_limit_bytes": now.memory("memory.limit_in_bytes"),
+                // A paused desktop that had to leave the memory.
+                "desktop_on_storage_bytes": now.memory("memory.memsw.usage_in_bytes")
+                    .zip(now.memory("memory.usage_in_bytes"))
+                    .map(|(both, memory)| both.saturating_sub(memory)),
             },
         }))
     }

@@ -287,6 +287,39 @@ fn a_program_that_hangs_is_given_up() {
 }
 
 #[test]
+fn a_long_way_back_from_the_storage_shows_the_page_for_opening() {
+    let now = Instant::now();
+    let shown = |tv: &Tv| tv.hub_frame().unwrap().web.unwrap();
+    type News = fn(&mut Tv, u64);
+    let ends: [News; 2] = [
+        |tv, ticket| tv.desktop_is_back(ticket),
+        |tv, ticket| tv.desktop_picture(ticket, frame()),
+    ];
+    for end in ends {
+        let (mut tv, ticket) = opened(now);
+        tv.act_in_hub(Key::Back, false, now);
+        draw(&mut tv);
+        assert_eq!(note(&tv), "Paused");
+        tv.act_in_hub(Key::Ok, false, now);
+        draw(&mut tv);
+        tv.desktop_comes_back(ticket, now);
+        assert_eq!(tv.hub_deadline(), Some(now + PATIENCE));
+        assert!(matches!(shown(&tv), WebView::Ready(_)), "its last picture");
+        tv.check_hub_time(now + PATIENCE);
+        assert_eq!(shown(&tv), WebView::Opening);
+        assert_eq!(tv.hub_deadline(), None, "it is never given up");
+        assert_eq!(wished(&mut tv), wish(ticket, true));
+        end(&mut tv, ticket);
+        assert!(matches!(shown(&tv), WebView::Ready(_)));
+    }
+    // One that is back in time never shows it.
+    let (mut tv, ticket) = opened(now);
+    tv.desktop_comes_back(ticket, now);
+    tv.desktop_is_back(ticket);
+    assert_eq!(tv.hub_deadline(), None);
+}
+
+#[test]
 fn unsaved_work_is_on_the_card_until_somebody_looks() {
     let now = Instant::now();
     let (mut tv, ticket) = opened(now);

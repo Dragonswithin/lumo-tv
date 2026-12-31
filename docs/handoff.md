@@ -18,6 +18,10 @@ paired a virtual phone and played a film from USB in Player, with a pause of ten
 installed the same engine and verified it, and Input, Menu and the page Web Apps opened. A film in 4K, a film over HTTPS and Lumo Desktop did not
 run with the package. The guest started directly with the new version. The update from `9aa2726e6e5c` ran on the TV at the first try and took 81 s.
 
+**On `main` and not installed yet:** [a paused desktop leaves the memory](desktop.md#leaving-the-memory) when it gets short, instead of
+closing. Base and `lumo-desktop` belong together for this, and the image stays. To be read on the TV: Base's lines "Desktop has left the memory"
+and "Desktop is back in the memory" in the log, with MiB and ms.
+
 **Replaced** `9aa2726e6e5c` with the same Web Engine, on the TV from 18:32 to 21:56 PST on December 30, 2026. Built from `ce4c60fa`.
 The release before it is `def49b8095b7`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.1 s after the start.
 Only for the reference TV, because it has Add a Phone. It took the place of `da87d665e288`, which was never installed.

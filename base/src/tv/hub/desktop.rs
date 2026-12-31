@@ -28,6 +28,8 @@ const NO_BROWSER: &str = "The browser comes in a later version of Desktop.";
 /// The desktop's own program gives up after 45 seconds and knows the reason. This is for a
 /// program that hangs.
 const LIMIT: Duration = Duration::from_secs(50);
+/// How long a desktop that doesn't answer yet looks as if it did.
+const PATIENCE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Debug, Default)]
 pub(in crate::tv) struct Desktop {
@@ -49,6 +51,9 @@ struct Run {
     ticket: u64,
     /// Until the first picture.
     until: Option<Instant>,
+    /// It comes back from the storage. Its last picture stays until then, and later the page for
+    /// opening shows that it can't answer yet.
+    returns: Returns,
     picture: WebView,
     received: u32,
     /// A window with unsaved work has kept it from closing.
@@ -57,6 +62,14 @@ struct Run {
     wants_internet: bool,
     /// Of the phones that type into it.
     visits: typing::Visits,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Returns {
+    #[default]
+    No,
+    Until(Instant),
+    Late,
 }
 
 /// What the desktop's program has to do now.
@@ -151,6 +164,7 @@ impl Tv {
         self.desktop.run.get_or_insert(Run {
             ticket: self.hub_ticket,
             until: Some(now + LIMIT),
+            returns: Returns::No,
             picture: WebView::Opening,
             received: 0,
             is_unsaved: false,
@@ -208,10 +222,30 @@ impl Tv {
         let run = self.desktop.run.as_mut().filter(|run| run.ticket == ticket);
         let Some(run) = run else { return };
         run.received = run.received.saturating_add(1);
+        let was_late = std::mem::take(&mut run.returns) == Returns::Late;
         run.picture = WebView::Ready(frame.numbered(run.received));
-        if run.until.take().is_some()
-            && let Some(visit) = self.hub.as_mut().filter(|visit| visit.desktop)
-        {
+        if run.until.take().is_some() || was_late {
+            self.turn_desktop_page();
+        }
+    }
+
+    /// Somebody has opened it, and it is still on its way from the storage into the memory.
+    pub fn desktop_comes_back(&mut self, ticket: u64, now: Instant) {
+        if let Some(run) = self.desktop.run.as_mut().filter(|run| run.ticket == ticket) {
+            run.returns = Returns::Until(now + PATIENCE);
+        }
+    }
+
+    /// Everything of it is in the memory again. A new picture says the same.
+    pub fn desktop_is_back(&mut self, ticket: u64) {
+        let run = self.desktop.run.as_mut().filter(|run| run.ticket == ticket);
+        if run.is_some_and(|run| std::mem::take(&mut run.returns) == Returns::Late) {
+            self.turn_desktop_page();
+        }
+    }
+
+    fn turn_desktop_page(&mut self) {
+        if let Some(visit) = self.hub.as_mut().filter(|visit| visit.desktop) {
             visit.presented = false;
             self.hub_ticket = self.hub_ticket.wrapping_add(1);
         }
@@ -266,10 +300,18 @@ impl Tv {
     }
 
     pub(super) fn desktop_until(&self) -> Option<Instant> {
-        self.desktop.run.as_ref()?.until
+        let run = self.desktop.run.as_ref()?;
+        run.until.or(match run.returns {
+            Returns::Until(late) => Some(late),
+            _ => None,
+        })
     }
 
     pub(super) fn desktop_late(&mut self, now: Instant) {
+        if let Some(run) = self.desktop.run.as_mut().filter(|run| run.until.is_none()) {
+            run.returns = Returns::Late;
+            return self.turn_desktop_page();
+        }
         if let Some(ticket) = self.desktop.run.as_ref().map(|run| run.ticket) {
             self.desktop_ended(ticket, Some(Why::DidNotStart), now);
         }
@@ -277,7 +319,10 @@ impl Tv {
 
     pub(super) fn desktop_view(&self, visit: &super::Visit) -> Option<WebView> {
         let run = self.desktop.run.as_ref().filter(|_| visit.desktop)?;
-        Some(run.picture.clone())
+        Some(match run.returns {
+            Returns::Late => WebView::Opening,
+            _ => run.picture.clone(),
+        })
     }
 
     /// The name in the language of the screen, and the state, always the present one. The page itself keeps no copy of it.

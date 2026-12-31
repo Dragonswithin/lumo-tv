@@ -11,10 +11,14 @@
 //! picture file and in the end reaps the program. The program gets no signal when Base
 //! dies: it notices that its socket has closed, ends the desktop and writes Home out.
 //! `work` runs the same program to install, repair or delete the desktop.
+//!
+//! When the memory gets short, the program moves a paused desktop onto the storage by itself and
+//! says so. Coming back can take a moment, so `Tv` hears when that begins and when it is over.
 use lumo_base::note;
 use lumo_base::tv::{DesktopLeave, DesktopWish, Tv};
 use lumo_line::desktop::{
-    self, Access, Ask, Decision, End, Found, HEIGHT, News, Outcome, PROTOCOL, Rect, WIDTH, Why,
+    self, AWAY, Access, Ask, Decision, End, Found, HEIGHT, News, Outcome, PROTOCOL, Rect, TIDY,
+    WIDTH, Why,
 };
 use lumo_line::hid::Input;
 use lumo_line::web::{Frame, MAGIC, Message};
@@ -61,6 +65,10 @@ struct Line {
     access: Option<Access>,
     /// It has been asked to make room, and nobody has seen it since.
     makes_room: bool,
+    /// It is on the storage and not in the memory.
+    is_away: bool,
+    /// Since when somebody waits for it to come back from there.
+    returns: Option<Instant>,
     /// What it has last heard about closing, because the TV turns off.
     leave: Option<DesktopLeave>,
 }
@@ -105,7 +113,9 @@ impl Owner {
                 tv.desktop_picture(ticket, frame);
                 (ticket, self.tell(ticket, Ask::Taken))
             }
-            Event::News(ticket, News::Memory) => {
+            Event::News(ticket, News::Memory(reason)) => {
+                let reason = std::io::Error::from_raw_os_error(reason as i32);
+                note!("Desktop can't leave the memory: {reason}");
                 // Somebody can have opened it again in the same moment.
                 let line = self.line.as_mut().filter(|line| line.ticket == ticket);
                 let asks = line.is_some_and(|line| {
@@ -118,6 +128,21 @@ impl Owner {
             Event::News(ticket, News::NoBrowser) => return tv.desktop_no_browser(ticket, now),
             Event::News(ticket, News::WantsInternet) => {
                 return tv.desktop_wants_internet(ticket, now);
+            }
+            Event::News(ticket, News::Away(mib, millis)) => {
+                note!("Desktop has left the memory: {mib} MiB written in {millis} ms");
+                let line = self.line.as_mut().filter(|line| line.ticket == ticket);
+                return line.into_iter().for_each(|line| line.is_away = true);
+            }
+            Event::News(ticket, News::Resumed) => {
+                let line = self.line.as_mut().filter(|line| line.ticket == ticket);
+                let Some(line) = line else { return };
+                line.is_away = false;
+                if let Some(since) = line.returns.take() {
+                    let millis = now.duration_since(since).as_millis();
+                    note!("Desktop is back in the memory after {millis} ms");
+                }
+                return tv.desktop_is_back(ticket);
             }
             Event::News(..) => return,
             Event::Progress(ticket, percent) => return tv.desktop_progress(ticket, percent),
@@ -132,6 +157,7 @@ impl Owner {
                 self.line.take_if(|line| line.ticket == ticket);
                 // The first visit has made Home, and a failed update has gone back.
                 tv.desktop_found(self.look());
+                self.tidy();
                 return tv.desktop_ended(ticket, why, now);
             }
         };
@@ -143,12 +169,26 @@ impl Owner {
     /// Call it after everything that can have changed the state, like the other programs.
     pub fn follow(&mut self, tv: &mut Tv, now: Instant) {
         // The first time for the menu, which can open before the Hub.
-        if !std::mem::replace(&mut self.has_looked, true) || tv.needs_web_offers() {
+        let is_new = !std::mem::replace(&mut self.has_looked, true);
+        if is_new || tv.needs_web_offers() {
             tv.desktop_found(self.look());
+        }
+        if is_new {
+            self.tidy();
         }
         let wish = tv.desktop_wish();
         let reports = tv.desktop_reports(now);
         let done = self.obey(wish, || tv.clock_for_programs());
+        let line = self
+            .line
+            .as_mut()
+            .filter(|line| line.is_away && line.is_visible);
+        if let Some(line) = line
+            && line.returns.is_none()
+        {
+            line.returns = Some(now);
+            tv.desktop_comes_back(line.ticket, now);
+        }
         let done = done.and_then(|()| self.allow(wish));
         let done = done.and_then(|()| self.pass_on(reports));
         let done = done.and_then(|()| self.close(wish));
@@ -299,6 +339,8 @@ impl Owner {
             has_keys: false,
             access: None,
             makes_room: false,
+            is_away: false,
+            returns: None,
             leave: None,
         });
         Ok(())

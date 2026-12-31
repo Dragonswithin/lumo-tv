@@ -34,7 +34,7 @@ pub const PROGRAM: &str = "/system/bin/lumo-desktop";
 /// The first word after `open`. Raise the number with every change here that the other program
 /// wouldn't understand, also of a `Job`. `lumo-desktop` refuses another one, and
 /// `start/release.py` finds it in both programs, so no release has two that don't fit.
-pub const PROTOCOL: &str = "lumo-desktop-protocol-0001";
+pub const PROTOCOL: &str = "lumo-desktop-protocol-0002";
 /// Everything of the desktop on the TV's storage.
 pub const FOLDER: &str = "/data/lumo-extras/desktop";
 /// The name of `FOLDER` among the extras.
@@ -50,6 +50,11 @@ pub const HOME_NOTE: &str = "home.failed";
 /// How often it was opened and crashed, for an assistant. It counts what one person did, so it
 /// goes with the others.
 pub const HEALTH: &str = "health";
+/// In `FOLDER` too, with a number behind it: a paused desktop that had to leave the memory. The
+/// files are worth nothing without the running TV, and `TIDY` deletes what is left of them.
+pub const AWAY: &str = "swap.";
+/// The word of `lumo-desktop` for that. It changes nothing else.
+pub const TIDY: &str = "tidy";
 pub const HOME_FILES: [&str; 4] = [HOME, HOME_DRAFT, HOME_NOTE, HEALTH];
 
 pub const WIDTH: u32 = 1920;
@@ -368,8 +373,12 @@ pub enum News {
     Resumed,
     /// A window stayed open. The desktop is paused until `Ask::Choose`.
     Unsaved(End),
-    /// Memory is short while the desktop is paused. Base decides what to ask.
-    Memory,
+    /// Memory is short while the desktop is paused, and it couldn't leave the memory, with the
+    /// kernel's number for the reason or 0. Base decides what to ask.
+    Memory(u32),
+    /// Memory was short, so the paused desktop is on the storage now: how many MiB, and how many
+    /// milliseconds that took. After the next `Ask::Resume`, `Resumed` says that all is back.
+    Away(u32, u32),
     /// Somebody has chosen the browser in the start menu, and this desktop has none yet.
     NoBrowser,
     /// A page has tried to reach the network while `Access::Nothing` counts. It comes at most
@@ -392,7 +401,8 @@ impl News {
             [5, reason, 0, 0] => Self::Unsaved(
                 End::from_number(reason).ok_or_else(|| invalid("unknown reason to close"))?,
             ),
-            [6, 0, 0, 0] => Self::Memory,
+            [6, reason, 0, 0] => Self::Memory(reason),
+            [10, mib, millis, 0] => Self::Away(mib, millis),
             [8, 0, 0, 0] => Self::NoBrowser,
             [9, 0, 0, 0] => Self::WantsInternet,
             [7, 0, 0, 0] => Self::Ended(None),
@@ -421,7 +431,8 @@ impl News {
             Self::Paused => [3, 0, 0, 0],
             Self::Resumed => [4, 0, 0, 0],
             Self::Unsaved(reason) => [5, *reason as u32, 0, 0],
-            Self::Memory => [6, 0, 0, 0],
+            Self::Memory(reason) => [6, *reason, 0, 0],
+            Self::Away(mib, millis) => [10, *mib, *millis, 0],
             Self::NoBrowser => [8, 0, 0, 0],
             Self::WantsInternet => [9, 0, 0, 0],
             Self::Ended(why) => [7, why.map_or(0, |why| why as u32), 0, 0],
@@ -659,6 +670,8 @@ mod tests {
         assert!(matches!(News::read(&b)?, News::NoBrowser));
         News::WantsInternet.write(&a)?;
         assert!(matches!(News::read(&b)?, News::WantsInternet));
+        News::Away(90, 2100).write(&a)?;
+        assert!(matches!(News::read(&b)?, News::Away(90, 2100)));
         for why in Why::ALL.map(Some).into_iter().chain([None]) {
             News::Ended(why).write(&a)?;
             assert!(matches!(News::read(&b)?, News::Ended(end) if end == why));
@@ -670,7 +683,7 @@ mod tests {
             [7, 13, 0, 0],
             [8, 1, 0, 0],
             [9, 1, 0, 0],
-            [10, 0, 0, 0],
+            [11, 0, 0, 0],
         ] {
             (&a).write_all(&bytes(words))?;
             assert!(News::read(&b).is_err());

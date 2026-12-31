@@ -2,12 +2,14 @@
 //! One visit to the desktop, for Base. `serve` answers the messages of
 //! `lumo_line::desktop`, which Base sends over the program's standard input, and passes on
 //! what the desktop's helper reports over `channel`. If Base goes away, the desktop ends.
+//! When the memory gets short, a paused desktop moves out of it (`Away`). Only if that fails, Base
+//! hears `News::Memory` and closes the desktop.
 //! `browser::broker` serves the browser's window and tabs, on the same thread. What they may
 //! reach is Base's word alone, which goes straight on to `network::Keeper`.
 use crate::browser::{Broker, Parts};
 use crate::channel::{Control, Receiver, Sender};
 use crate::network::Access;
-use crate::session::{Decision, Session};
+use crate::session::{Away, Decision, MIB, Moved, Session};
 use crate::stages;
 use crate::trouble::Trouble;
 use lumo_line::desktop::{self, HEIGHT, Rect, WIDTH};
@@ -28,6 +30,9 @@ const BARE: Duration = Duration::from_secs(10);
 const AGAIN: Duration = Duration::from_millis(50);
 /// Longer than the in-desktop script waits for its programs after the helper has ended.
 const LAST: Duration = Duration::from_secs(6);
+/// For a desktop that has to close and is not in the memory. Base takes one that says nothing for
+/// ten seconds for one with unsaved work.
+const RETURN: Duration = Duration::from_secs(6);
 enum Finish {
     /// The desktop's first process or its helper has ended.
     Gone,
@@ -132,13 +137,14 @@ impl Browser<'_> {
 pub fn serve(
     owner: &UnixStream,
     mut session: Session,
+    away: &mut Away,
     parts: Option<Parts<'_>>,
     shown: &mut bool,
 ) -> std::result::Result<(), Trouble> {
     // A message is complete once it starts. A Base that hangs must not keep the desktop.
     owner.set_read_timeout(Some(Duration::from_secs(2)))?;
     owner.set_write_timeout(Some(Duration::from_secs(10)))?;
-    let finish = run(owner, &session, parts, shown);
+    let finish = run(owner, &session, away, parts, shown);
     let end = Instant::now() + LAST;
     let mut code = None;
     while matches!(finish, Ok(Finish::Gone)) && code.is_none() && Instant::now() < end {
@@ -158,6 +164,7 @@ pub fn serve(
 fn run(
     owner: &UnixStream,
     session: &Session,
+    away: &mut Away,
     parts: Option<Parts<'_>>,
     shown: &mut bool,
 ) -> Result<Finish> {
@@ -235,7 +242,7 @@ fn run(
         broker: None,
         question: Question::NotYet,
     };
-    live(owner, session, browser, &mut keys, &mut frames)
+    live(owner, session, away, browser, &mut keys, &mut frames)
 }
 
 /// `held` is a change that Base hasn't taken. `due` means that it has, and that the helper
@@ -244,13 +251,33 @@ fn run(
 fn live(
     owner: &UnixStream,
     session: &Session,
+    away: &mut Away,
     mut browser: Browser<'_>,
     keys: &mut Sender,
     frames: &mut Receiver<'_>,
 ) -> Result<Finish> {
     let (mut held, mut due) = (true, false);
+    // Since when the memory is short for a paused desktop that is still in it.
+    let mut short: Option<Instant> = None;
     loop {
         let visible = session.visible();
+        short.take_if(|_| visible);
+        if let Some(since) = short {
+            match away.leave(session, &|| is_waiting(owner)) {
+                // It goes on after the answer.
+                Ok(Moved::Interrupted) => {}
+                Ok(Moved::Out(bytes)) => {
+                    short = None;
+                    let millis = since.elapsed().as_millis() as u32;
+                    News::Away((bytes / MIB) as u32, millis).write(owner)?;
+                }
+                Err(error) => {
+                    short = None;
+                    let number = error.raw_os_error().unwrap_or_default();
+                    News::Memory(number as u32).write(owner)?;
+                }
+            }
+        }
         if due && visible {
             due = false;
             match change(owner, frames)? {
@@ -279,8 +306,14 @@ fn live(
         let again = (visible && keys.is_behind()).then_some(AGAIN);
         let wait = due_at.map(|at| at.saturating_duration_since(Instant::now()));
         let wait = wait.into_iter().chain(again).min();
-        let [asked, picture, notified] =
-            ready_with([owner.as_raw_fd(), channel, monitor], &mut tabs, wait)?;
+        let fds = [owner.as_raw_fd(), channel, monitor, away.over()];
+        let [asked, picture, notified, is_back] = ready_with(fds, &mut tabs, wait)?;
+        if is_back {
+            away.finish();
+            if visible {
+                News::Resumed.write(owner)?;
+            }
+        }
         if tabs.iter().any(|fd| fd.revents != 0) || due_at.is_some_and(|at| at <= Instant::now()) {
             browser.serve();
             if browser.wants_internet() {
@@ -289,7 +322,9 @@ fn live(
         }
         if notified {
             match session.pressure_pending(Duration::ZERO) {
-                Ok(true) => News::Memory.write(owner)?,
+                // Closing one that is away would first bring all of it back.
+                Ok(true) if !away.rests() => short = Some(Instant::now()),
+                Ok(true) => {}
                 Ok(false) => {}
                 Err(_) => return Ok(Finish::Gone),
             }
@@ -335,18 +370,31 @@ fn live(
             }
             Ask::Resume | Ask::Choose(Decision::OpenDesktop) => {
                 session.resume()?;
-                News::Resumed.write(owner)?;
+                away.back()?;
+                if !away.is_away() {
+                    News::Resumed.write(owner)?;
+                }
             }
-            Ask::Close(reason) => match session.ask_end(keys, reason)? {
-                None => return Ok(Finish::Asked),
-                Some(_) => News::Unsaved(reason).write(owner)?,
-            },
+            Ask::Close(reason) => {
+                // The windows have only two seconds for their answer.
+                away.back()?;
+                away.wait(RETURN, &|| false);
+                match session.ask_end(keys, reason)? {
+                    None => return Ok(Finish::Asked),
+                    Some(_) => News::Unsaved(reason).write(owner)?,
+                }
+            }
             Ask::Choose(Decision::CloseAnyway) => {
                 session.request_stop()?;
                 return Ok(Finish::Asked);
             }
         }
     }
+}
+
+/// Whether Base has said something, or is gone.
+fn is_waiting(owner: &UnixStream) -> bool {
+    ready([owner.as_raw_fd()], Some(Duration::ZERO)).is_ok_and(|[asked]| asked)
 }
 
 /// Whether the helper is still there. A last report can cross with Pause. It is dropped, not

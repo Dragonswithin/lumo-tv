@@ -71,6 +71,8 @@ fn linked(ticket: u64) -> (Owner, UnixStream) {
         has_keys: false,
         access: None,
         makes_room: false,
+        is_away: false,
+        returns: None,
         leave: None,
     });
     (owner, other)
@@ -246,7 +248,7 @@ fn it_makes_room_once_and_only_while_nobody_sees_it() {
     let now = Instant::now();
     let mut tv = Tv::new(Settings::default(), now);
     let (mut owner, program) = linked(7);
-    let memory = |ticket| Event::News(ticket, News::Memory);
+    let memory = |ticket| Event::News(ticket, News::Memory(28));
     owner.hear(memory(7), &mut tv, now);
     assert!(asked(&program).is_none());
     for _ in 0..2 {
@@ -260,6 +262,40 @@ fn it_makes_room_once_and_only_while_nobody_sees_it() {
         owner.obey(wish(7, true), clock).unwrap();
         assert!(asked(&program) == Some(Ask::Resume));
     }
+}
+
+#[test]
+fn a_desktop_on_the_storage_opens_like_any_other() {
+    let now = Instant::now();
+    let mut tv = Tv::new(Settings::default(), now);
+    let (mut owner, program) = linked(7);
+    owner.obey(wish(7, false), clock).unwrap();
+    assert!(asked(&program) == Some(Ask::Pause));
+    owner.hear(Event::News(6, News::Away(1, 1)), &mut tv, now);
+    assert!(!owner.line.as_ref().unwrap().is_away);
+    owner.hear(Event::News(7, News::Away(90, 2000)), &mut tv, now);
+    assert!(owner.line.as_ref().unwrap().is_away);
+    // Nothing closes it, so nothing is asked.
+    assert!(asked(&program).is_none());
+    owner.obey(wish(7, true), clock).unwrap();
+    assert!(asked(&program) == Some(Ask::Resume));
+    owner.hear(Event::News(7, News::Resumed), &mut tv, now);
+    assert!(!owner.line.as_ref().unwrap().is_away);
+}
+
+#[test]
+fn what_a_killed_desktop_has_left_goes_before_the_next_one() {
+    let folder = Folder::new("tidy");
+    let program = folder.script("[ \"$*\" = tidy ] && rm \"${0%/*}\"/swap.*");
+    let (mut owner, news) = owner(&program);
+    owner.folder = folder.0.clone();
+    owner.tidy();
+    assert_eq!(owner.running.strong_count(), 0, "nothing is left");
+    fs::write(folder.0.join("swap.3"), "work").unwrap();
+    owner.tidy();
+    assert!(matches!(next(&news), Event::Done(0, None)));
+    assert!(!folder.0.join("swap.3").exists());
+    assert_eq!(owner.running.strong_count(), 0);
 }
 
 #[test]

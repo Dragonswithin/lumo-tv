@@ -8,6 +8,8 @@
 //! No cgroup controller, monitor socket or inherited Lumo files reach exec.
 //! Only Home and the browser's folders persist, on the disk that `home` made.
 use crate::pcm;
+pub(crate) mod away;
+pub use away::{Away, Moved};
 pub(crate) mod memory;
 pub use memory::{Sample as Memory, sample as memory_sample};
 mod mounts;
@@ -288,6 +290,10 @@ impl Group {
         let desktop = Path::new("dev/lumo-desktop");
         let bytes = u64::from(limit) * MIB;
         set_limit(desktop, bytes)?;
+        // Otherwise it takes vm.swappiness, which is 0 after `away` has worked, and then nothing
+        // of the desktop could go there. The kernel allows this only before the hierarchy below.
+        // Without it the desktop closes when memory gets short.
+        let _ = fs::write(desktop.join("memory.swappiness"), "100");
         let tasks = if limit == BROWSER_SESSION_MIB {
             // On v1 child charges only propagate if enabled before creating
             // any subgroups. Never change the kernel's root controller policy.

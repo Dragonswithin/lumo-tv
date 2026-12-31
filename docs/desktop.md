@@ -246,7 +246,9 @@ Tools that change something come later, with a plan and a confirmation.
 | No picture after 45 s | It ends | "Desktop didn't start" |
 | Pause | Base hides it at once. Keys are released and all its processes are frozen | Hub |
 | Resume | Everything goes on, Base draws the last picture | The same windows |
-| Memory is short while paused | Base asks to close the windows. If one has unsaved work, all stays as it is | "Unsaved changes" on the card |
+| Memory is short while paused | It [moves onto the storage](#leaving-the-memory) and stays paused | "Paused" on the card, as before |
+| Resume from there | It goes on at once and reads what it needs first | The same windows. If it doesn't answer within 2 s, "Opening Desktop" until it does |
+| Memory is short and the move fails | Base asks to close the windows. If one has unsaved work, all stays as it is | "Unsaved changes" on the card |
 | The TV turns off or restarts | The windows close first. If one has unsaved work, the TV asks | See [turning the TV off](#turning-the-tv-off) |
 | A page needs the Internet and nobody has allowed it | The question covers the desktop, which goes on below it without the keyboard and the mouse. For the first second no key answers it, because somebody may be typing | **Not Now** or **Allow Internet**, then the desktop again |
 | End | Windows close, the session ends, Home is written out | Save dialogs, then the Hub |
@@ -254,6 +256,22 @@ Tools that change something come later, with a plan and a confirmation.
 | The first visit after an update shows no picture | The image from before comes back | "The new Desktop didn't start" |
 | Window manager, helper, monitor or `lumo-desktop` crashes | The session ends, Home stays | "Desktop closed unexpectedly" |
 | Base crashes | The desktop ends with it | The Hub, with the same message |
+
+## Leaving the memory
+
+A paused desktop keeps its windows, but it doesn't have to keep the memory. When less than 250 MiB
+are available, [`away`](../desktop/src/session/away.rs) turns on swap files in the folder of the
+desktop and lowers the memory limit of its frozen groups. The kernel writes their pages there and
+drops what came from the image. Nothing is lost, and nobody has to save first.
+
+- **Only the desktop goes there.** After the move, only full files stay on, so there is no place for
+  a page of Base, Player, Phone Control or Cast. During it, `vm.swappiness` is 0 for all others.
+- **It holds as long as the TV has power**, also in Quick Start. It can't survive a restart or a
+  power cut, so the [question about unsaved work](#turning-the-tv-off) stays.
+- **The files go** when the desktop closes. What a crash or a power cut has left is deleted at the
+  next start of the TV by `lumo-desktop tidy`, or when somebody opens the desktop before that.
+- **It needs space:** up to 448 MB of files, and 64 MB have to stay free. The log says why a move
+  failed. `desktop_health` has the size on the storage as `desktop_on_storage_bytes`.
 
 ## Turning the TV off
 
@@ -377,8 +395,9 @@ The owner tried the first installed version on December 30, 2026: a little slow,
 work, and a page can be opened when the computer is down. That is enough for now. The rest of
 this list waits until the owner needs it.
 
-One thing the owner wants before that: a paused desktop that hibernates. When memory gets short,
-its state has to leave the memory without any loss, and come back when it is opened again.
+The one thing that the owner wanted before that is a paused desktop that
+[leaves the memory](#leaving-the-memory) without any loss. It is ready for the next package, and its
+speed on the storage of the TV is still to be measured.
 
 1. An image with the helper for typing on a phone. It has interface number 2, and
    an image with number 1 doesn't open any more.
@@ -435,6 +454,23 @@ and an image still packed with xz (`b408a91f...`, with `e2fsck`):
 
 The first of these guests showed a black screen with a pointer for some seconds
 before the wallpaper. That is why the program now waits for it.
+
+**Leaving the memory**, on December 30, 2026, with the image `774d467ac60d`, an open page and an
+unsaved text, while another program took the memory. The guest doesn't have the storage of
+the TV, so the times still have to be measured there:
+
+| In the closed guest | Result |
+| --- | --- |
+| The desktop in the memory | 286 MB before, 15 MB after. 79 MB were written, the rest was files of the image |
+| The way out | 5 to 8 s the first time, with new files. 1 to 2 s for 47 MB with the same files again |
+| The way back | The windows after 0.7 s, typed letters after 2.4 s, everything in the memory after 3.6 s. The text and the page were still there, and the page loaded again |
+| Opened in the middle of a move | Typed letters after 2.5 s, no file left on |
+| Any other program on the storage | None in 2,119 looks during 230 s with four moves |
+| Power in Eco Mode while it is away | The question about the unsaved text after 4.4 s |
+| `lumo-desktop` killed while it is away | No program, no swap and no file left after 1.4 s |
+| No space for the files | The card says "Unsaved changes", and the text is still open |
+
+"Opening Desktop" after 2 s has only unit tests, because the guest was never that slow.
 
 **A damaged Home** in the same kind of guest, with the image packed with gzip:
 the test cleared the entry of the folder `Home` in the closed file and set the
