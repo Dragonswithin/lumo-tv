@@ -9,19 +9,21 @@
 //! The older browser of `streaming/media` (Chrome 72) does say in the description that the sound is
 //! encrypted, and brings its packets through the same object, see `audio::Audio::open`.
 //!
-//! The object records whether the packet is clear or has a `Seal` and lets it go on as it is. The
-//! receiver brings it to the decoder within the same task, at the same address. There `take` finds the
-//! seal again. The base has the packet decrypted in the queue of the TV's decoder.
+//! The object records in `waiting` whether the packet is clear or has a `Seal`, and lets it go on as it
+//! is. The browser brings it to the decoder at the same address. There `take` finds the seal again. The
+//! base has the packet decrypted in the queue of the TV's decoder.
 //!
 //! A packet that does not arrive there has gone to the receiver's own decoder for sound. That would
 //! play the encrypted bytes, and loudly. Then `take` answers `Passed::Lost` for whatever comes instead,
-//! and the next packet is refused here. Both end the film. So no such noise gets out.
+//! which ends the film. So no such noise gets out.
 //!
-//! All of this happens on the receiver's media thread. Only one packet may be between the two calls.
+//! All of this happens on the browser's media thread. With the receiver only one packet may be between
+//! the two calls; the older browser has several there, see `waiting`.
+pub(super) use super::waiting::Passed;
+use super::waiting::{MOST, Packet, Waiting, full};
 use super::{Buffer, FAILED, SUCCESS, protected};
 use crate::cxx::{Table, This, end, free, make};
 use crate::say;
-use lumo_line::cast::seal::Seal;
 use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
 
@@ -43,45 +45,17 @@ pub(super) struct Delegate {
     pub is_done: unsafe extern "C" fn(This, bool),
 }
 
-/// Where a packet is, how long it is and its time.
-pub(super) type Packet = (usize, usize, i64);
-
-/// A packet between the two calls, and the object it came through.
-struct Waiting {
-    owner: u32,
-    packet: Packet,
-    seal: Option<Seal>,
-}
-
 thread_local! {
-    static WAITING: RefCell<Option<Waiting>> = const { RefCell::new(None) };
+    static WAITING: RefCell<Waiting> = const { RefCell::new(Waiting::new()) };
     static OBJECTS: Cell<u32> = const { Cell::new(0) };
 }
 
-/// What is known about a packet that comes to the decoder without a seal.
-#[derive(Debug, PartialEq)]
-pub(super) enum Passed {
-    /// No call through an AudioDecryptor.
-    Clear,
-    /// The packet came through one. Only it can confirm a clear
-    /// packet once this stream has carried protected sound.
-    Checked(Option<Seal>),
-    /// Another one has been here, and nobody knows what has become of it.
-    Lost,
-}
-
 pub(super) fn waiting() -> bool {
-    WAITING.with_borrow(Option::is_some)
+    WAITING.with_borrow(|waiting| !waiting.is_empty())
 }
 
 pub(super) fn take(packet: Packet) -> Passed {
-    WAITING.with_borrow_mut(
-        |waiting| match waiting.take_if(|waiting| waiting.packet == packet) {
-            Some(waiting) => Passed::Checked(waiting.seal),
-            None if waiting.is_some() => Passed::Lost,
-            None => Passed::Clear,
-        },
-    )
+    WAITING.with_borrow_mut(|waiting| waiting.take(packet))
 }
 
 struct Own {
@@ -94,7 +68,7 @@ struct Own {
 impl Drop for Own {
     fn drop(&mut self) {
         // After a seek nobody wants what was on its way.
-        WAITING.with_borrow_mut(|waiting| waiting.take_if(|it| it.owner == self.number));
+        WAITING.with_borrow_mut(|waiting| waiting.forget(self.number));
     }
 }
 
@@ -169,9 +143,10 @@ impl Own {
         // SAFETY: as in `push`.
         unsafe {
             let calls = &**buffer.cast::<*const Buffer>();
-            if waiting() {
-                // Even a clear packet or the end cannot pass one in flight.
-                return Err("the packet before has not reached the decoder".into());
+            if MOST == 1 && waiting() {
+                // Even a clear packet or the end cannot pass one in flight. With more than one, the
+                // decoder's push keeps the order: it takes the front, and no end while any wait.
+                return Err(full(MOST));
             }
             if (calls.eos)(buffer) {
                 return Ok(());
@@ -200,14 +175,7 @@ impl Own {
                 return Err("it has no bytes".into());
             }
             let packet = (data as usize, size, (calls.time)(buffer));
-            WAITING.with_borrow_mut(|waiting| {
-                *waiting = Some(Waiting {
-                    owner: self.number,
-                    packet,
-                    seal,
-                });
-            });
-            Ok(())
+            WAITING.with_borrow_mut(|waiting| waiting.add(MOST, self.number, packet, seal))
         }
     }
 }

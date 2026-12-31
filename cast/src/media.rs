@@ -20,13 +20,13 @@ mod session;
 #[cfg(all(test, not(no_chromium)))]
 mod tests;
 mod video;
+mod waiting;
 mod waits;
 
 use crate::av_settings::has_dolby_vision;
 use crate::cxx::{Object, Table, Text, This, end, make};
 use crate::say;
 use alone::{alone, free};
-use decryptor::Passed;
 use lumo_line::cast::media::{PICTURE, SOCKET};
 use lumo_line::cast::seal::Opened;
 use lumo_line::cast::video::{self as limits, Code};
@@ -35,6 +35,7 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::rc::{Rc, Weak};
+use waiting::Passed;
 
 const FAILED: i32 = 1;
 const PENDING: i32 = 2;
@@ -353,6 +354,7 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
         let end = (calls.eos)(buffer);
         let size = if end { 0 } else { (calls.size)(buffer) };
         if d.track == Track::Sound && size == 0 && decryptor::waiting() {
+            say("an end or an empty packet of sound came before the packets that wait");
             d.session.borrow_mut().lost_sound();
             return FAILED;
         }
@@ -396,8 +398,11 @@ unsafe extern "C" fn push(this: This, buffer: This) -> i32 {
                         session.expects_checked_sound |= its.is_some();
                         seal = its;
                     }
-                    Passed::Lost | Passed::Clear => {
-                        say("a packet of sound did not come the way of the one before it");
+                    lost @ (Passed::Lost | Passed::Clear) => {
+                        say(match lost {
+                            Passed::Lost => "a packet of sound is not the one that waits in front",
+                            _ => "a packet of sound did not come through the decryptor",
+                        });
                         session.lost_sound();
                         return FAILED;
                     }
