@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! `lumo-start parts FILE`: put the TV's browser back on a TV that no longer has it, such as one
+//! `lumo-start parts FILE`: put the TV's browser and its way to protected films back on a TV that no longer has it, such as one
 //! that was cleaned before `clean` kept it.
 //!
 //! FILE is made on a PC from the owner's own saved copy of this TV, see `tools/streaming_parts.py`.
 //! It is never part of Git, a release or a download. Only names, sizes and SHA-256 sums are here,
-//! of the files that `lumo_line::streaming` names, for firmware 11.0.120.1-1. Nothing of them is
-//! in Lumo. None of them is a signed program, a certificate or a key.
+//! of the files that `lumo_line::streaming` names and those for protected films, for firmware
+//! 11.0.120.1-1. Nothing of them is in Lumo. None of them is a certificate or a key.
 //!
 //! FILE is the line `HEADER` and then, for each part, a line `path size` and the bytes. The whole
 //! file is checked before anything is written, and so is the free space. A path that is there
@@ -95,6 +95,53 @@ pub const FILES: &[Part] = &[
         path: "system/lib/libsqlite3.so",
         size: 448160,
         sha256: "725d0e364d1f7ce7a174548b1fbbb9310b814a8621ad0e3839daa98ade7c6400",
+    },
+    // Protected films: the maker's libraries and the signed programs that the sealed part of the
+    // chip runs, see `streaming/src/seal.rs`.
+    Part {
+        path: "system/lib/liboemcrypto_libtee.so",
+        size: 51248,
+        sha256: "e5f3b21ecf7a3806bd710c3fb7836816f3378a995759122d70398d780d1808df",
+    },
+    Part {
+        path: "system/lib/libplayready2tee.so",
+        size: 1513900,
+        sha256: "745e494aae63fbc27f5481e4118a549077eac69d6ef7f041cfe9309e63c78f45",
+    },
+    Part {
+        path: "system/lib/libarmorgate.so",
+        size: 30656,
+        sha256: "e52edabb897f371abd63bee8920966ec1822d17fa6712bd360dc3e07d02dfc91",
+    },
+    Part {
+        path: "system/lib/libarmorutil.so",
+        size: 10196,
+        sha256: "889fa1f766894506c5c22a0bbeae48ef691bcd56c21436bbb8c18c609bb96a99",
+    },
+    Part {
+        path: "system/lib/libgbus.so",
+        size: 26560,
+        sha256: "cd057dfa19c1ef66e6d6cbc4d04cdf2fdff36f46ccfe6535e8ecc33bece58423",
+    },
+    Part {
+        path: "system/lib/libllad.so",
+        size: 10176,
+        sha256: "771e09059415e0ec8461272161886f38ab91f475f3897209fc1a2089f0055238",
+    },
+    Part {
+        path: "system/lib/librmchannel.so",
+        size: 10176,
+        sha256: "3aea348d4443b49c86b7a2eff551e4946792dca56e95e5a03e6fbce33423c6fb",
+    },
+    Part {
+        path: "system/misc/xtask/xtask_widevine.aload",
+        size: 129368,
+        sha256: "838719ae7fc3b73338658f8b0a7675f7aab3e7a0426a4178c5905f3791a3a797",
+    },
+    Part {
+        path: "system/misc/xtask/xtask_playready.aload",
+        size: 129524,
+        sha256: "5b8fba055b1eb8e77430bd416d2226b4372bc94c9b2ac11397172b8ff8c55be9",
     },
     Part {
         path: "data/Demo/apps/conjure.sx7.img",

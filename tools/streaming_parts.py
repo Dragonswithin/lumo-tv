@@ -7,7 +7,9 @@ SAVED has the folders `system` and `data` of that copy. OUT is new and gets the 
 files in it: keep it private, and never put it into Git or a release. So OUT may not be inside
 a Git repository.
 
-usage: streaming_parts.py SAVED OUT
+usage: streaming_parts.py SAVED OUT [--without-films]
+
+--without-films leaves out the libraries and signed programs for protected films, as a guest must.
 """
 import hashlib
 import re
@@ -22,13 +24,16 @@ def listed():
 
 
 def main():
-    if len(sys.argv) != 3:
+    films = sys.argv[3:] != ["--without-films"]
+    if len(sys.argv) != (3 if films else 4):
         sys.exit(__doc__)
     saved, out = Path(sys.argv[1]), Path(sys.argv[2]).resolve()
     if any((folder / ".git").exists() for folder in out.parents):
         sys.exit("The file has the maker's files in it, so it does not go into a repository.")
     parts = []
     for path, size, sha256 in listed():
+        if not films and re.search(r"xtask|oemcrypto|playready|armor|gbus|llad|rmchannel", path):
+            continue
         data = (saved / path).read_bytes()
         if len(data) != int(size) or hashlib.sha256(data).hexdigest() != sha256:
             sys.exit(f"{path} is not the file of firmware 11.0.120.1-1.")
