@@ -425,11 +425,12 @@ account only its sign-in page can be checked. Both probably need the TV's own Pl
 and Netflix also its Netflix identity. The owner allowed both back on the TV for these two apps, still
 encrypted and only for the original's copy protection.
 
-**YouTube and YouTube TV come back as TV apps too,** as the owner asked on December 31, 2026. In
+**YouTube and YouTube TV come back as TV apps too,** as the owner asked on December 30, 2026. In
 the original one program, Cobalt, ran both. YouTube's ordinary videos have no protection, so Lumo's own
 Web Engine is tried first, under Lumo's own name. YouTube TV shows live television and probably needs the
-licensed path. Cobalt, Netflix's program and Amazon's player ask the same stock libraries for the
-screen, the sound and the decoder, so Lumo writes its own version of those once for all three.
+licensed path. Cobalt and Netflix's program share most of what they ask of the stock libraries for
+the decoder, the sound and the network: 42 functions, of 53 and 61. So Lumo writes its own version
+of those once for both. Amazon's player asks for other things.
 Until then YouTube plays through the [built-in Chromecast](alone.md#chromecast).
 
 **Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
