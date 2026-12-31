@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Lumo TV Emulator · Lumo TV</title>
-  <meta name="description" content="How the Lumo TV team checks replacement apps and rollback in an emulated M60-D1.">
+  <meta name="description" content="A virtual M60-D1 on a PC: what it can do today and what it cannot prove.">
   <link rel="canonical" href="https://lumotv.org/emulator/">
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -12,18 +12,34 @@
 <main>
   <p><a href="/">← Lumo TV</a></p>
   <h1>Lumo TV Emulator</h1>
-  <p class="tagline">Development checks on a virtual M60-D1.</p>
+  <p class="tagline">A virtual M60-D1 for developing on a PC.</p>
 
-  <p>Developers use the emulator to compare a replacement app with the
-    original on a disposable TV system. Lumo Home has switched between
-    two virtual HDMI inputs and returned control to Settings. The checks
-    also verify the original installation after each trial.</p>
-  <p><a href="https://github.com/Dragonswithin/lumo-tv/blob/main/docs/changes/home.md">See the Home results</a>
-    · <a href="https://github.com/Dragonswithin/lumo-tv-emulator">Emulator source</a></p>
+  <img src="virtual-tv.png" width="1600" height="960" alt="The emulator showing a generated test chart, the TV's rear buttons and a virtual infrared remote">
 
-  <div class="status"><strong>What a test can show.</strong> A result
-    describes the virtual TV and its host computer. It cannot establish
-    real panel behavior, installation safety or recovery on a physical TV.</div>
+  <h2>What it can do today</h2>
+  <ul>
+    <li>Show HDMI test pictures on the virtual TV, without any firmware.</li>
+    <li>Take presses from a virtual infrared remote and the rear buttons.</li>
+    <li>Run the processors in QEMU with its own demo program, or with a
+      card that you supply and have the right to use. That part is
+      experimental, and protected playback cannot be emulated.</li>
+    <li>Let an AI assistant on the same PC look at the picture and press keys.</li>
+  </ul>
+
+  <h2>Lumo's own screens</h2>
+  <p>The same project runs Lumo's app screen and its optional desktop in a
+    plain ARM guest on the PC, with made-up sample data. That guest is not
+    the emulated M60-D1.</p>
+  <img src="lumo-hub.png" width="1920" height="1080" loading="lazy" alt="Lumo Hub with Lumo Player, Desktop, App Store and Inputs">
+  <p><img src="desktop.png" width="1280" height="720" loading="lazy" alt="The desktop with sample files, a text editor and the Start menu"></p>
+
+  <p><a href="https://github.com/Dragonswithin/lumo-tv-emulator">Emulator source and how to run it</a></p>
+
+  <div class="status"><strong>What a result doesn't prove.</strong> It
+    describes a virtual board or a guest on the host computer. It doesn't
+    show how the real panel, ports, sound, radios or chips behave, how fast
+    anything is on the TV, or that installing or recovering on a physical TV
+    is safe.</div>
 
   <h2>Project scope</h2>
   <p>The emulator and virtual remote are developed separately from
