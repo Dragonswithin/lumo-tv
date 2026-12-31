@@ -100,7 +100,12 @@ pub(super) fn valid(name: &str, rows: &[Row]) -> bool {
 
 impl Visit {
     pub(super) fn on_cards(&self) -> bool {
-        matches!(self.name.as_str(), ROOT | "edit") && self.player.is_none() && !self.has_app()
+        self.has_cards() && !self.has_app()
+    }
+
+    /// The same page, also while an app or the desktop covers it.
+    pub(super) fn has_cards(&self) -> bool {
+        matches!(self.name.as_str(), ROOT | "edit") && self.player.is_none()
     }
 
     pub(super) fn fill_cards(&mut self, enabled: bool, desktop: bool, apps: &[App]) {
@@ -168,7 +173,7 @@ impl Visit {
     }
 
     pub(super) fn card_keep(&mut self) {
-        if self.on_cards() {
+        if self.has_cards() {
             self.cards.wanted = self.row().map(|r| r.id.clone());
         }
     }

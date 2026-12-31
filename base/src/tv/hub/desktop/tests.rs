@@ -105,6 +105,46 @@ fn only_an_installed_desktop_has_a_card() {
 }
 
 #[test]
+fn the_cards_keep_their_order_below_the_desktop() {
+    let now = Instant::now();
+    let ids = |tv: &Tv| {
+        let rows = &tv.hub.as_ref().unwrap().page.rows;
+        rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>()
+    };
+    // Both pages give the Hub's page back in the same step that opens the desktop.
+    let ways: [fn(Instant) -> Tv; 2] = [
+        |now| {
+            let mut tv = tv(now);
+            tv.wired_controls(false);
+            tv.act_in_hub(Key::Ok, false, now);
+            draw(&mut tv);
+            tv.wired_controls(true);
+            tv.await_controls(now);
+            tv
+        },
+        |now| {
+            let (mut tv, ticket) = opened(now);
+            tv.desktop_wants_internet(ticket, now);
+            draw(&mut tv);
+            tv.act_in_hub(Key::Back, false, now);
+            tv
+        },
+    ];
+    let expected = ids(&tv(now));
+    for open in ways {
+        let mut tv = open(now);
+        assert!(tv.desktop_shown() && tv.needs_web_offers());
+        // The main loop reads the inventory now, with the desktop on the screen.
+        tv.web_offers(Some(&[]));
+        let ticket = tv.desktop_wish().unwrap().ticket;
+        tv.desktop_ended(ticket, None, now);
+        assert_eq!(ids(&tv), expected);
+        let visit = tv.hub.as_ref().unwrap();
+        assert_eq!(visit.row().unwrap().id, CARD);
+    }
+}
+
+#[test]
 fn the_hubs_own_process_cannot_send_the_card() {
     let mut page = Page {
         title: "Apps".into(),

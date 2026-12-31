@@ -458,6 +458,11 @@ The second of two guests found a fault. The menu didn't know about files that
 the first visit had made, so it offered to remove the desktop without a word
 about them. Now Base looks again after each visit.
 
+A guest with a website found another one. After the question about the Internet,
+the Desktop card stood behind Settings, where Left and Right don't lead. The page
+about a missing keyboard did the same. Base now keeps the order of the cards
+while the desktop covers them. The guest hasn't run again since.
+
 **Removing the desktop and turning the TV off with unsaved work** have only their
 tests on a computer so far.
 

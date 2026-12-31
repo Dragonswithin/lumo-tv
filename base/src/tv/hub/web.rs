@@ -177,7 +177,8 @@ impl Tv {
         {
             return;
         }
-        if visit.on_cards() {
+        // The inventory can come while the desktop is already back on the screen.
+        if visit.has_cards() {
             visit.fill_cards(enabled, desktop, installed.unwrap_or_default());
             return;
         }
