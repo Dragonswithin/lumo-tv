@@ -26,7 +26,10 @@
 //!
 //! | User | What it may send |
 //! | --- | --- |
-//! | 26204, the website of a web app | As the relay for the internet and the search for names |
+//! | 26204, the website of a web app | The same as the streaming browser |
+//!
+//! The pages of streaming services open there too, and ask about the TV at the same four ports. Only
+//! during such a visit does anybody answer there (`web/src/service.rs`).
 //!
 //! For all of them the rest of the TV is out of reach, and so is every address with a special meaning.
 //!
@@ -151,7 +154,7 @@ pub fn users(family: Family, near: &[Network], names: &[Ipv4Addr]) -> Vec<Rule> 
     rules.extend(ANSWERS.map(|port| Rule {
         what: What::Tcp(port..=port),
         into: Some("lo"),
-        ..by(STREAMING..=STREAMING, Then::Accept)
+        ..by(STREAMING..=WEBSITE, Then::Accept)
     }));
     rules.push(
         // The kernel sends all that is for one of the TV's own addresses this way, so this is right
@@ -451,7 +454,7 @@ mod tests {
     }
 
     #[test]
-    fn a_website_reaches_the_internet_and_the_name_servers_only() {
+    fn a_website_reaches_the_internet_the_name_servers_and_the_answers_only() {
         let may = |to: &str, into, protocol, port| {
             let to = to.parse().unwrap();
             let packet = Packet {
@@ -469,7 +472,10 @@ mod tests {
         for to in AT_HOME.iter().chain(&NOWHERE) {
             assert!(!tcp(WEBSITE, to), "{to}");
         }
-        for port in ANSWERS.into_iter().chain([53, 7345, 9000]) {
+        for port in ANSWERS {
+            assert!(may("127.0.0.1", "lo", 6, port), "{port}");
+        }
+        for port in [22, 53, 2222, 7345, 9000] {
             assert!(!may("127.0.0.1", "lo", 6, port), "{port}");
         }
         assert!(may("192.168.1.1", "eth0", 17, 53) && may("9.9.9.9", "eth0", 6, 53));

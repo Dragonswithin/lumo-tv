@@ -4,6 +4,7 @@
 use crate::app_update::unfinished;
 use crate::package::{App, Progress, Receipt, Upgrade, read_small, require};
 use crate::seen::Seen;
+use crate::service;
 use lumo_line::web::{self, APPS, CHECK, ENGINE, HIDDEN, LIMIT};
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, BufRead, Error, ErrorKind, Read, Result};
@@ -671,6 +672,16 @@ impl<'a> Store<'a> {
         if id != CHECK {
             require(web::valid_id(id), "invalid app ID")?;
             let folder = self.root.join(APPS).join(id);
+            // An app with a package comes first, as in the Hub.
+            if !folder.try_exists()?
+                && let Some(app) = service::find(id)
+            {
+                require(
+                    knows(&dir, service::TV_PAGE)?,
+                    "this app needs a newer Web Engine",
+                )?;
+                return service::open(launch, &app);
+            }
             check_folder(folder.parent().unwrap())?;
             check_folder(&folder)?;
             let app = App::check_once(&folder, id, seen.as_ref())?;
@@ -682,7 +693,7 @@ impl<'a> Store<'a> {
                 // Before that, an engine would show the app's own page, which says that the
                 // service can't be reached.
                 require(
-                    knows_websites(&dir)?,
+                    knows(&dir, WEBSITE)?,
                     "this app needs a newer Web Engine to open its website",
                 )?;
                 launch.env(WEBSITE, site);
@@ -702,14 +713,14 @@ impl<'a> Store<'a> {
 }
 
 /// How `web/runtime/launch.c` hears the address that an app `opens`.
-const WEBSITE: &str = "LUMO_WEB_OPENS";
+pub(crate) const WEBSITE: &str = "LUMO_WEB_OPENS";
 
-/// Whether the launcher of this engine has that name in it.
-fn knows_websites(engine: &Path) -> Result<bool> {
+/// Whether the launcher of this engine has the `name` of such a word in it.
+fn knows(engine: &Path, name: &str) -> Result<bool> {
     let launcher = fs::read(engine.join("launch"))?;
     Ok(launcher
-        .windows(WEBSITE.len())
-        .any(|part| part == WEBSITE.as_bytes()))
+        .windows(name.len())
+        .any(|part| part == name.as_bytes()))
 }
 
 #[cfg(test)]
@@ -721,11 +732,11 @@ mod website_tests {
     fn only_an_engine_that_knows_websites_opens_one() {
         let t = Trial::new();
         let launcher = t.dir.join("launch");
-        assert!(knows_websites(&t.dir).is_err());
+        assert!(knows(&t.dir, WEBSITE).is_err());
         fs::write(&launcher, "LUMO_WEB_APP\0LUMO_WEB_ONLINE\0").unwrap();
-        assert!(!knows_websites(&t.dir).unwrap());
+        assert!(!knows(&t.dir, WEBSITE).unwrap());
         fs::write(&launcher, "LUMO_WEB_APP\0LUMO_WEB_OPENS\0").unwrap();
-        assert!(knows_websites(&t.dir).unwrap());
+        assert!(knows(&t.dir, WEBSITE).unwrap());
         // The source that this name comes from.
         let source = include_str!("../runtime/launch.c");
         assert!(source.contains(&format!("getenv(\"{WEBSITE}\")")));

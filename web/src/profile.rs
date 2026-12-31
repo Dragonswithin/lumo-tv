@@ -3,23 +3,21 @@
 //! storage, cookies and HTTP cache are still private to the visit. Only
 //! this controller can open the two files below, outside the web mount.
 use crate::package::{read_small, require};
+use crate::visit;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixDatagram;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 const FILE: &str = "login";
 const NEW: &str = ".login-new";
 const MAX: usize = lumo_line::web::LOGIN_LIMIT;
 const TICK: Duration = Duration::from_millis(100);
-static STOP: AtomicBool = AtomicBool::new(false);
 
 pub(super) use lumo_line::web::approved_site as approved;
 
@@ -188,10 +186,6 @@ impl Login {
     }
 }
 
-extern "C" fn stop(_: libc::c_int) {
-    STOP.store(true, Ordering::Relaxed);
-}
-
 /// This process only brokers a selected app's login. It inherits the
 /// picture and key pipes without reading them. Exiting Hub must always
 /// let the existing launcher tear down all three isolated workers.
@@ -223,28 +217,9 @@ pub(super) fn visit(
         &serde_json::json!({"app":id,"site":site,"session":session}),
     )?)?;
     let fd = ui.as_raw_fd();
-    let parent = std::process::id();
     launch.env("LUMO_WEB_LOGIN", fd.to_string());
-    // SAFETY: one owner command handles one visit. The handler sets only an atomic
-    // flag. Before exec only the UI channel is marked inheritable. The controller
-    // retains the install lock. Its own caller also uses a parent death signal.
-    unsafe {
-        if libc::signal(libc::SIGTERM, stop as *const () as libc::sighandler_t) == libc::SIG_ERR {
-            return Err(Error::last_os_error());
-        }
-        launch.pre_exec(move || {
-            if libc::fcntl(fd, libc::F_SETFD, 0) < 0
-                || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) < 0
-            {
-                return Err(Error::last_os_error());
-            }
-            if libc::getppid() as u32 != parent {
-                return Err(ErrorKind::BrokenPipe.into());
-            }
-            Ok(())
-        });
-    }
-    let mut child = launch.spawn()?;
+    // The guard keeps the install lock for the whole visit.
+    let mut child = visit::start(launch, Some(fd))?;
     drop(ui);
     let mut bytes = [0; MAX + 1];
     let mut stopping = None;
@@ -262,11 +237,8 @@ pub(super) fn visit(
                 // A final sign-out may already be in the socket.
                 continue;
             }
-        } else if STOP.load(Ordering::Relaxed) || result.is_err() {
-            // SAFETY: the process has not been reaped, so its PID cannot have been reused.
-            unsafe {
-                libc::kill(child.id() as i32, libc::SIGTERM);
-            }
+        } else if visit::is_to_end() || result.is_err() {
+            visit::ask_to_end(&child);
             stopping = Some(Instant::now() + Duration::from_secs(2));
         }
         match owner.recv(&mut bytes) {

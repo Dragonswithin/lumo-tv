@@ -2,19 +2,21 @@
 //! What the TV answers the page of a service, outside the cage: a small server on the TV itself,
 //! where the pages for this TV look for their helper script.
 //!
-//! - `answers.js`, Lumo's own script, with the few facts about the TV in it. The facts are read from
-//!   the TV's files when a page starts, and are never logged. Nothing is made up: a version that
-//!   cannot be read is left empty.
+//! - `answers.js`, Lumo's own script, with the few facts about the TV in it. The version comes from
+//!   `lumo_line::marks` and is left empty if it cannot be read. The facts are never logged.
 //! - An empty script for the maker's screen reader, which Lumo does not have.
 //! - Nothing else. What was asked for is logged by its path alone, without what came after it, so
 //!   that a missing answer is noticed.
 //!
+//! `lumo-web` runs this beside its engine too, see `web/src/service.rs`, so that both browsers of the
+//! TV give the same answers.
+//!
 //! The serial number is not among the facts, nor is any address of the TV. The pages are old and may
 //! be anybody's by now, so this reads no file for a request and never turns a path into one.
+use lumo_line::marks::MODEL;
 use std::fs;
 use std::io::{Read, Result, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
-use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
@@ -25,56 +27,8 @@ const PORTS: [u16; 4] = [12345, 7346, 9001, UNSERVED];
 const UNSERVED: u16 = 4567;
 const SCRIPT: &str = "/scfs/cl/js/vizio-companion-lib.js";
 const SCREEN_READER: &str = "/scfs/chromevox/js/chromevox.js";
-/// The only TV that Lumo is for, and the year it came out.
-const MODEL: &str = "M60-D1";
+/// The year this TV came out.
 const YEAR: u32 = 2016;
-/// Where the TV's first system says its own version, and the browser's image its version.
-/// The first file is on the original system partition, see `lumo_line::streaming::original`.
-const FIRMWARE: (&str, &str) = ("build.prop", "ro.build.version.incremental");
-const BROWSER: (&str, &str) = ("/data/Demo/apps/conjure.sx7.img.ver", "APP_VER");
-
-/// The two versions, each empty if it cannot be read.
-pub struct Versions {
-    pub firmware: String,
-    pub browser: String,
-}
-
-impl Versions {
-    /// Call this before `shut_in` covers the folders.
-    pub fn read() -> Self {
-        let value = |(file, name): (&str, &str)| {
-            // A whole path, such as that of `BROWSER`, stays as it is.
-            let file = Path::new(lumo_line::streaming::original()).join(file);
-            let text = fs::read(file).unwrap_or_default();
-            version(&String::from_utf8_lossy(&text), name)
-        };
-        Self {
-            firmware: value(FIRMWARE),
-            browser: value(BROWSER),
-        }
-    }
-
-    /// The words that the browser adds to the name it gives every website, as it did in the TV's
-    /// first system, so that a service knows which browser and TV it has. None without both
-    /// versions.
-    pub fn user_agent(&self) -> Option<String> {
-        let Self { firmware, browser } = self;
-        (!firmware.is_empty() && !browser.is_empty())
-            .then(|| format!(" VIZIO SmartCast(Conjure/{browser} FW/{firmware} Model/{MODEL})"))
-    }
-}
-
-/// The value of a line `name=value`. Only the signs of a version, because it goes into a script.
-fn version(text: &str, name: &str) -> String {
-    let value = text.lines().find_map(|line| {
-        let (key, value) = line.split_once('=')?;
-        (key == name).then(|| value.trim_matches(|sign: char| !sign.is_ascii_graphic()))
-    });
-    let fits = |sign: char| sign.is_ascii_alphanumeric() || ".-_".contains(sign);
-    let value = value.filter(|it| it.len() <= 64 && it.chars().all(fits));
-    value.unwrap_or_default().into()
-}
-
 /// How the TV is connected, in the words that the pages look for, or empty. `routes` is the kernel's
 /// table, where the way out has only zeros for its destination.
 fn network(routes: &str) -> &'static str {
@@ -186,14 +140,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_version_is_read_from_its_line_and_nothing_else_is_taken() {
-        let text = "A=1\nAPP_VER=SX7A-4.6.419.12          \0\0\nB=2";
-        assert_eq!(version(text, "APP_VER"), "SX7A-4.6.419.12");
-        assert_eq!(version("APP_VER=\"};alert(1)", "APP_VER"), "");
-        assert_eq!(version("", "APP_VER"), "");
-    }
-
-    #[test]
     fn the_kind_of_network_is_that_of_the_way_out() {
         let head = "Iface\tDestination\tGateway\n";
         let near = "eth0\t0001A8C0\t00000000\n";
@@ -209,17 +155,5 @@ mod tests {
         let request = b"GET /app/store/get?key=secret HTTP/1.1\r\nHost: localhost\r\n\r\n";
         assert_eq!(first_line(request), ("GET", "/app/store/get"));
         assert_eq!(first_line(b"\x16\x03\x01"), ("", ""));
-    }
-
-    #[test]
-    fn the_name_of_the_browser_needs_both_versions() {
-        let mut versions = Versions {
-            firmware: "1.2".into(),
-            browser: String::new(),
-        };
-        assert_eq!(versions.user_agent(), None);
-        versions.browser = "3.4".into();
-        let expected = " VIZIO SmartCast(Conjure/3.4 FW/1.2 Model/M60-D1)";
-        assert_eq!(versions.user_agent().as_deref(), Some(expected));
     }
 }

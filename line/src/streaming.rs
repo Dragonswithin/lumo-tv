@@ -10,7 +10,9 @@
 //! line that isn't valid counts as absent. Two more fields may be there:
 //!
 //! - `"browser":"lumo"` for a service that needs no licensed path and opens in Lumo's own Web
-//!   Engine, under the rules of `web::service_host`. `"original"`, the TV's own one, is the default.
+//!   Engine, through `lumo-web open ID`, see `web/src/service.rs`. Its address follows the rules of
+//!   `web::service_host`, and may have a `?` and a `#`. `"original"`, the TV's own browser, is the
+//!   default.
 //! - `"size":"1920x1080"` for a page that is made for this size. `"1280x720"` is the default.
 //!
 //! Base starts `lumo-streaming open ID` as root with an empty environment but `MEDIA` and
@@ -34,6 +36,9 @@ pub const FOLDER: &str = "/data/lumo-extras/streaming";
 pub const LIST: &str = "apps";
 /// The first word for `PROGRAM`, before the name of an app.
 pub const OPEN: &str = "open";
+/// The first word for the server of the helper script, which both browsers need, and then the
+/// version of the TV's first system. It serves until its parent ends, see `streaming/src/answers.rs`.
+pub const ANSWERS: &str = "answers";
 pub const MEDIA: &str = "LUMO_STREAMING_MEDIA";
 pub const PICTURES: &str = "LUMO_STREAMING_PICTURES";
 /// The number of the file from `cast::seal::Opener::pair` for the process with the sealed part of
@@ -226,8 +231,16 @@ impl App {
             && port.parse().is_ok_and(|port: u16| port != 0)
             && self.hosts.iter().all(|host| is_host(host))
             && self.hosts.iter().any(|other| other == host)
-            && (self.browser == Browser::Original || service_host(start).is_some())
+            && (self.browser == Browser::Original || fits_lumo(start))
     }
+}
+
+/// Whether the Web Engine takes this address, see `web/runtime/service.h`.
+fn fits_lumo(address: &str) -> bool {
+    let page = address.split(['?', '#']).next().unwrap_or_default();
+    let is_sign =
+        |sign: u8| sign.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=:@%/?#".contains(&sign);
+    address.len() <= 200 && address.bytes().all(is_sign) && service_host(page).is_some()
 }
 
 /// Like the title of a web app, and with the signs that names of services have.
@@ -299,9 +312,21 @@ mod tests {
         for wrong in [r#","browser":"chrome""#, r#","size":"1080p""#] {
             assert_eq!(with(wrong), None, "{wrong}");
         }
-        // The Web Engine takes no port, no question and no device at home.
+        // The Web Engine takes no port, no device at home and nothing that ends an argument.
         let lumo = TEST.replace('}', r#","browser":"lumo"}"#);
         assert_eq!(App::read(&lumo), None);
+        assert!(fits_lumo("https://a.example/tv?a=%2F%2Fb#home"));
+        for wrong in [
+            "http://a.example/",
+            "https://a.example",
+            "https://a.example/?a=\"b\"",
+        ] {
+            assert!(!fits_lumo(wrong), "{wrong}");
+        }
+        assert!(!fits_lumo(&format!(
+            "https://a.example/?{}",
+            "a".repeat(182)
+        )));
     }
 
     #[test]

@@ -10,10 +10,12 @@ mod package;
 mod profile;
 mod ready;
 mod seen;
+mod service;
 mod store;
 #[cfg(test)]
 mod tests;
 mod usb;
+mod visit;
 
 use lumo_line::desktop::Outcome;
 use lumo_line::web::EXTRAS;

@@ -31,6 +31,7 @@ static char origin[64];
 static char *policy_header;
 static GMainLoop *loop;
 static gboolean ready, presented;
+#include "tv.h"
 // Only for an app that opens a website: a page has begun to arrive, and the app's own page is there
 // instead because the website can't be reached.
 static gboolean arrived, fallen;
@@ -140,6 +141,8 @@ static gboolean policy(WebKitWebView *view, WebKitPolicyDecision *decision,
         WebKitNavigationAction *action = webkit_navigation_policy_decision_get_navigation_action(
             WEBKIT_NAVIGATION_POLICY_DECISION(decision));
         const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(action));
+        if (says_goodbye(uri))
+            g_main_loop_quit(loop);
         if (on_website() ? service_frame(uri) : in_bundle(uri))
             return FALSE;
     }
@@ -187,6 +190,9 @@ static gboolean write_all(const void *start, gsize len) {
 // From now on the page gets the keys.
 static void listens(WebKitWebView *web) {
     ready = TRUE;
+    // Every Back is for the page then, see history() and 'B'.
+    if (tv_width && !write_all("LWB1", 4))
+        g_main_loop_quit(loop);
     wpe_view_focus_in(webkit_web_view_get_wpe_view(web));
 }
 
@@ -267,8 +273,13 @@ static void open_own_page(WebKitWebView *web) {
     g_free(uri);
 }
 
-// The website can't be reached. The app's own page says so.
+// The website can't be reached. The app's own page says so. A page for this TV has none, and Hub says
+// that the app closed.
 static void fall_back(WebKitWebView *web) {
+    if (tv_width) {
+        g_main_loop_quit(loop);
+        return;
+    }
     fallen = TRUE;
     arrived = FALSE;
     if (!write_all("LWB0", 4))
@@ -450,7 +461,12 @@ static void dispatch_keys(WebKitWebView *web) {
             navigate(web, 114, XKB_KEY_Right);
             break;
         case 'B':
-            if (on_website())
+            if (tv_width) {
+                // The key that a page for this TV waits for. The next one is for the page too.
+                navigate(web, 22, XKB_KEY_BackSpace);
+                if (!write_all("LWB1", 4))
+                    g_main_loop_quit(loop);
+            } else if (on_website())
                 webkit_web_view_go_back(web);
             else
                 navigate(web, 9, XKB_KEY_Escape);
@@ -633,6 +649,8 @@ int main(int argc, char **argv) {
         prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1)
         return 2;
     signal(SIGPIPE, SIG_IGN);
+    if (argc == 5 && tv_learn(argv[4]))
+        argc--;
     if (argc != 3 && argc != 4)
         return 4;
     gboolean remember = argc == 4 && !strcmp(argv[3], "--login");
@@ -730,8 +748,12 @@ int main(int argc, char **argv) {
         webkit_settings_set_enable_site_specific_quirks(settings, FALSE);
         webkit_settings_set_user_agent_with_application_details(settings, "LumoTV", "1");
         // Not every website is made for a remote control. A page that moves the focus itself still does.
-        webkit_settings_set_enable_spatial_navigation(settings, TRUE);
-        g_signal_connect(webkit_web_view_get_back_forward_list(web), "changed", G_CALLBACK(history), web);
+        webkit_settings_set_enable_spatial_navigation(settings, !tv_width);
+        if (tv_width)
+            be_a_tv(settings, manager);
+        else
+            g_signal_connect(webkit_web_view_get_back_forward_list(web), "changed",
+                             G_CALLBACK(history), web);
         // The base gives the first picture 45 s.
         g_timeout_add_seconds(20, is_late, web);
     }
@@ -741,7 +763,7 @@ int main(int argc, char **argv) {
     webkit_settings_set_allow_file_access_from_file_urls(settings, FALSE);
     webkit_settings_set_allow_universal_access_from_file_urls(settings, FALSE);
     WPEView *view = webkit_web_view_get_wpe_view(web);
-    wpe_toplevel_resize(wpe_view_get_toplevel(view), WIDTH, HEIGHT);
+    margin = size_page(wpe_view_get_toplevel(view));
     g_signal_connect(web, "load-changed", G_CALLBACK(page), NULL);
     g_signal_connect(web, "load-failed", G_CALLBACK(load_error), NULL);
     g_signal_connect(web, "web-process-terminated", G_CALLBACK(died), NULL);
@@ -762,5 +784,5 @@ int main(int argc, char **argv) {
     g_clear_pointer(&opening_login, webkit_user_script_unref);
     g_clear_pointer(&later_login, webkit_user_script_unref);
     g_free(last_page);
-    return 3;
+    return closed ? 0 : 3;
 }

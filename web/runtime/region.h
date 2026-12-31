@@ -10,6 +10,8 @@ static const WPERectangle whole = {0, 0, WIDTH, HEIGHT};
 // buffer or one of its pointers after the render callback returns.
 static guint8 *last_page;
 static gboolean page_ready, damage_known;
+// How many pixels to send around each change, see size_page() in tv.h.
+static int margin;
 
 static gboolean track_damage(WPEView *view, WPEBuffer *buffer, const WPERectangle *boxes,
                              guint count, GError **error) {
@@ -33,7 +35,9 @@ static gboolean track_damage(WPEView *view, WPEBuffer *buffer, const WPERectangl
             bottom = MAX(bottom, r.y + r.height);
         }
         if (x < right && y < bottom) {
-            box = (WPERectangle){x, y, right - x, bottom - y};
+            x = MAX(x - margin, 0);
+            y = MAX(y - margin, 0);
+            box = (WPERectangle){x, y, MIN(right + margin, WIDTH) - x, MIN(bottom + margin, HEIGHT) - y};
             damage_known = TRUE;
         }
     }

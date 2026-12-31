@@ -48,7 +48,8 @@ mod shared {
 
 use cage::{BROWSER, HERE, HOME, SCREEN_DEVICE, STOCK, check, mount};
 use lumo_line::cast::seal::{SOCKET as LICENCE, adopt};
-use lumo_line::streaming::{self, Browser, FOLDER, OPEN, OPENER};
+use lumo_line::marks::Versions;
+use lumo_line::streaming::{self, ANSWERS, Browser, FOLDER, OPEN, OPENER};
 use shared::names::Names;
 use shared::{frames, screen};
 use std::fs::{self, File};
@@ -79,8 +80,6 @@ const HANDED: [(&str, libc::c_int); 2] = [
 /// The argument that makes this program the first process of the browser's namespace.
 const FIRST: &str = "first";
 const MYSELF: &str = "/proc/self/exe";
-/// The argument that makes this program the server of `answers`.
-const ANSWERS: &str = "answers";
 /// Without the first, the browser drops every key. The second keeps the server for developer tools shut,
 /// which would answer the whole network: only root may open port 1, and the browser is not root. (0 does
 /// not mean none, but any free port.) The third keeps reports of crashes on the TV.
@@ -188,7 +187,7 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     // SAFETY: this program has one thread. The call only changes what it and its children see.
     check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWIPC) })?;
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
-    let versions = answers::Versions::read();
+    let versions = Versions::read();
     // Protected films need the base, which has their pictures opened. The process for them starts
     // here, while the TV's own files can still be seen.
     let mut licence = None;
@@ -215,7 +214,9 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
         .stdin(Stdio::from(helper_end))
         .stdout(Stdio::from(for_screen));
     // SAFETY: only system calls in the child, and this program has one thread.
-    unsafe { helper.pre_exec(move || cage::screen_space(screen_number, [MEDIA, PICTURES, LICENCE, KEYS])) };
+    unsafe {
+        helper.pre_exec(move || cage::screen_space(screen_number, [MEDIA, PICTURES, LICENCE, KEYS]))
+    };
     let mut helper = helper.spawn()?;
     let mut answering = Command::new(MYSELF)
         .arg(ANSWERS)

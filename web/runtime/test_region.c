@@ -268,11 +268,21 @@ static void recovery(void) {
     uncertain(&small, 1);
 }
 
+static void grown(void) {
+    // A page that is drawn larger than it takes itself to be, see size_page() in tv.h.
+    const WPERectangle near = {200, 100, 10, 10}, corner = {0, 1078, 3, 2};
+    margin = 2;
+    update(near, (WPERectangle){198, 98, 14, 14});
+    update(corner, (WPERectangle){0, 1076, 5, 4});
+    margin = 0;
+}
+
 int main(void) {
     regions(&view);
     for (int i = 0; i < BYTES; ++i)
         pixels[i] = (guint8)(i * 167 + (i >> 8) * 31 + i / (WIDTH * 4) * 17);
     margins();
+    grown();
     photo();
     recovery();
     puts("Web damage, frame transport and retained page checks passed.");

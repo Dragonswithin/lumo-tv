@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! A visit to a streaming service that opens in Lumo's own engine. It is an app of the list in
+//! `lumo_line::streaming`, so it has no package and no folder: the engine goes to the service's page
+//! for this TV, and nothing of the visit is kept.
+//!
+//! Such a page finds what it found in the TV's first browser: a screen of the size it is made for,
+//! the words of `lumo_line::marks` in the browser's name, and Lumo's helper script. `lumo-streaming`
+//! serves that script for both browsers. It runs beside the visit, because it has to be on the TV
+//! itself and the engine's processes may not open a port. `net/src/going.rs` lets the engine's
+//! network process reach those ports, and nothing else at home.
+use crate::visit;
+use lumo_line::marks::Versions;
+use lumo_line::streaming::{ANSWERS, App, Browser, FOLDER, PROGRAM, apps};
+use std::fs::OpenOptions;
+use std::io::{Error, Result};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+/// How `web/runtime/launch.c` hears the size of the page and the words for the browser's name. The
+/// value is an argument of the viewer, in the form that `web/runtime/service.h` reads.
+pub(super) const TV_PAGE: &str = "LUMO_WEB_TV";
+const TICK: Duration = Duration::from_millis(100);
+/// How long the launcher may take to end its processes.
+const PATIENCE: Duration = Duration::from_secs(2);
+
+pub(super) fn find(id: &str) -> Option<App> {
+    let mut apps = apps(Path::new(FOLDER)).into_iter();
+    apps.find(|app| app.id == id && app.browser == Browser::Lumo)
+}
+
+/// The value of `TV_PAGE`.
+fn page(app: &App, versions: &Versions) -> String {
+    let marks = versions.user_agent().unwrap_or_default();
+    format!("LUMO_TV={}{marks}", app.size.pixels().0)
+}
+
+/// Show `app` until it closes itself, which is a success, or the base ends the visit. The caller
+/// keeps its locks for that time.
+pub(super) fn open(mut launch: Command, app: &App) -> Result<()> {
+    let versions = Versions::read();
+    launch
+        .env("LUMO_WEB_ONLINE", "1")
+        .env("LUMO_WEB_APP", &app.id)
+        .env(super::store::WEBSITE, &app.start)
+        .env(TV_PAGE, page(app, &versions));
+    // Most pages wait for the script in vain without it, but some do not need it.
+    let answers = answer(&versions.firmware)
+        .inspect_err(|error| eprintln!("Lumo Web Engine: no answers for the page: {error}"));
+    let end = visit::start(launch, None).and_then(watch);
+    if let Ok(mut answers) = answers {
+        let _ = answers.kill();
+        let _ = answers.wait();
+    }
+    end
+}
+
+/// It ends with this process, see `streaming/src/answers.rs`. The names of missing calls go into the
+/// kernel's log, as in a visit of `lumo-streaming`.
+fn answer(firmware: &str) -> Result<Child> {
+    let log = OpenOptions::new().write(true).open("/dev/kmsg")?;
+    Command::new(PROGRAM)
+        .args([ANSWERS, firmware])
+        .env_clear()
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log)
+        .spawn()
+}
+
+fn watch(mut child: Child) -> Result<()> {
+    let mut late: Option<Instant> = None;
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return match status.success() {
+                true => Ok(()),
+                false => Err(Error::other(format!("the app ended with {status}"))),
+            };
+        }
+        match late {
+            Some(time) if Instant::now() >= time => {
+                let _ = child.kill();
+            }
+            None if visit::is_to_end() => {
+                visit::ask_to_end(&child);
+                late = Some(Instant::now() + PATIENCE);
+            }
+            _ => (),
+        }
+        sleep(TICK);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumo_line::streaming::Size;
+
+    #[test]
+    fn the_viewer_hears_the_size_and_the_words() {
+        let mut app = App {
+            id: "test".into(),
+            name: "Test".into(),
+            start: "https://tv.example.test/?a=1".into(),
+            hosts: vec!["tv.example.test".into()],
+            browser: Browser::Lumo,
+            size: Size::Hd,
+        };
+        let mut versions = Versions {
+            firmware: "1.2".into(),
+            browser: "3.4".into(),
+        };
+        let words = "LUMO_TV=1280 VIZIO SmartCast(Conjure/3.4 FW/1.2 Model/M60-D1)";
+        assert_eq!(page(&app, &versions), words);
+        versions.browser.clear();
+        app.size = Size::FullHd;
+        assert_eq!(page(&app, &versions), "LUMO_TV=1920");
+        // The sources that these names come from.
+        let launcher = include_str!("../runtime/launch.c");
+        assert!(launcher.contains(&format!("getenv(\"{TV_PAGE}\")")));
+        let reader = include_str!("../runtime/service.h");
+        assert!(reader.contains("#define TV_PAGE \"LUMO_TV=\""));
+    }
+
+    #[test]
+    fn an_app_that_closes_itself_is_no_failure() {
+        let end = |script: &str| {
+            let child = Command::new("sh").args(["-c", script]).spawn().unwrap();
+            watch(child)
+        };
+        assert!(end("exit 0").is_ok());
+        assert!(end("exit 3").is_err());
+    }
+}

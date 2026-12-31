@@ -40,6 +40,21 @@ int main(void) {
         assert(!service_page(never[i]) && !service_frame(never[i]));
     assert(service_frame("about:blank") && service_frame("about:srcdoc") &&
            service_frame("blob:https://player.example.test/1") && !service_page("about:blank"));
+    assert(!tv_width && !*tv_marks);
+
+    // A page for this TV may ask and point, and goes on at other hosts.
+    const char *wrong[] = {NULL, "", "LUMO_TV=", "LUMO_TV=1024", "LUMO_TV=12800", "LUMO_TV=1280;a",
+                           "LUMO_TV=1280 \"a\"", "LUMO_TV=1280 a\n", "https://a.test/LUMO_TV=1280"};
+    for (size_t i = 0; i < sizeof wrong / sizeof *wrong; ++i)
+        assert(!tv_learn(wrong[i]) && !tv_width);
+    assert(!service_learn("https://tv.example.test/?a=1"));
+    assert(tv_learn("LUMO_TV=1920") && tv_width == 1920 && !*tv_marks);
+    assert(tv_learn("LUMO_TV=1280 Maker TV(A/1.2-3 B/4_5)") && tv_width == 1280);
+    assert(!strcmp(tv_marks, " Maker TV(A/1.2-3 B/4_5)"));
+    assert(service_learn("https://tv.example.test/?a=1&b=%2F#home"));
+    assert(!service_learn("http://tv.example.test/") && !service_learn("https://a.test/\"b"));
+    assert(service_page("https://tv.example.test/") && service_page("https://other.test/login"));
+    assert(!service_page("http://tv.example.test/") && !service_page("about:blank"));
     puts("A website stays with its host, and its frames with https.");
     return 0;
 }

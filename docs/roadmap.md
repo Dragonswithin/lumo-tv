@@ -416,6 +416,9 @@ own in a closed guest, through Lumo's own [media library](../streaming/media/src
 of it has run on the TV yet, and each service decides whether it accepts a changed TV. Netflix
 and YouTube were programs of their own.
 
+A service without protected films needs none of this. The list can send it to the Web Engine, see
+[its pages of streaming services](../web/README.md#pages-of-streaming-services).
+
 In Hub such an app is like a web app: a card, a lock, a start from a phone, and Home always
 leaves it. Back stays inside the app. [`streaming.rs`](../line/src/streaming.rs) describes the
 list of apps and how the base starts one. The app and Google's receiver draw into the same frames

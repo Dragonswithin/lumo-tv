@@ -345,6 +345,25 @@ back.
 Base calls `lumo-web usb-look` for the first step and `usb-install SHA256` for
 the second. [`usb.rs`](src/usb.rs) has both, with the reasons in their exit status.
 
+### Pages of streaming services
+
+[The list of the streaming apps](../line/src/streaming.rs) can name the Web Engine for a service, with
+`"browser":"lumo"`. `lumo-web open ID` then goes to the service's page for this TV without a package
+([service.rs](src/service.rs)). It works like a website above, with these differences:
+
+- The page takes the screen to be 1280 × 720 or 1920 × 1080, as the list says. WebKit draws a
+  smaller page with every pixel of the TV, so its letters stay sharp.
+- It hears the words of the TV's first browser at the end of the name, after `LumoTV/1`, and finds
+  Lumo's [helper script](../streaming/src/answers.js) at the address where it looks for it. No serial
+  number, no address and no number for advertisements is given.
+- The page itself may go on to other hosts, always with https. The address may have `?` and `#`.
+- The page gets the arrows, OK and every Back as keys, and closes the app by itself. Exit always
+  closes it.
+- If the service can't be reached, the app closes and Hub says so.
+
+The script needs an engine whose WebKit lets a page with https load it from the TV itself. Without
+that the page opens, but many stop at their logo.
+
 ### Recreate the reviewed packages
 
 [trials.py](trials.py) knows the two [reviewed downloads](../docs/changes/web.md#packages).

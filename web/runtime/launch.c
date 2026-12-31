@@ -20,6 +20,8 @@ static char application[33] = "screen";
 // Where the page's process finds the base's socket for films. The other two never get it.
 #define MOVIE "/movie"
 static int films;
+// What the view hears about a page for this TV, as the argument that service.h reads.
+static char *tv_page;
 // Only the top-level UI receives the bounded login channel. The two
 // helpers always get their own launcher rendezvous on these numbers.
 static int profile = -1;
@@ -171,7 +173,7 @@ static int start(int role, int online, int login) {
     if (!role) {
         // Never both: lumo-web keeps nothing of a service's website.
         char *more = login ? "--login" : *service ? service : NULL;
-        char *args[] = {"/view", application, drawing_mode(), more, NULL};
+        char *args[] = {"/view", application, drawing_mode(), more, tv_width ? tv_page : NULL, NULL};
         CHECK(execve(args[0], args, env));
         return 90;
     }
@@ -429,6 +431,8 @@ static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
         args[k++] = drawing_mode();
         if (*service)
             args[k++] = service;
+        if (tv_width)
+            args[k++] = tv_page;
     }
     if (films && role != NET)
         args[k++] = films_also;
@@ -534,8 +538,15 @@ int main(int argc, char **argv) {
         partial = getenv("LUMO_WEB_REGIONS") && !strcmp(getenv("LUMO_WEB_REGIONS"), "1");
         if (partial && getenv("LUMO_WEB_MOTION") && !strcmp(getenv("LUMO_WEB_MOTION"), "1"))
             partial = 2;
-        networking =
-            *bundle && getenv("LUMO_WEB_ONLINE") && !strcmp(getenv("LUMO_WEB_ONLINE"), "1");
+        // lumo-web looks for this name in the launcher too. A page for this TV is in Lumo's list and
+        // has no folder of its own, so nothing is there to show without the website.
+        tv_page = getenv("LUMO_WEB_TV") ? strdup(getenv("LUMO_WEB_TV")) : NULL;
+        if (tv_page && (!id || !getenv("LUMO_WEB_OPENS") || !tv_learn(tv_page)))
+            return 48;
+        if (tv_page)
+            *bundle = 0;
+        networking = (*bundle || tv_page) && getenv("LUMO_WEB_ONLINE") &&
+                     !strcmp(getenv("LUMO_WEB_ONLINE"), "1");
         const char *channel = getenv("LUMO_WEB_LOGIN");
         char *door = getenv("LUMO_WEB_MOVIE") ? strdup(getenv("LUMO_WEB_MOVIE")) : NULL;
         films_learn(getenv("LUMO_WEB_MOVIE_ALSO"));
@@ -660,6 +671,8 @@ int main(int argc, char **argv) {
         films = 1;
         argc--;
     }
+    if (argc == 6 && !strcmp(argv[1], labels[UI]) && tv_learn(argv[5]))
+        tv_page = argv[--argc];
     if (argc == 5 && !strcmp(argv[1], labels[UI]) && service_learn(argv[4]))
         argc--;
     if (argc == 2 && !strcmp(argv[1], "http"))
