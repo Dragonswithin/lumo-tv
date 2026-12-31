@@ -51,6 +51,8 @@ mod nfseal;
 #[cfg(test)]
 #[path = "../original_tests.rs"]
 mod original_tests;
+#[path = "../prkept.rs"]
+mod prkept;
 #[path = "../program.rs"]
 mod program;
 #[path = "../../../cast/src/protected.rs"]

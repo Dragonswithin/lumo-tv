@@ -122,7 +122,7 @@ mod tests {
 
     /// What the programs of Lumo have written. The names of the inputs are in the first file, and
     /// the passwords of radio networks in `network.json`.
-    const MEMORIES: [&str; 37] = [
+    const MEMORIES: [&str; 38] = [
         "lumo/base.conf",
         "lumo/base.new",
         "lumo-bluetooth/bonds/identity",
@@ -159,6 +159,7 @@ mod tests {
         "lumo-extras/streaming/home/Default/Cookies",
         "lumo-extras/streaming/home-cobalt/storage",
         "lumo-extras/streaming/home-netflix/var/sign-in",
+        "lumo-extras/streaming/home-playready/keyfile.dat",
         "lumo-extras/streaming/home-lumo/plex/cookies",
     ];
     /// One of each folder.

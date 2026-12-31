@@ -51,8 +51,17 @@ pub const FOLDER: &str = "/data/lumo-extras/streaming";
 /// In `FOLDER`.
 pub const LIST: &str = "apps";
 /// The folders in `FOLDER` in which the services keep who is signed in: the TV's own browser, Cobalt,
-/// Netflix's program and Lumo's engine. No update touches them, and Lumo's reset removes them.
-pub const HOMES: [&str; 4] = ["home", "home-cobalt", "home-netflix", LUMO_HOME];
+/// Netflix's program and Lumo's engine, and the one with PlayReady's keys and licences. No update
+/// touches them, and Lumo's reset removes them.
+pub const HOMES: [&str; 5] = [
+    "home",
+    "home-cobalt",
+    "home-netflix",
+    LUMO_HOME,
+    PLAYREADY_HOME,
+];
+/// See `streaming/src/prkept.rs`.
+pub const PLAYREADY_HOME: &str = "home-playready";
 /// It has a folder for each app that was open, see `web/src/kept.rs`.
 pub const LUMO_HOME: &str = "home-lumo";
 /// The first word for `PROGRAM`, before the name of an app.

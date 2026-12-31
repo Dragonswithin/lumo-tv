@@ -4,10 +4,11 @@
 //! each step answered.
 //!
 //! What the process does is in `playready/src/sealed.rs`. This gives it what it needs and nothing
-//! else: the maker's library with its own libraries and signed program, four devices, and copies of
-//! this TV's PlayReady files in memory that only it can see. The owner of the TV puts those files
-//! into `IDENTITY`, which stays root's alone. Without one of them the check still runs, and the
-//! library says what it misses. It takes no licence and talks to nobody. Close the streaming apps
+//! else: the maker's library with its own libraries and signed program, four devices, copies of this
+//! TV's PlayReady certificates and keys in memory that only it can see, and the folder that keeps the
+//! library's key file and licence store, see `prkept`. The owner of the TV puts the files into
+//! `IDENTITY`, which stays root's alone. Without one of them the check still runs, and the library
+//! says what it misses. It takes no licence and talks to nobody. Close the streaming apps
 //! and Cast first: the chip has one user at a time.
 //!
 //! A visit to Netflix starts the same process with `playready serve`, see `start`: it answers the
@@ -15,7 +16,8 @@
 //! words go where this program's standard error goes. It starts only if the owner has put the files
 //! into `IDENTITY`.
 use crate::cage::{self, check as done, mount};
-use lumo_line::streaming::{self, FOLDER};
+use crate::prkept;
+use lumo_line::streaming::{self, FOLDER, PLAYREADY_HOME};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd};
@@ -130,7 +132,14 @@ fn process(folder: &str, word: &str, others: &[libc::c_int]) -> Result<Command> 
         let why = format!("{} is not there", file.display());
         return Err(Error::new(ErrorKind::NotFound, why));
     }
-    let identity = identity(Path::new(IDENTITY))?;
+    let mut identity = identity(Path::new(IDENTITY))?;
+    // The key file does not go into memory: it starts the folder that stays, see `prkept`.
+    let keys = identity
+        .iter()
+        .position(|(at, _)| at.ends_with("/keyfile.dat"))
+        .map(|at| identity.swap_remove(at).1);
+    let home = Path::new(FOLDER).join(PLAYREADY_HOME);
+    let kept = prkept::ready(&home, keys.as_deref(), USER)?.then_some(home);
     let mut command = Command::new("/lib/ld-linux-armhf.so.3");
     command
         .arg(format!("{CHIP}/libplayready_lumo.so"))
@@ -148,7 +157,7 @@ fn process(folder: &str, word: &str, others: &[libc::c_int]) -> Result<Command> 
             // SAFETY: nothing of this process uses these files.
             unsafe { libc::close(*file) };
         }
-        shut_in(&files, &identity)?;
+        shut_in(&files, &identity, kept.as_deref())?;
         cage::change_user(USER)
     };
     // SAFETY: this program has one thread, so no lock is taken at the time of the fork.
@@ -179,11 +188,12 @@ fn identity(from: &Path) -> Result<Vec<(String, Vec<u8>)>> {
 }
 
 /// Build what the process sees. It has all rights still.
-fn shut_in(files: &[PathBuf], identity: &[(String, Vec<u8>)]) -> Result<()> {
+fn shut_in(files: &[PathBuf], identity: &[(String, Vec<u8>)], kept: Option<&Path>) -> Result<()> {
     // SAFETY: the call only changes what this process sees.
     done(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWNET | libc::CLONE_NEWIPC) })?;
     // The files are taken hold of here, before the folders that they are in get covered.
     let held = files.iter().map(File::open).collect::<Result<Vec<_>>>()?;
+    let kept = kept.map(File::open).transpose()?;
     let numbers = DEVICES.map(|name| fs::metadata(format!("/dev/{name}")).map(|it| it.rdev()));
     let quiet = libc::MS_NOSUID | libc::MS_NOEXEC;
     let own = quiet | libc::MS_NODEV;
@@ -204,24 +214,28 @@ fn shut_in(files: &[PathBuf], identity: &[(String, Vec<u8>)]) -> Result<()> {
         }
     }
     mount("tmpfs", "/tmp", "tmpfs", own, "size=64k,mode=1777")?;
-    // The library's store and copies of the TV's files, all of them gone with the process.
+    // Copies of the TV's files, gone with the process.
     mount("tmpfs", "/data", "tmpfs", own, "size=2m,mode=755")?;
     for folder in ["/data/identity", "/data/drm"] {
         DirBuilder::new().mode(0o700).create(folder)?;
         chown(folder, Some(USER), Some(USER))?;
     }
     for (at, bytes) in identity {
-        // The library opens its key file for writing, too, and stops if it cannot. What goes into the
-        // copy is gone with the process, and the TV's file in `IDENTITY` stays as it is.
-        let mode = if at.ends_with("/keyfile.dat") {
-            0o600
-        } else {
-            0o400
-        };
         let mut options = OpenOptions::new();
-        options.write(true).create_new(true).mode(mode);
+        options.write(true).create_new(true).mode(0o400);
         options.open(at)?.write_all(bytes)?;
         chown(at, Some(USER), Some(USER))?;
+    }
+    if let Some(home) = kept {
+        let source = format!("/proc/self/fd/{}", home.as_raw_fd());
+        mount(&source, "/data/drm", "", libc::MS_BIND, "")?;
+        mount(
+            "",
+            "/data/drm",
+            "",
+            libc::MS_BIND | libc::MS_REMOUNT | own,
+            "",
+        )?;
     }
     // Every other folder of the TV, `/protected` among them.
     cage::cover_the_rest()
