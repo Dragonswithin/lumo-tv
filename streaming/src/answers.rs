@@ -20,7 +20,10 @@ use std::thread;
 use std::time::Duration;
 
 /// The port of the helper script, and those where the pages for this TV ask questions.
-const PORTS: [u16; 3] = [12345, 7346, 9001];
+const PORTS: [u16; 4] = [12345, 7346, 9001, UNSERVED];
+/// Where a helper of Amazon's ran beside the original's browser. Lumo has none: a connection there
+/// is only noted and closed.
+const UNSERVED: u16 = 4567;
 const SCRIPT: &str = "/scfs/cl/js/vizio-companion-lib.js";
 const SCREEN_READER: &str = "/scfs/chromevox/js/chromevox.js";
 /// The only TV that Lumo is for, and the year it came out.
@@ -115,6 +118,10 @@ fn serve(mut asked: TcpStream, port: u16, script: &str) -> Result<()> {
     let patience = Some(Duration::from_secs(1));
     asked.set_read_timeout(patience)?;
     asked.set_write_timeout(patience)?;
+    if port == UNSERVED {
+        say(&format!("a page connected to port {port}"));
+        return Ok(());
+    }
     let mut request = [0; 1024];
     let count = asked.read(&mut request)?;
     let (method, path) = first_line(&request[..count]);
@@ -124,7 +131,7 @@ fn serve(mut asked: TcpStream, port: u16, script: &str) -> Result<()> {
         _ => None,
     };
     let Some(body) = body else {
-        eprintln!("lumo-streaming: a page asked port {port} for {method} {path}");
+        say(&format!("a page asked port {port} for {method} {path}"));
         return asked.write_all(
             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         );
@@ -135,6 +142,13 @@ fn serve(mut asked: TcpStream, port: u16, script: &str) -> Result<()> {
          Cache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
+}
+
+/// One line in one write, because the kernel's log takes each write as a message.
+fn say(text: &str) {
+    let line = format!("lumo-streaming: {text}\n");
+    // Nobody can be told that telling failed.
+    let _ = std::io::stderr().write_all(line.as_bytes());
 }
 
 /// The method and the path of a request, without what comes after `?`. Only visible signs, and not

@@ -18,7 +18,7 @@
 //!
 //! | User | What it may send |
 //! | --- | --- |
-//! | 26203, the streaming browser | As the relay for the internet and the search for names, and TCP to the three ports on the TV where the pages ask about it |
+//! | 26203, the streaming browser | As the relay for the internet and the search for names, and TCP to the four ports on the TV where the pages ask about it |
 //!
 //! A web app can open the website of somebody else (`opens` in `web/README.md`). The network process of
 //! such a visit has a user of its own, which `web/runtime/launch.c` gives it. That of every other web app
@@ -60,8 +60,9 @@ const STREAMING: u32 = 26203;
 /// `WEBSITE_UID` in `web/runtime/ipc.h`. Comes right after `STREAMING`, for the same reason.
 const WEBSITE: u32 = 26204;
 /// Where the pages of a service ask for their helper script and about the TV, on the TV itself. The
-/// numbers are those of their scripts.
-const ANSWERS: [u16; 3] = [7346, 9001, 12345];
+/// numbers are those of their scripts. 4567 is where the original had a helper of Amazon's, and
+/// Lumo only notes that a page asks there.
+const ANSWERS: [u16; 4] = [4567, 7346, 9001, 12345];
 
 /// The ports of a name server, for UDP and for TCP.
 const NAME_SERVER: RangeInclusive<u16> = 53..=53;

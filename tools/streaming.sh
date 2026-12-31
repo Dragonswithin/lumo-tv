@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Build the parts of the streaming apps for the TV into a folder: libstreaming.so and
-# libstreaming_media.so for the TV's browser and lumo-streaming, its launcher.
+# libstreaming_media.so for the TV's browser and lumo-streaming, its launcher. OUT/folder is what
+# goes to /data/lumo-extras/streaming, links and all.
 #
 #   tools/streaming.sh OUT CAST_LIB
 #
@@ -37,3 +38,22 @@ CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="--sysroot $work/static $c
 install -D -m 644 "$work/target/$gnu/release/libstreaming.so" "$out/libstreaming.so"
 install -D -m 644 "$work/target/$gnu/release/libstreaming_media.so" "$out/libstreaming_media.so"
 install -D -m 755 "$work/target/$musl/release/lumo-streaming" "$out/lumo-streaming"
+
+# The extra's folder, /data/lumo-extras/streaming on the TV. All of it is Lumo's or open: its list
+# of apps, its libraries under the names that the browser asks for, and a font.
+folder=$out/folder
+mkdir -p "$folder"/{oem,etc,fonts}
+install -m 644 "$root/streaming/apps" "$folder/apps"
+install -m 644 "$out/libstreaming.so" "$folder/oem/libstreaming.so"
+install -m 644 "$out/libstreaming_media.so" "$folder/oem/libchromium_media_1.0.so"
+for name in chromium_graphics_1.0.so chromium_platform_1.0.so chromium_sys_info_1.0.so \
+    chromium_avsettings_1.0.so fairplay_cdm_base.so playready2tee.so oemcrypto_libtee.so ipc.so \
+    directfb-1.4.so.0 direct-1.4.so.0 fusion-1.4.so.0; do
+    ln -sfn libstreaming.so "$folder/oem/lib$name"
+done
+bsdtar -xOf "$sources"/fonts-dejavu-core_*.deb data.tar.xz | bsdtar -xf - -C "$work/out" \
+    --include '*/DejaVuSans.ttf' --include '*/DejaVuSans-Bold.ttf' --include '*/fonts-dejavu-core/copyright'
+install -m 644 "$work"/out/usr/share/fonts/truetype/dejavu/*.ttf "$folder/fonts/"
+install -m 644 "$work/out/usr/share/doc/fonts-dejavu-core/copyright" "$folder/fonts/COPYRIGHT"
+printf '<?xml version="1.0"?>\n<fontconfig><dir>/system/stream/fonts</dir><cachedir>/tmp/fonts</cachedir></fontconfig>\n' \
+    >"$folder/etc/fonts.conf"

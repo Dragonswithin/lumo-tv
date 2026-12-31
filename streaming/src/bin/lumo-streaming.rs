@@ -140,9 +140,15 @@ fn open(id: &str, address: Option<&str>) -> Result<()> {
     };
     // A start page without TLS is one of Lumo's own, for tests. The browser then asks there whether
     // it is connected, so that such a test needs no Internet.
-    let check = app.start.starts_with("http://");
-    let check = check.then(|| format!("--connectivity-check-url={}", app.start));
-    show(FOLDER, None, &app.start, check.as_slice())
+    let own = app.start.starts_with("http://");
+    let asked = own.then(|| format!("--connectivity-check-url={}", app.start));
+    // The base throws the standard error away. What this program and `answers` have to say, names
+    // of missing calls among it, goes into the kernel's log. The browser's own lines, which have
+    // addresses in them, go nowhere, see `first`.
+    let log = fs::OpenOptions::new().write(true).open("/dev/kmsg")?;
+    // SAFETY: the call makes standard error another name for the log.
+    cage::check(unsafe { libc::dup2(log.as_raw_fd(), 2) })?;
+    show(FOLDER, None, &app.start, asked.as_slice())
 }
 
 /// Run the browser on `address` until the visit ends, after `time` if it is a trial.
@@ -207,6 +213,10 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
         .stdout(Stdio::null());
     // SAFETY: one system call in the child.
     unsafe { first.pre_exec(cage::end_with_parent) };
+    if time.is_none() {
+        // The first process and the browser, which writes there too.
+        first.stderr(Stdio::null());
+    }
     let mut first = first.spawn()?;
 
     let mut words = File::from(words);

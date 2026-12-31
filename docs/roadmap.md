@@ -102,7 +102,7 @@ suspend that countdown while active. The sleep timer still applies.
 | Media | Use [Player](#lumo-player) for playback, accounts and history. Verify pause, seek, resume and offline behavior per source. |
 | Compatibility | Measure startup, idle use, memory, input latency, playback and cleanup per app on this board. A phone app, an Android package or a streaming logo is no evidence it works here. Keep [vendor players](#managing-cast-and-streaming-apps) separate from local Hub packages. |
 | [Lumo Web Engine](#lumo-web-engine) | The published Litefin and Immich Lite interfaces opened on the TV before removal. [Isolated server tests](changes/web.md#browsing-on-isolated-servers) showed a Jellyfin library and an Immich photo with a server-side proxy. Check each client's server requirements, usability and media support separately. |
-| Third-party apps in the store | The TV itself installs, updates, turns off and removes a web app [from a USB drive](../web/README.md#install-an-app-from-a-usb-drive). It shows the publisher, version, size, network access and an experimental mark first. It also gets [apps from the Internet](../web/README.md#get-an-app-from-the-internet), from a signed list with license and source. The list gets only apps that Lumo Player doesn't cover and that run unchanged. In the closed guest so far, not on the TV, and the list is not published yet. Next: keep a sign-in without a server in the package, and show what has been verified about an app. |
+| Third-party apps in the store | The TV itself installs, updates, turns off and removes a web app [from a USB drive](../web/README.md#install-an-app-from-a-usb-drive). It shows the publisher, version, size, network access and an experimental mark first. It also gets [apps from the Internet](../web/README.md#get-an-app-from-the-internet), from a signed list with license and source. The list gets only apps that Lumo Player doesn't cover and that run unchanged. In the closed guest so far, not on the TV, and the list is not published yet. This way is ready and waits for an app that Ken wants. Ken declined WeatherStar 4000+, 2048, xkcd, Uptime Kuma and neTV on December 30, 2026, so the list stays empty and hidden. Next: keep a sign-in without a server in the package, and show what has been verified about an app. |
 | [Android compatibility](#android-compatibility) | Planned as a separate feasibility study. Start with one published Android TV package and measure what it takes to run on this board. |
 | [Native Lumo apps](#native-lumo-apps) | Keep library work in the original Lumo Player using documented server APIs. |
 
@@ -421,6 +421,21 @@ leaves it. Back stays inside the app. [`streaming.rs`](../line/src/streaming.rs)
 list of apps and how the base starts one. The app and Google's receiver draw into the same frames
 of one screen layer. So the receiver rests while a streaming app is open, and nobody can cast to
 the TV until it is closed.
+
+**Prime Video and Netflix come first,** as the owner asked on December 30, 2026. Prime Video is
+the first real service on the TV, because there is an account to test it with. Its page is one of
+the browser's, but the original also ran Amazon's own player beside it, and it isn't known yet
+which of the two plays the films today. Netflix needs its own unchanged program and Lumo's
+versions of what that program asked of the stock software, which is the larger job. Without an
+account only its sign-in page can be checked. Both probably need the TV's own PlayReady identity,
+and Netflix also its Netflix identity. The owner allowed both back on the TV for these two apps, still
+encrypted and only for the original's copy protection.
+
+**YouTube and YouTube TV come back as TV apps too,** as the owner asked on December 30, 2026. In
+the original one program, Cobalt, ran both, and it comes back unchanged for both. YouTube TV shows
+live television and probably needs the licensed path. Cobalt and Netflix's program share most of what they ask of the stock libraries for
+the decoder, the sound and the network: 42 functions, of 53 and 61. So Lumo writes its own version
+of those once for both, YouTube first. Amazon's player asks for other things.
 
 **Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
 Tubi falls under it, because 15 of 18 films from its front page needed a license. Its live TV and

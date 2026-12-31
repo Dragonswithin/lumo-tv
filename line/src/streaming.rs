@@ -60,9 +60,9 @@ pub const LIBRARIES: [&str; 20] = [
     "libsqlite3.so",
 ];
 /// The most apps that the TV offers.
-pub const LIMIT: usize = 8;
+pub const LIMIT: usize = 200;
 /// A longer file is no list of ours.
-const LONGEST: u64 = 16 << 10;
+const LONGEST: u64 = 128 << 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct App {
@@ -219,6 +219,13 @@ mod tests {
             assert!(TEST.contains(good), "{good}");
             assert_eq!(App::read(&TEST.replacen(good, bad, 1)), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn every_app_that_lumo_ships_is_valid() {
+        let list = include_str!("../../streaming/apps");
+        let apps: Vec<_> = list.lines().map(App::read).collect();
+        assert!(apps.len() >= 2 && apps.iter().all(Option::is_some));
     }
 
     #[test]
