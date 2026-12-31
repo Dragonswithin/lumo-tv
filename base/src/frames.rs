@@ -19,12 +19,13 @@
 //! turns, so each one also has to catch up on the picture that only the other one got.
 //! After the last picture of a movement, that waits until nothing is new.
 //!
-//! The frames lie one below the other. At rest, the middle one normally has room for a
-//! slide at each side. Initially, an empty input can show the upper one and leave the
-//! middle blank for Input and the lower one for Settings. A `Writer` fills the new
-//! picture row by row while the first part of it is on the screen
-//! already. What such a frame had before stays known, so a page that comes back costs only
-//! what is different.
+//! The frames lie one below the other. At rest, the middle one has room for a slide at each
+//! side. With nothing over the picture of the input, the upper one is on the screen, the
+//! middle one is blank for the choice of the input, and the lower one gets the first page of
+//! the menu, a few rows at a time. So over a film almost nothing is left to write when
+//! somebody opens it. A `Writer` fills the new picture row by row while the first part of it
+//! is on the screen already. What such a frame had before stays known, so a page that comes
+//! back costs only what is different.
 use crate::area::Rows;
 use crate::canvas::Canvas;
 use crate::crew::share;
@@ -118,11 +119,11 @@ pub struct Frames {
     copies: [Raster; COUNT],
     /// The parts of the canvas that have changed since the last write to a frame.
     missing: [Rows; COUNT],
-    /// How far the unused lower frame has been initialized. Its first
-    /// actual picture retires this work, even halfway through.
-    cleared: usize,
-    /// During the first idle fill the lower copy is also our source.
-    /// A prefix alone has reached the layer until the last band.
+    /// The page that the lower frame gets in advance, until all rows of it are there, and
+    /// how many are. A picture for that frame ends this, even halfway through.
+    page: Option<Raster>,
+    paged: usize,
+    /// Whether the lower frame has that page or a part of it, and nothing newer.
     staged: bool,
     /// The number of the frame on the screen. `Layer` changes it when it exchanges them.
     pub shown: usize,
@@ -141,7 +142,8 @@ impl Frames {
             by_call: calls.as_ref().is_ok_and(|calls| 2 * calls < stores),
             copies: [(); COUNT].map(|()| Raster::new(WIDTH, HEIGHT)),
             missing: [(); COUNT].map(|()| Rows::all()),
-            cleared: 0,
+            page: None,
+            paged: 0,
             staged: false,
             shown: 0,
         };
@@ -152,7 +154,7 @@ impl Frames {
         let start = Instant::now();
         for shown in [0, MIDDLE] {
             frames.shown = shown;
-            frames.prepare(&mut empty);
+            frames.prepare(&mut empty, false);
         }
         // The first picture is a new one, even if it is empty.
         frames.missing = [(); COUNT].map(|()| Rows::all());
@@ -166,16 +168,16 @@ impl Frames {
         Ok(frames)
     }
 
-    /// The two normal frames are ready before the screen opens. The
-    /// lower slide frame starts unknown, including its transparent area.
-    pub(crate) fn needs_clear(&self) -> bool {
-        self.cleared < HEIGHT
+    /// Whether the lower frame still misses rows of the page that it gets in advance.
+    pub(crate) fn needs_page(&self) -> bool {
+        !self.staged || self.page.is_some()
     }
 
-    /// Once, over an empty input, rest on the upper of the two identical
-    /// frames. The chooser can use the middle without erasing the lower page.
+    /// With nothing over the input, rest on the upper of the two identical frames. The choice
+    /// of the input then uses the middle one and leaves the page in the lower one alone. From
+    /// the lower one, the way there is over the middle one, because `prepare` fills that.
     pub(crate) fn resting(&self, idle: bool) -> usize {
-        if idle && (self.staged || self.needs_clear()) {
+        if idle && self.shown <= MIDDLE {
             0
         } else {
             MIDDLE
@@ -199,70 +201,75 @@ impl Frames {
             && self.missing[MIDDLE].is_empty()
     }
 
-    /// Stage the first page in the lower frame's existing copy. It stays
-    /// due for full comparison. This also covers a different first page,
-    /// an input switch or a change to the clock or language.
+    /// Draw the page for the lower frame, on the empty canvas. The picture that comes there
+    /// later is compared with all of it, so it can have another clock, input or language, or
+    /// be another page. The page has its own memory until it is written, and the frame's copy
+    /// always tells what is in the frame.
     pub(crate) fn stage(&mut self, canvas: &mut Canvas, draw: impl FnOnce(&mut Canvas)) {
-        if self.staged || self.cleared != 0 || self.shown != 0 {
+        if self.staged || self.shown != 0 {
             return;
         }
-        let lower = &mut self.copies[MIDDLE + 1];
-        *lower = std::mem::take(lower).renewed(WIDTH, HEIGHT);
-        std::mem::swap(&mut canvas.raster, lower);
+        let mut page = Raster::new(WIDTH, HEIGHT);
+        std::mem::swap(&mut canvas.raster, &mut page);
         let changes = canvas.take_changes();
         debug_assert!(changes.is_empty());
         draw(canvas);
         canvas.take_changes();
-        std::mem::swap(&mut canvas.raster, lower);
+        std::mem::swap(&mut canvas.raster, &mut page);
+        self.page = Some(page);
+        self.paged = 0;
         self.staged = true;
+        self.missing[MIDDLE + 1] = Rows::all();
     }
 
-    /// Initialize at most twelve rows per idle refresh. The number of
-    /// pixels is the same as for a transparent fill. Never read the layer.
-    pub(crate) fn clear_below(&mut self) -> usize {
+    /// Write what the lower frame misses of the next rows of that page. Returns how many rows
+    /// are there now that were not before. Never more than twelve, because a film needs the
+    /// memory as well.
+    pub(crate) fn write_page(&mut self) -> usize {
         const BAND: usize = 12;
-        if self.shown != 0 || !self.needs_clear() || !self.staged {
+        if self.shown != 0 {
             return 0;
         }
+        let Some(page) = self.page.take() else {
+            return 0;
+        };
         let frame = MIDDLE + 1;
         let to = Target {
             driver: &self.driver,
             by_call: self.by_call,
             first: frame * HEIGHT,
         };
-        let mut unknown = Raster::new(WIDTH, 1);
-        let end = (self.cleared + BAND).min(HEIGHT);
-        for y in self.cleared..end {
-            unknown.forget();
+        let (start, end) = (self.paged, (self.paged + BAND).min(HEIGHT));
+        for y in start..end {
             let pairs = &mut self.mapping.rows()[to.first + y];
-            if let Err(error) = to.write(y, 0..WIDTH, unknown.row(0), pairs, &self.copies[frame]) {
+            if let Err(error) = to.write(y, 0..WIDTH, self.copies[frame].row(y), pairs, &page) {
+                // The next try is with stores.
                 self.refused(frame, &error);
                 self.staged = false;
-                self.cleared = HEIGHT;
                 return 0;
             }
         }
-        let written = end - self.cleared;
-        self.cleared = end;
-        written
+        self.paged = end;
+        self.page = (end < HEIGHT).then_some(page);
+        end - start
     }
 
     /// Write what the hidden frame misses, and return its number. `None` means that the
-    /// other one, on the screen, already shows the canvas.
-    pub fn prepare(&mut self, canvas: &mut Canvas) -> Option<usize> {
+    /// other one, on the screen, already shows the canvas. `idle` is for `resting`.
+    pub fn prepare(&mut self, canvas: &mut Canvas, idle: bool) -> Option<usize> {
         self.take_changes(canvas);
-        let hidden = self.hidden();
+        let hidden = self.hidden(idle);
         self.fill(hidden, &canvas.raster);
         let is_new = !self.missing[self.shown].is_empty();
         is_new.then_some(hidden)
     }
 
-    /// From the middle, use the frame that misses less. Keep the staged
-    /// lower page until a slide actually calls for it.
-    fn hidden(&self) -> usize {
+    /// From the middle, use the frame that misses less. The lower one keeps its page until a
+    /// slide calls for it, and when nothing is over the input, it is about to get one.
+    fn hidden(&self, idle: bool) -> usize {
         let missing = |frame: usize| self.missing[frame].size();
         match self.shown {
-            MIDDLE if self.staged || missing(0) <= missing(COUNT - 1) => 0,
+            MIDDLE if idle || self.staged || missing(0) <= missing(COUNT - 1) => 0,
             MIDDLE => COUNT - 1,
             _ => MIDDLE,
         }
@@ -351,11 +358,8 @@ impl Frames {
 
     fn take_missing(&mut self, frame: usize) -> Rows {
         if frame == MIDDLE + 1 {
-            if self.staged {
-                self.copies[frame].forget_from(self.cleared);
-                self.staged = false;
-            }
-            self.cleared = HEIGHT;
+            self.staged = false;
+            self.page = None;
         }
         std::mem::replace(&mut self.missing[frame], Rows::none())
     }
@@ -564,14 +568,14 @@ pub(crate) mod tests {
                 let middle = [place.x, place.y].map(|v| v as f32 + 15.5);
                 canvas.draw(place, 0xffff_ffff, circle(middle[0], middle[1], 15.0));
                 before = place;
-                let hidden = frames.prepare(&mut canvas).unwrap();
+                let hidden = frames.prepare(&mut canvas, false).unwrap();
                 assert_eq!(hidden, 1 - frames.shown);
                 assert!(shows(hidden, &canvas), "{step}");
                 frames.shown = hidden;
             }
             // The other frame is one picture behind, until nothing is new.
             assert!(!shows(1 - frames.shown, &canvas));
-            assert_eq!(frames.prepare(&mut canvas), None);
+            assert_eq!(frames.prepare(&mut canvas, false), None);
             assert!(shows(1 - frames.shown, &canvas));
         }
     }
@@ -580,8 +584,8 @@ pub(crate) mod tests {
     fn the_selection_can_reverse_without_touching_the_visible_frame() {
         for (memory, mut frames) in both() {
             let mut canvas = Canvas::new();
-            frames.shown = frames.prepare(&mut canvas).unwrap();
-            assert_eq!(frames.prepare(&mut canvas), None);
+            frames.shown = frames.prepare(&mut canvas, false).unwrap();
+            assert_eq!(frames.prepare(&mut canvas, false), None);
             // A partial update with the moving bar and two rows of labels.
             // Neither edge is aligned to a pair of pixels.
             let mut old = Area::default();
@@ -590,7 +594,7 @@ pub(crate) mod tests {
                 canvas.clear(old);
                 old = Area::new(97, y, 638, 179);
                 canvas.rounded(old, 9, 0xff12_3456);
-                let hidden = frames.prepare(&mut canvas).unwrap();
+                let hidden = frames.prepare(&mut canvas, false).unwrap();
                 assert_ne!(hidden, frames.shown);
                 assert!(pixels(&memory, frames.shown) == before);
                 assert!(pixels(&memory, hidden) == canvas.pixels());
@@ -604,11 +608,11 @@ pub(crate) mod tests {
         for (memory, mut frames) in both() {
             let mut canvas = Canvas::new();
             // `shown` stays as it is, as after an error of the driver.
-            assert_eq!(frames.prepare(&mut canvas), Some(0));
-            assert_eq!(frames.prepare(&mut canvas), Some(0));
+            assert_eq!(frames.prepare(&mut canvas, false), Some(0));
+            assert_eq!(frames.prepare(&mut canvas, false), Some(0));
             frames.shown = 0;
             assert_eq!(pixels(&memory, 0), canvas.pixels());
-            assert_eq!(frames.prepare(&mut canvas), None);
+            assert_eq!(frames.prepare(&mut canvas, false), None);
         }
     }
 
@@ -619,7 +623,7 @@ pub(crate) mod tests {
         frames.driver = refuses();
         let mut canvas = Canvas::new();
         canvas.rounded(Area::new(100, 100, 800, 600), 30, 0xff12_3456);
-        assert_eq!(frames.prepare(&mut canvas), Some(0));
+        assert_eq!(frames.prepare(&mut canvas, false), Some(0));
         assert_eq!(pixels(&memory, 0), canvas.pixels());
         assert!(!frames.by_call);
         assert!(try_both(&refuses(), &mut frames.mapping).1.is_err());
@@ -630,11 +634,11 @@ pub(crate) mod tests {
         // In the columns 101 to 103 are 2 pairs, and 1 block.
         for ((memory, mut frames), width) in both().into_iter().zip([4, 16]) {
             let mut canvas = Canvas::new();
-            frames.shown = frames.prepare(&mut canvas).unwrap();
-            assert_eq!(frames.prepare(&mut canvas), None);
+            frames.shown = frames.prepare(&mut canvas, false).unwrap();
+            assert_eq!(frames.prepare(&mut canvas, false), None);
             let count = written(&memory, || {
                 canvas.paint(Area::new(101, 50, 3, 2), |_, _| 0xff00_0001);
-                assert!(frames.prepare(&mut canvas).is_some());
+                assert!(frames.prepare(&mut canvas, false).is_some());
             });
             assert_eq!(count, 2 * width);
         }
@@ -653,7 +657,7 @@ pub(crate) mod tests {
                 canvas.paint(panel, |_, _| 0xe000_0000);
                 canvas.paint(dot, |_, _| color);
                 let count = written(&memory, || {
-                    frames.shown = frames.prepare(&mut canvas).unwrap();
+                    frames.shown = frames.prepare(&mut canvas, false).unwrap();
                 });
                 assert_eq!(count, (expected.width * expected.height) as usize);
             }
@@ -671,18 +675,24 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_failed_idle_clear_leaves_the_whole_frame_for_the_first_page() {
+    fn a_page_that_the_driver_refuses_is_tried_again_with_stores() {
         let (memory, mut frames) = frames(true);
         let mut canvas = Canvas::new();
         frames.shown = 0;
         frames.stage(&mut canvas, |canvas| paint(canvas, 1));
-        frames.clear_below();
+        assert_eq!(frames.write_page(), 12);
         refuse(&mut frames);
-        frames.clear_below();
-        assert!(!frames.needs_clear());
-        assert!(!frames.by_call);
-        canvas.paint(Area::new(10, 100, 20, 15), |_, _| 0xff00_ff00);
+        assert_eq!(frames.write_page(), 0);
+        assert!(!frames.by_call && frames.needs_page());
         let frame = MIDDLE + 1;
+        let mut wanted = Canvas::new();
+        paint(&mut wanted, 2);
+        frames.stage(&mut canvas, |canvas| paint(canvas, 2));
+        while frames.needs_page() {
+            assert_eq!(frames.write_page(), 12);
+        }
+        assert!(pixels(&memory, frame) == wanted.pixels());
+        canvas.paint(Area::new(10, 100, 20, 15), |_, _| 0xff00_ff00);
         frames
             .begin(frame, Side::Below, &mut canvas)
             .write(HEIGHT, &AtomicUsize::new(0))
@@ -694,8 +704,8 @@ pub(crate) mod tests {
     fn a_picture_comes_in_from_the_edge_that_is_seen_first() {
         for (memory, mut frames) in both() {
             let mut canvas = Canvas::new();
-            frames.shown = frames.prepare(&mut canvas).unwrap();
-            frames.prepare(&mut canvas);
+            frames.shown = frames.prepare(&mut canvas, false).unwrap();
+            frames.prepare(&mut canvas, false);
             for (from, side, frame) in [(MIDDLE, Side::Below, 2), (MIDDLE, Side::Above, 0)] {
                 frames.shown = from;
                 assert_eq!(frames.beside(side), Some(frame));
@@ -723,7 +733,7 @@ pub(crate) mod tests {
                 assert_eq!(frames.shown, frame);
                 assert_eq!(frames.beside(side), None);
                 // It goes on in the middle.
-                assert_eq!(frames.prepare(&mut canvas), None);
+                assert_eq!(frames.prepare(&mut canvas, false), None);
                 assert!(pixels(&memory, MIDDLE) == all);
             }
         }
@@ -733,8 +743,8 @@ pub(crate) mod tests {
     fn a_page_that_comes_back_costs_only_what_is_different() {
         for (memory, mut frames) in both() {
             let mut canvas = Canvas::new();
-            frames.shown = frames.prepare(&mut canvas).unwrap();
-            frames.prepare(&mut canvas);
+            frames.shown = frames.prepare(&mut canvas, false).unwrap();
+            frames.prepare(&mut canvas, false);
             frames.shown = MIDDLE;
             let ready = AtomicUsize::new(0);
             let mut go = |frame, side, canvas: &mut Canvas| {
@@ -743,7 +753,7 @@ pub(crate) mod tests {
                     writer.write(HEIGHT, &ready).unwrap();
                 });
                 // At rest, the middle frame has it, too.
-                frames.prepare(canvas);
+                frames.prepare(canvas, false);
                 frames.shown = MIDDLE;
                 count
             };
@@ -761,8 +771,8 @@ pub(crate) mod tests {
     fn the_middle_frame_gets_the_picture_on_the_screen_before_a_newer_one() {
         for (memory, mut frames) in both() {
             let mut canvas = Canvas::new();
-            frames.shown = frames.prepare(&mut canvas).unwrap();
-            frames.prepare(&mut canvas);
+            frames.shown = frames.prepare(&mut canvas, false).unwrap();
+            frames.prepare(&mut canvas, false);
             frames.shown = MIDDLE;
             paint(&mut canvas, 1);
             let ready = AtomicUsize::new(0);
@@ -777,7 +787,7 @@ pub(crate) mod tests {
             let mut writer = frames.begin(2, Side::Below, &mut canvas);
             writer.write(HEIGHT, &ready).unwrap();
             assert!(pixels(&memory, 2) == canvas.pixels());
-            assert_eq!(frames.prepare(&mut canvas), None);
+            assert_eq!(frames.prepare(&mut canvas, false), None);
             assert!(pixels(&memory, MIDDLE) == canvas.pixels());
         }
     }

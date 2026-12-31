@@ -95,12 +95,7 @@ impl Raster {
 
     /// Be different from every other picture.
     pub fn forget(&mut self) {
-        self.forget_from(0);
-    }
-
-    /// Only the rows before `first` have reached the driver's memory.
-    pub(crate) fn forget_from(&mut self, first: usize) {
-        self.colors[first * self.blocks..].fill(UNKNOWN);
+        self.colors.fill(UNKNOWN);
     }
 
     fn blocks(&self, y: usize) -> Range<usize> {

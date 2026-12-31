@@ -27,7 +27,7 @@ use crate::{HEIGHT, WIDTH};
 use lumo_line::graphics::{self as slots, Slot};
 use std::io::Result;
 use std::os::fd::AsFd;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub(crate) const DEVICE: &str = "/dev/hidtv2dge";
 /// The number of the layer for menus. Its picture goes to the converter on a line of
@@ -38,6 +38,9 @@ const MEMORY: u32 = 0x2570_0000;
 const _: () = assert!(MEMORY == slots::MEMORY && COUNT * FRAME <= slots::CAST_OFFSET as usize);
 const _: () = assert!(WIDTH == slots::WIDTH as usize && HEIGHT == slots::HEIGHT as usize);
 const DEPTH: u32 = 32;
+/// How long nothing has to be over the input before the page of the menu is prepared. Who
+/// closes the menu often opens it again at once.
+pub(crate) const SETTLE: Duration = Duration::from_millis(350);
 const ROW: u32 = WIDTH as u32 * 4;
 
 // SAFETY: The driver reads 64 bytes. The one address among them, where this program
@@ -62,7 +65,8 @@ pub struct Layer {
     slide: Option<Slide>,
     /// Whether `update` has something left to do although the canvas stays as it is.
     again: bool,
-    clear_after: Option<Instant>,
+    /// When the next rows of the menu's page are due, see `prepare_page`.
+    page_after: Option<Instant>,
 }
 
 impl Layer {
@@ -77,7 +81,7 @@ impl Layer {
             pace: Pace::default(),
             slide: None,
             again: false,
-            clear_after: None,
+            page_after: None,
         }
     }
 
@@ -97,7 +101,7 @@ impl Layer {
             pace: Pace::default(),
             slide: None,
             again: false,
-            clear_after: None,
+            page_after: None,
         };
         layer.pace.refresh.ticks(kernel::tick());
         // The driver refuses to exchange the frames of a layer without a form.
@@ -115,6 +119,7 @@ impl Layer {
     }
 
     pub(crate) fn update_at(&mut self, canvas: &mut Canvas, idle: bool) -> Result<bool> {
+        self.page_after = self.page_after.filter(|_| idle);
         let is_new = if self.slide.is_some() {
             let time = self.pace.time();
             let mut rows = Rows(&self.driver, &mut self.pace);
@@ -136,6 +141,7 @@ impl Layer {
             // Only a picture in the frames can be pushed away.
             return self.update(canvas);
         }
+        self.page_after = None;
         let mut panel = Rows(&self.driver, &mut self.pace);
         let way = (side, rows);
         slide::turn(&mut self.slide, way, canvas, &mut self.frames, &mut panel)?;
@@ -161,7 +167,7 @@ impl Layer {
         let core = unsafe { libc::sched_getcpu() };
         self.pace.free();
         let writable = Instant::now();
-        let hidden = match self.frames.prepare(canvas) {
+        let hidden = match self.frames.prepare(canvas, idle) {
             Some(hidden) => hidden,
             // The retained CPU image can be unchanged even though the
             // display is reading a different buffer (e.g. after video).
@@ -197,39 +203,38 @@ impl Layer {
         Ok(())
     }
 
-    pub(crate) fn can_clear_below(&self) -> bool {
-        !self.graphics
-            && self.slide.is_none()
-            && self.frames.shown == 0
-            && self.frames.needs_clear()
+    pub(crate) fn can_prepare_page(&self) -> bool {
+        !self.graphics && self.slide.is_none() && self.frames.shown == 0 && self.frames.needs_page()
     }
 
-    /// Allow one band per refresh and only when both adjacent frames
-    /// are hidden. A slide can expose part of a neighboring frame.
-    pub(crate) fn clear_below(
+    /// Write some rows of the page that the menu opens with into the lower frame, once per
+    /// refresh and only while nothing is over the input. A slide can show a part of the frame
+    /// beside it, so both others have to be hidden. `draw` draws the page. Returns when to go
+    /// on.
+    pub(crate) fn prepare_page(
         &mut self,
         now: Instant,
         canvas: &mut Canvas,
         draw: impl FnOnce(&mut Canvas),
     ) -> Option<Instant> {
-        if !self.can_clear_below() {
+        if !self.can_prepare_page() {
             return None;
         }
         let next = now + crate::refresh::PICTURE;
-        let due = *self.clear_after.get_or_insert(next);
+        let due = *self.page_after.get_or_insert(now + SETTLE);
         if now < due {
             return Some(due);
         }
         self.pace.free();
         let began = Instant::now();
         self.frames.stage(canvas, draw);
-        let rows = self.frames.clear_below();
+        let rows = self.frames.write_page();
         self.pace.slide.cleared_rows += rows as i64;
         if rows > 0 {
             self.pace.slide.preview.add(began.elapsed());
         }
-        self.clear_after = Some(next);
-        self.frames.needs_clear().then_some(next)
+        self.page_after = self.frames.needs_page().then_some(next);
+        self.page_after
     }
 
     /// A new producer must never calibrate over the visible frame.

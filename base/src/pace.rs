@@ -138,7 +138,7 @@ impl CanvasTimes {
 /// budget from a simple post. Neither includes waiting for new rows.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct SlideTimes {
-    /// Rows initialized in complete bands before the first use.
+    /// Rows of the menu's first page that were ready before somebody opened it.
     pub(crate) cleared_rows: i64,
     pub(crate) preview: Cost,
     pub(crate) prepare: Cost,

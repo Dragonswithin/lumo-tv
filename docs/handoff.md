@@ -548,6 +548,7 @@ picture:
   his 4K film with 60, about 8 seconds after its start, Settings came up in six places
   instead of 14, with stops of 0.03 to 0.07 seconds. The base was late itself, while it
   still wrote the page into the screen memory. Nobody had read its counter in that run.
+  The page is now [ready before the key](changes/menu-rows.md#the-first-page-ready-on-hdmi-and-chromecast), also after Hub. That is not on the TV yet.
 * Cast movies change their size without black and seek in 35 ms. Cast pages
   move at 59.5 to 59.9 over a movie, 30 before.
 

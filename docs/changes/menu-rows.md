@@ -1086,3 +1086,50 @@ The shorter wait came with only 5/14 single steps over the early
 moves, previously 10/17, and three long intervals, previously none.
 Restore the previous writer. Keep the separate Settings page that
 saved time on the opening itself.
+
+## The first page ready on HDMI and Chromecast
+
+**December 30, not on the TV yet.** The [separate lower frame](#keeping-the-first-chooser-separate-from-settings)
+was filled once per start of Base, and only over an HDMI input. Any use of
+that frame ended it: a page of Hub, the menu itself, or Input after the
+menu. So a film over Chromecast after a visit to Hub still paid for the
+whole page after the key.
+
+Now the first page of the menu goes into the lower frame whenever nothing has
+been over the picture for 350 ms, on HDMI and Chromecast, twelve rows per refresh.
+The frame's copy says what is in it, so only different pixels are written
+and stopping halfway loses nothing. The page waits in a picture of its own
+until it is written. Input always uses the middle frame while a page is
+ready. The movement and its look are the same.
+
+Pixels that a key has to write over Chromecast, with the actual drawing code in a
+file on the host. Hub used all frames before, and the clock is the same:
+
+| Opening Settings, stores and calls | Before the first step | In all |
+| --- | ---: | ---: |
+| Nothing prepared | 349,440 | 2,073,600 |
+| After the pause | 0 | 0 |
+
+One guest start each, over a still 1080p60 picture on HDMI-5. The guest has no
+film load, so its steps can't show a gain:
+
+| Opening Settings | Before: until the first step, waits for rows | After |
+| --- | ---: | ---: |
+| First after the start | 0.8 ms, 0.6 ms | 2.1 ms, 0.6 ms |
+| Again after 6 s | 0.6 ms, 0.7 ms | 0.7 ms, 0.6 ms |
+| After a page of Hub | 5.7 ms, 9.9 ms | 2.3 ms, 0.7 ms |
+| After Input | 2.3 ms, 4.1 ms | 1.0 ms, 0 ms |
+
+Every opening had 15 single steps in both. No exchange failed. Reopening Input
+costs more than [before](#reopening-the-input-chooser), about 300,000
+pixels in all and 26,720 before its first step, because the middle
+frame is blank again at rest.
+
+**To count on the TV.** Open a page of Hub, then start the 4K60 HDR10 film over Cast.
+Read `graphics` 4 s into the film, press Menu, and read it again. `slide.cleared_rows`
+has to grow by 1,080 before the key. Then compare `steps`, `slide.prepare` and
+`slide.rows` with 15 single steps, 3.320 ms and 17.140 ms on
+[the earlier visit](#the-first-separate-frames-on-the-tv). Open Input twice as well, and check
+that no picture of the film was omitted during the preparation. Over a film in
+Lumo Player the menu comes in from the left and is drawn in each step.
+This change does nothing for that.

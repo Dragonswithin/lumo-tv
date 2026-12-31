@@ -228,16 +228,12 @@ impl Screen {
                 {
                     acknowledge(tv, &self.view, &self.scene, keyboard);
                 }
-                // Only the unused lower frame gets one Settings page. It
-                // never becomes visible without comparing the actual scene.
+                // Over a film, a page takes too long to write while it comes in. So the
+                // lower frame gets the one that the menu opens with whenever nothing is over
+                // the input. A key only writes what is different by then.
                 let next = next.into_iter().chain(wake).min();
-                if idle
-                    && next.is_none()
-                    && tv.screen_on()
-                    && tv.input().is_socket()
-                    && self.layer.can_clear_below()
-                {
-                    let wake = self.layer.clear_below(now, canvas, |blank| {
+                if idle && next.is_none() && tv.screen_on() && self.layer.can_prepare_page() {
+                    let wake = self.layer.prepare_page(now, canvas, |blank| {
                         speak(tv.language(), || {
                             let page = crate::menu::Menu::open(now).page(tv);
                             View::new().draw(
