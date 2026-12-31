@@ -212,11 +212,11 @@ owner's decision.
 a TV with Lumo by its name there, `lumo-tv`.
 
 **First phone.** A fresh interactive start with Network and Phone Control
-offers [Set Up a Phone](../docs/phone-api.md#pairing-a-phone). Rear Volume
+offers [Add a Phone](../docs/phone-api.md#pairing-a-phone). Rear Volume
 moves the highlight and Input selects. Pick the title or Not Now to leave
 the input alone. The page also closes after five idle minutes. To come
-back, go to **Menu → System → Set Up a Phone**. Lost Phone leads to
-Paired Devices and asks before removal. No Bluetooth connection to a
+back, go to **Menu → System → Phones → Add a Phone**. Phones also lists
+the paired devices and asks before it removes one. No Bluetooth connection to a
 real TV is offered.
 
 Startup checks only whether settings or phone state already exist, before
@@ -235,7 +235,7 @@ app for each picture mode that you use, under **Settings → TV settings backups
 certificate of its own, so remove the TV from the app afterwards and add it again. Then restore
 the copies there.
 
-The original once, for an app or its Chromecast, is in the menu under **System → Original
+The original once, for an app or its Chromecast, is in the menu under **System → About This TV → Original
 System**. The next start is Lumo's again.
 
 Lumo knows one TV, the M60-D1 with firmware 11.0.120.1-1, by the numbers of its board and its

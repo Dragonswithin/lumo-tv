@@ -180,7 +180,7 @@ opened its library and socket. A stop, missing program or failed start
 leaves the base usable. A lost page request times out after 2.5 seconds.
 Choosing another source always cancels the visit.
 
-**Turn off from outside Hub** with **Menu → System → Lumo Hub**. This
+**Turn off from outside Hub** with **Menu → System → Apps → Lumo Hub**. This
 stops the process and removes the input. The base still has the switch
 and ordinary input cards. Turning it back on keeps the owner's installed
 apps and card order. A lab build without the extra needs no Hub files. Its only
@@ -225,7 +225,7 @@ and `inputs`. Saved cards come first in the specified order. Other cards
 follow in their usual order. The TV supplies the actual Web app inventory
 and hides unavailable cards. Settings stays separate.
 
-Only the first four tools are advertised by default. **System → Lumo Hub**
+Only the first four tools are advertised by default. **System → Apps → Lumo Hub**
 shows the local AI client count and offers **AI edits** and **Disconnect
 AI clients**. The owner controls edits. Refresh tool discovery after a
 permission change. No tool installs or removes packages or controls a

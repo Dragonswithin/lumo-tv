@@ -82,12 +82,10 @@ async def call(method, *args, denied=None, **kw):
 
 
 async def original(display):
-    await display.wait("Set Up a Phone", "Wi-Fi")
+    await display.wait("Add a Phone", "Use a Number")
     check((await display.press("down"))["focus"] == "Bluetooth", "Second connection missing")
     await display.press("input")
-    await display.wait("Set Up a Phone", "Bluetooth")
-    await display.choose("Pair a Phone")
-    await display.wait("Phone Control", "Pair a Phone")
+    await display.wait("Add a Phone", "Bluetooth")
     phone = Handset(None, False)
     await call(phone.start)
     number = await display.code()
@@ -106,26 +104,25 @@ async def original(display):
     await display.wait("Menu")
     await display.choose("System")
     await display.wait("System")
-    await display.choose("Set Up a Phone")
-    await display.wait("Set Up a Phone")
-    await display.choose("Lost Phone")
-    await display.wait("Paired Devices", "Lab phone")
+    await display.choose("Phones")
+    await display.wait("Phones", "Add a Phone")
     await display.choose("Lab phone")
-    await display.wait("Lab phone", "Remove")
-    await display.choose("Remove")
     await display.wait("Remove This Device?", "Cancel")
     await display.press("input")
-    await display.wait("Lab phone", "Remove")
+    await display.wait("Phones", "Lab phone")
     await call(phone.request, "/app/current", authorized=True)
-    await display.choose("Remove")
+    await display.choose("Lab phone")
     await display.wait("Remove This Device?", "Cancel")
     await display.choose("Remove")
-    await display.wait("Paired Devices", "No Devices")
+    await display.wait("Phones", "AI Assistants")
     await call(phone.request, "/app/current", authorized=True, denied="REQUIRES_PAIRING")
-    await display.press("up")
-    await display.press("input")
-    await display.wait("Set Up a Phone")
-    await display.choose("Not Now")
+    # The titles are the way out: of Phones, of System and of the menu.
+    for _ in range(3):
+        for _ in range(32):
+            if (await display.press())["focus"] is None:
+                break
+            await display.press("up")
+        await display.press("input")
     await display.wait(None)
     print("Network pairing and rear-only removal passed, including both cancellations")
     return phone
@@ -233,7 +230,7 @@ async def run(programs, folder):
     service = None
     try:
         display = Display(base, folder)
-        await display.wait("Set Up a Phone")
+        await display.wait("Add a Phone")
         service = await asyncio.create_subprocess_exec(
             "unshare", "--user", programs / "lumo-phone", "address=" + HOST,
             *(f"{key}={folder / item}" for key, item in (

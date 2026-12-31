@@ -4,7 +4,7 @@
 //! `Menu` knows the open pages and which row has the focus. What is on the pages is in
 //! `pages`. `time` has the time zones and `date` what sets the clock by hand. Some pages
 //! come from Lumo's other programs: `guests` keeps them and `visit` says what the menu does
-//! with them. `desktop` has the pages of the optional desktop. `lock` asks for the PIN of the locked inputs. `code` is the page for a first pairing over
+//! with them. `desktop` has the pages of the optional desktop. `lock` asks for the PIN of the locked inputs. `setup` is the page for a new phone, and `code` has its rows for a first pairing over
 //! Bluetooth, which no release has. `index` lists what all pages together have to offer. `Tv` passes on the keys
 //! and closes the menu when it is over.
 //!
@@ -16,6 +16,7 @@
 //! The TV itself has only three buttons for moving and choosing. For them the title of a
 //! page is one more place to go to, and OK goes back from there.
 use crate::format::Format;
+use crate::input::Input;
 use crate::keyboard::{Keyboard, Typed};
 use crate::keys::Key;
 use crate::language;
@@ -348,15 +349,17 @@ impl Menu {
 
     /// Open a page, as soon as its program has answered if it has one.
     fn show(&mut self, place: Place, tv: &mut Tv, now: Instant) {
-        if place == Place::Setup {
+        if matches!(place, Place::AddPhone { .. }) {
             self.until = now + TYPING_STAYS;
+            // This is what they came for.
+            #[cfg(feature = "bluetooth-setup")]
+            tv.show_setup_code(now);
         } else if radio::is_page(place) {
             self.until = now + radio::STAYS;
         }
         let parts = match place {
             Place::Part(part) => vec![part],
-            Place::System => tv.parts().to_vec(),
-            _ => Vec::new(),
+            _ => place.programs(tv),
         };
         for part in parts.into_iter().filter(|part| has_pages(part)) {
             tv.guests_mut().number(part, "", now);
@@ -379,7 +382,8 @@ impl Menu {
         now: Instant,
     ) -> Outcome {
         self.until = now + self.stays();
-        if self.pages.iter().any(|(place, _)| *place == Place::Setup) {
+        let is_setup = |(place, _): &(Place, _)| matches!(place, Place::AddPhone { .. });
+        if self.pages.iter().any(is_setup) {
             // Allow time to find the phone and open the remote app.
             self.until = now + TYPING_STAYS;
         }
@@ -455,6 +459,8 @@ impl Menu {
             }
             _ => None,
         };
+        // The first page of a new TV has none behind it.
+        open &= !self.pages.is_empty();
         if open && self.asks_for_terms(tv) {
             self.until = now + READING_STAYS;
         }
@@ -622,7 +628,23 @@ impl Menu {
             _ if held.is_some() => before + by,
             _ => (before + by).rem_euclid(highest + 1),
         };
-        tv.change_of(setting, input, value, now)
+        self.change(setting, input, value, tv, now)
+    }
+
+    /// Change a setting. With a switch, rows can come and go above its own, and the focus stays
+    /// on it.
+    fn change(
+        &mut self,
+        setting: &'static Setting,
+        input: Input,
+        value: i16,
+        tv: &mut Tv,
+        now: Instant,
+    ) -> Option<Order> {
+        let rows = self.focused(tv);
+        let order = tv.change_of(setting, input, value, now);
+        self.refocus(&rows, tv);
+        order
     }
 
     /// The page that sets the clock has another date or time now.
@@ -664,7 +686,7 @@ impl Menu {
             Entry::Setting(setting, input) => {
                 let value = tv.value_of(setting, input);
                 match setting.kind {
-                    Kind::Switch => return tv.change_of(setting, input, 1 - value, now),
+                    Kind::Switch => return self.change(setting, input, 1 - value, tv, now),
                     Kind::Choice(_) | Kind::Mode => {
                         let place = Place::Values(setting, input);
                         self.pages.push((place, Some(value as usize)));

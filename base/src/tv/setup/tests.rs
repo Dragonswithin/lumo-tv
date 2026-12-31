@@ -21,6 +21,8 @@ const TICKET: &str = "00112233445566";
 const UP: Key = Key::Button(Button::Louder);
 const DOWN: Key = Key::Button(Button::Quieter);
 const CHOOSE: Key = Key::Button(Button::Input);
+/// The first page of a new TV without a code.
+const CLOSED: [&str; 3] = ["Show Code", "Use a Number", "Not Now"];
 
 /// What Phone Control does with a question.
 #[derive(Clone, Copy, PartialEq)]
@@ -118,8 +120,7 @@ impl Front {
     /// Go to the page as a new owner does.
     fn page(&mut self) -> &mut Self {
         self.tv.offer_phone_setup(self.now);
-        self.press(&[DOWN, CHOOSE]);
-        assert_eq!(self.rows(), ["Show Code"]);
+        assert_eq!(self.rows(), CLOSED);
         self
     }
 
@@ -215,7 +216,7 @@ fn a_new_owner_pairs_a_phone_with_the_three_buttons_alone() {
     assert!(p.help().contains("turns on Bluetooth"));
     assert!(!p.tv.remote_wanted() && p.heard.is_empty());
     p.press(&[CHOOSE]);
-    assert_eq!(p.rows(), ["Close"]);
+    assert_eq!(p.rows(), ["Scan the Code", "Use a Number", "Not Now"]);
     assert!(p.tv.remote_wanted() && !p.tv.remote_enabled());
     assert!(
         p.tv.setup_cuts() && !p.tv.setup_cuts(),
@@ -263,8 +264,50 @@ fn a_new_owner_pairs_a_phone_with_the_three_buttons_alone() {
     assert!(!p.tv.setup_saves());
     assert!(p.help().contains("can control this TV now"));
     assert!(p.tv.remote_enabled());
+    assert_eq!(p.rows(), ["Close"]);
     p.press(&[CHOOSE]);
-    assert!(p.rows().contains(&"Pair a Phone".into()), "the page before");
+    assert!(p.tv.menu().is_none(), "a new TV has no page before it");
+}
+
+/// Go to Add a Phone through the menu, without the last OK.
+fn before_the_page(settings: &str) -> Front {
+    let mut p = Front::new(settings);
+    p.press(&[Key::Menu]);
+    for title in ["System", "Phones", "Add a Phone"] {
+        while p.tv.menu().unwrap().page(&p.tv).row().unwrap().title != title {
+            p.press(&[Key::Down]);
+        }
+        if title != "Add a Phone" {
+            p.press(&[Key::Ok]).wait(Duration::from_secs(1));
+        }
+    }
+    p
+}
+
+#[test]
+fn add_a_phone_in_the_menu_shows_the_code_at_once() {
+    // This way needs no network.
+    let mut p = before_the_page("network = Off\n");
+    p.press(&[Key::Ok]);
+    assert_eq!(p.tv.setup_step(), Step::Starting);
+    assert_eq!(p.rows(), ["Scan the Code", "Use a Number"]);
+    p.tv.remote_address(Some(ADDRESS));
+    p.pass();
+    assert!(matches!(p.tv.setup_picture(), Some(SetupPicture::Code(..))));
+    assert_eq!(p.ask(4821, false), ASKING);
+    p.draw().wait(READING).press(&[DOWN, CHOOSE]);
+    assert_eq!(p.report(",\"end\":\"paired\""), KEPT);
+    assert_eq!(p.switch(), 1, "Control Without Wi-Fi turns itself on");
+    p.press(&[CHOOSE]);
+    assert!(p.rows().contains(&CONTROL_WITHOUT_WIFI.title.into()));
+    // The same key of an assistant opens the page, and nothing else.
+    let mut p = before_the_page("");
+    let ok = r#"{"order":"press","key":"ok"}"#;
+    p.tv.answer(ok, p.now);
+    p.pass();
+    assert_eq!(p.tv.setup_step(), Step::Closed);
+    assert_eq!(p.tv.notice(), Some(BY_HAND));
+    assert_eq!(p.rows(), ["Show Code", "Use a Number"]);
 }
 
 #[test]
@@ -273,10 +316,8 @@ fn without_an_address_there_is_no_code() {
     p.starting().wait(START - Duration::from_millis(1));
     assert_eq!(p.tv.setup_step(), Step::Starting);
     p.wait(Duration::from_millis(1));
-    assert_eq!(
-        (p.rows(), p.help()),
-        (vec!["Show Code".into()], NOT_READY.into())
-    );
+    assert_eq!(p.rows(), CLOSED);
+    assert_eq!(p.help(), NOT_READY);
     assert!(p.heard.is_empty());
     p.is_over();
 }
@@ -315,7 +356,7 @@ fn show_code_right_after_dont_allow_waits_for_the_radio() {
     for pause in [Duration::ZERO, Duration::from_secs(1), LINGER] {
         let mut p = Front::new("");
         p.asks().press(&[CHOOSE]);
-        assert_eq!(p.rows(), ["Show Code"]);
+        assert_eq!(p.rows(), CLOSED);
         p.wait(pause).press(&[CHOOSE]);
         assert_eq!(p.help(), "Starting Bluetooth…");
         assert!(p.tv.remote_wanted() && p.tv.setup_cuts());
@@ -359,10 +400,15 @@ fn each_way_off_the_page_ends_a_code_and_a_question() {
             p.is_over();
         }
     }
-    // Close, which has the focus while the code is there.
+    // The row that says what to do has the focus while the code is there, and does nothing.
     let mut p = Front::new("");
     p.shows().press(&[CHOOSE]);
-    assert_eq!((p.rows(), p.help()), (vec!["Show Code".into()], p.help()));
+    assert_eq!(p.tv.setup_step(), Step::Code);
+    // The one for phones that cannot scan leads to the network.
+    p.press(&[DOWN, CHOOSE]).wait(Duration::from_secs(1));
+    assert!(!p.tv.setup_open());
+    p.press(&[Key::Back]);
+    assert_eq!(p.rows(), CLOSED);
     p.is_over();
     // The title is the way back for the buttons.
     let mut p = Front::new("");
@@ -547,11 +593,14 @@ fn each_end_that_phone_control_reports_has_its_words() {
         let mut p = Front::new("");
         p.asks();
         assert_eq!(p.report(&format!(",\"end\":\"{why}\"")), GONE);
-        assert_eq!(
-            (p.rows(), p.help()),
-            (vec!["Show Code".into()], words.into())
-        );
+        assert_eq!(p.rows(), CLOSED);
+        assert_eq!(p.help(), words);
         p.is_over();
+        // Also for somebody who was about to allow it.
+        let mut p = Front::new("");
+        p.asks().press(&[DOWN]);
+        p.report(&format!(",\"end\":\"{why}\""));
+        assert_eq!(p.help(), words);
     }
 }
 
@@ -576,9 +625,9 @@ fn the_end_of_the_radio_brings_a_new_code_and_keeps_a_phone_that_was_allowed() {
     p.pass();
     assert_eq!((p.tv.setup_step(), p.codes), (Step::Code, 2));
     assert_eq!(p.report_as("0011223344556601", ""), GONE);
-    p.press(&[CHOOSE]).is_over();
+    p.press(&[Key::Back]).is_over();
     let mut p = Front::new("");
-    p.asks().tv.radio_ended(false);
+    p.asks().press(&[DOWN]).tv.radio_ended(false);
     p.pass();
     assert_eq!(p.help(), UNFINISHED);
     p.is_over();
@@ -598,10 +647,8 @@ fn a_radio_that_stays_away_is_an_error_at_once() {
         let mut p = Front::new("");
         stage(&mut p).tv.radio_ended(true);
         p.pass();
-        assert_eq!(
-            (p.rows(), p.help()),
-            (vec!["Show Code".into()], NOT_READY.into())
-        );
+        assert_eq!(p.rows(), CLOSED);
+        assert_eq!(p.help(), NOT_READY);
         // Nothing has changed since, so nobody waits for it again.
         p.press(&[CHOOSE]);
         assert_eq!(
@@ -754,9 +801,9 @@ fn a_code_that_comes_too_late_is_never_shown() {
     p.starting().tv.remote_address(Some(ADDRESS));
     p.tv.pass(p.now);
     let first = p.tv.asks().remove(0);
-    p.press(&[CHOOSE]);
-    assert_eq!(p.rows(), ["Show Code"]);
+    p.press(&[Key::Back]);
     // Somebody begins again before Phone Control has answered.
+    p.page();
     p.tv.physical_press(CHOOSE, p.now);
     p.tv.remote_address(Some(ADDRESS));
     p.tv.pass(p.now);
@@ -786,26 +833,26 @@ fn a_code_that_comes_too_late_is_never_shown() {
 
 #[test]
 fn a_tv_that_lacks_something_says_so_and_shows_no_code() {
-    let help = |settings: &str, parts| {
+    let help = |settings: &str, parts, row| {
         let mut p = Front::with(settings, parts);
         p.press(&[Key::Menu]);
         let menu = Menu::first_phone(p.now);
         p.tv.menu = Some(menu);
-        p.press(&[DOWN]);
+        p.press(&[DOWN; 3][..row]);
         let help = p.help();
         p.press(&[CHOOSE]);
         assert!(p.rows().len() > 1, "the same page");
         help
     };
     let all: Vec<&'static Setting> = vec![&NETWORK, &PHONE_CONTROL, &BLUETOOTH];
-    assert!(help("phone_control = Off\n", all.clone()).contains("Phone Control is off"));
-    assert!(help("", all[..2].to_vec()).contains("Bluetooth isn’t installed on this TV"));
+    assert!(help("phone_control = Off\n", all.clone(), 0).contains("Phone Control is off"));
+    assert!(help("", all[..2].to_vec(), 1).contains("Bluetooth isn’t installed on this TV"));
     // Somebody switches it off meanwhile.
     let mut p = Front::new("");
     p.shows();
     p.tv.change(&PHONE_CONTROL, 0, p.now);
     p.pass();
-    assert_eq!(p.help(), "Phone Control is off.");
+    assert_eq!(p.help(), "Phone Control is off. Turn it on first.");
     p.press(&[CHOOSE]);
     assert_eq!(p.tv.setup_step(), Step::Closed);
     p.is_over();
@@ -832,15 +879,15 @@ fn a_phone_that_loses_its_own_link_reads_what_to_do() {
     p.tv.input_totals(totals.clone());
     p.shows();
     assert!(!p.help().contains("buttons"));
-    p.press(&[CHOOSE]);
+    p.press(&[Key::Back]);
     totals.set_phone(true);
-    p.press(&[CHOOSE]).tv.remote_address(Some(ADDRESS));
+    p.starting().tv.remote_address(Some(ADDRESS));
     p.pass();
     assert!(
         p.help()
             .starts_with("Use the buttons on the TV. In Lumo Remote")
     );
-    p.press(&[CHOOSE]);
+    p.press(&[Key::Back]);
     // The switch was on before, and stays on.
     assert!(p.tv.remote_enabled());
 }

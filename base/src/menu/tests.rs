@@ -24,6 +24,7 @@ mod guests;
 mod lock;
 mod mode;
 mod radio;
+mod system;
 mod time;
 
 const UP: Key = Key::Button(Button::Louder);
@@ -386,33 +387,12 @@ fn a_page_says_when_it_is_about_the_hdr_picture() {
 }
 
 #[test]
-fn a_program_has_a_switch_only_if_it_is_there() {
-    let mut person = Person::new(1);
-    person.press(&[Key::Menu]).open(&["System"]);
-    let count = person.page().rows.len();
-    person.tv.found(vec![&NETWORK, &PHONE_CONTROL]);
-    // Each installed program has a page. Phone Control also exposes setup.
-    assert_eq!(person.page().rows.len(), count + 3);
-    person.open(&["Phone Control", "Phone Control"]);
-    assert_eq!(person.tv.value(&PHONE_CONTROL), 0);
-    person.press(&[Key::Ok, Key::Back]);
-    person
-        .open(&["Network", "Network"])
-        .press(&[Key::Back])
-        .open(&["Phone Control"]);
-    assert_eq!(person.page().title, "System", "that page does not open");
-    assert!(!person.row().works && person.page().help.contains("network"));
-    // The switch keeps its place for the time when the network is back.
-    assert_eq!(person.tv.value(&PHONE_CONTROL), 1);
-}
-
-#[test]
 fn nobody_accepts_the_terms_of_google_by_mistake() {
     let mut person = Person::new(1);
     person.tv.found(vec![&NETWORK, &GOOGLE_TERMS]);
     person
         .press(&[Key::Menu])
-        .open(&["System", "Google Chromecast"]);
+        .open(&["System", "Apps", "Google Chromecast"]);
     assert_eq!(person.page().focus, Some(1), "the first row accepts them");
     person.press(&[Key::Up]);
     let help = person.page().help;
@@ -430,7 +410,7 @@ fn nobody_deletes_the_data_of_apps_by_mistake() {
     person.tv.change(&GOOGLE_TERMS, 1, person.now);
     person
         .press(&[Key::Menu])
-        .open(&["System", "Google Chromecast"]);
+        .open(&["System", "Apps", "Google Chromecast"]);
     assert_ne!(person.row().title, REMEMBER_APP_DATA.title);
     person.press(&[Key::Ok]);
     assert_eq!(person.tv.value(&REMEMBER_APP_DATA), 1);
@@ -623,7 +603,7 @@ fn the_tv_gets_another_name() {
     let mut person = Person::new(1);
     person
         .press(&[Key::Menu])
-        .open(&["System", "Name of the TV"]);
+        .open(&["System", "About This TV", "Name of the TV"]);
     person.type_text(" 2").wait(5000);
     assert_eq!(person.tv.settings().tv_name(), "Lumo TV 2");
     // Whoever leaves changes nothing.
@@ -686,7 +666,7 @@ fn a_reset_of_everything_needs_a_second_word() {
     person.press(&[Key::Menu, Key::Right, Key::Louder]);
     person
         .wait(3000)
-        .open(&["System", "Reset to Factory Settings"]);
+        .open(&["System", "About This TV", "Reset to Factory Settings"]);
     assert_eq!(person.row().title, "Cancel");
     person.press(&[Key::Ok]);
     assert_eq!(person.tv.looks().usual.mode, Mode::Calibrated);
@@ -698,14 +678,18 @@ fn a_reset_of_everything_needs_a_second_word() {
 #[test]
 fn a_restart_needs_no_second_word() {
     let mut person = Person::new(1);
-    person.press(&[Key::Menu]).open(&["System", "Restart"]);
+    person
+        .press(&[Key::Menu])
+        .open(&["System", "Power", "Restart"]);
     assert_eq!(person.orders, [Order::Restart]);
 }
 
 #[test]
 fn the_original_system_starts_once_or_for_good() {
     let mut person = Person::new(1);
-    person.press(&[Key::Menu]).open(&["System"]);
+    person
+        .press(&[Key::Menu])
+        .open(&["System", "About This TV"]);
     let is_there = |person: &Person| {
         let rows = person.page().rows;
         rows.iter().any(|row| row.title == "Original System")
@@ -715,7 +699,7 @@ fn the_original_system_starts_once_or_for_good() {
     // Also after standby, which forgets most things.
     person.press(&[Key::Power, Key::Power, Key::Menu]);
     person.orders.clear();
-    person.open(&["System"]);
+    person.open(&["System", "About This TV"]);
     assert!(is_there(&person));
     person.open(&["Original System"]);
     assert_eq!(person.row().title, "Cancel");
@@ -828,8 +812,9 @@ fn the_small_remote_control_reaches_everything() {
     assert_eq!(person.tv.volume(), 20);
     // A name.
     person.press(&[Key::Input, DOWN, OK]);
-    person.go_to("System").press(&[OK]);
-    person.go_to("Name of the TV").press(&[OK]);
+    for row in ["System", "About This TV", "Name of the TV"] {
+        person.go_to(row).press(&[OK]);
+    }
     let text = |person: &Person| -> Option<String> {
         let board = person.tv.keyboard()?;
         Some(board.text().iter().collect())
@@ -846,146 +831,6 @@ fn the_small_remote_control_reaches_everything() {
         (text(&person), person.row().title),
         (None, "Name of the TV".into())
     );
-}
-
-#[test]
-fn rear_buttons_reach_setup_and_the_two_local_services() {
-    use lumo_line::page::{Order as AskFor, Page as Sheet, Row as Item, Value as Kind};
-    const SELECT: Key = Key::Button(Button::Input);
-    let mut owner = Person::new(1);
-    owner.tv.found(vec![&NETWORK, &PHONE_CONTROL]);
-    owner.programs = Box::new(|ask| {
-        let AskFor::Page(id) = &ask.order else {
-            panic!("navigation never changes a setting")
-        };
-        let title = match (ask.part.path, id.as_str()) {
-            ("lumo/network", "wifi") => "Wi-Fi",
-            ("lumo/phone_control", "devices") => "Paired Devices",
-            (_, "") => ask.part.title,
-            _ => return None,
-        };
-        let first = Item::new("first", "Ready", Kind::Fact("".into()));
-        Some(
-            Sheet {
-                title: title.into(),
-                rows: vec![first],
-                ..Sheet::default()
-            }
-            .lines(id),
-        )
-    });
-    let before = owner.tv.settings().text();
-    let choose = |owner: &mut Person, name: &str| {
-        for _ in 0..=owner.page().rows.len() {
-            if owner.page().row().is_some_and(|r| r.title == name) {
-                owner.press(&[SELECT]);
-                return;
-            }
-            owner.press(&[DOWN]);
-        }
-        panic!("missing {name}");
-    };
-    owner.press(&[SELECT, UP, SELECT]);
-    choose(&mut owner, "System");
-    choose(&mut owner, "Set Up a Phone");
-    assert_eq!(owner.page().title, "Set Up a Phone");
-    assert_eq!(owner.row().title, "Wi-Fi");
-    owner.wait(45_000);
-    owner.press(&[SELECT]);
-    assert_eq!(owner.page().title, "Wi-Fi");
-    owner.press(&[UP, SELECT, DOWN, SELECT]);
-    assert_eq!(owner.row().title, "Bluetooth");
-    assert!(!owner.row().works);
-    // A release says that this is not for a real TV. Here only the radio is missing.
-    let why = if cfg!(feature = "bluetooth-setup") {
-        "Bluetooth isn’t installed on this TV."
-    } else {
-        "available only in the virtual setup"
-    };
-    assert!(owner.page().help.contains(why));
-    owner.press(&[DOWN, SELECT]);
-    assert_eq!(owner.page().title, "Phone Control");
-    owner.press(&[UP, UP, SELECT, DOWN, SELECT]);
-    assert_eq!(owner.page().title, "Paired Devices");
-    owner.press(&[UP, SELECT, DOWN, SELECT]);
-    assert!(owner.tv.menu().is_none());
-    assert_eq!(owner.tv.settings().text(), before);
-    assert_eq!(owner.tv.input(), Input::hdmi(1).unwrap());
-    assert_eq!(owner.tv.volume(), 20);
-    assert!(owner.orders.is_empty());
-}
-
-#[test]
-fn phone_setup_respects_missing_or_disabled_extras_and_remote_exit() {
-    let mut owner = Person::new(5);
-    owner.press(&[Key::Menu]).open(&["System"]);
-    assert!(
-        !owner
-            .page()
-            .rows
-            .iter()
-            .any(|r| r.title == "Set Up a Phone")
-    );
-    owner.tv.found(vec![&PHONE_CONTROL]);
-    owner.open(&["Set Up a Phone"]);
-    assert!(owner.page().rows.iter().take(4).all(|row| !row.works));
-    owner.press(&[Key::Exit]);
-    owner.tv.found(vec![&NETWORK, &PHONE_CONTROL]);
-    owner.tv.change(&NETWORK, 0, owner.now);
-    let before = owner.tv.settings().text();
-    owner
-        .press(&[Key::Menu])
-        .open(&["System", "Set Up a Phone"]);
-    assert!(owner.row().works);
-    assert!(owner.page().rows[1..4].iter().all(|row| !row.works));
-    owner.press(&[Key::Ok]);
-    assert_eq!(owner.page().title, "Network");
-    owner.press(&[Key::Back, Key::Back]);
-    assert_eq!(owner.row().title, "Set Up a Phone");
-    owner.press(&[Key::Exit]);
-    assert!(owner.tv.menu().is_none());
-    assert_eq!(owner.tv.settings().text(), before);
-    assert!(
-        !index::list(&owner.tv)
-            .iter()
-            .any(|entry| entry.pages.iter().any(|page| page == "Set Up a Phone"))
-    );
-}
-
-#[test]
-fn the_link_key_shows_how_to_pair_a_phone() {
-    let mut person = Person::new(1);
-    person.press(&[Key::Link]);
-    assert!(person.tv.menu().is_none());
-    let why = "Phone Control is not on this TV.";
-    assert_eq!(person.tv.notice(), Some(why));
-    person.tv.found(vec![&NETWORK, &PHONE_CONTROL]);
-    // Nobody sees another page while the program takes its time.
-    person.tv.press(Key::Link, person.now);
-    assert!(person.tv.menu().unwrap().is_hidden());
-    for open in [None, Some(Key::Input), Some(Key::Menu), Some(Key::Size)] {
-        person.press(open.as_slice()).press(&[Key::Link]).wait(400);
-        assert!(!person.tv.menu().unwrap().is_hidden());
-        let titles = person.tv.menu().unwrap().titles(&person.tv);
-        assert_eq!(titles, ["Menu", "System", "Phone Control"]);
-        assert_eq!(
-            person.page().focus,
-            Some(1),
-            "the first row switches it off"
-        );
-        person.press(&[Key::Back]);
-        assert_eq!(person.row().title, "Phone Control");
-        person.press(&[Key::Back]);
-        assert_eq!(person.row().title, "System");
-        person.press(&[Key::Back]);
-        assert!(person.tv.menu().is_none());
-    }
-    // On the keyboard it does nothing.
-    person
-        .press(&[Key::Menu])
-        .open(&["System", "Name of the TV"]);
-    person.press(&[Key::Link]);
-    assert!(person.tv.keyboard().is_some());
 }
 
 #[test]

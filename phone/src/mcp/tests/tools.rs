@@ -84,7 +84,7 @@ fn an_assistant_only_looks_until_the_owner_allows_more() {
     let change = json!({"path": BACKLIGHT, "value": 10, "from": 70});
     let error = room.tool("tv_change_setting", change.clone()).unwrap_err();
     assert_eq!(error["code"], "forbidden");
-    assert!(error["error"].as_str().unwrap().contains("Paired Devices"));
+    assert!(error["error"].as_str().unwrap().contains("System, Phones"));
     assert_eq!(room.lab.base.borrow_mut().done(), Vec::<Value>::new());
     assert_eq!(
         room.tool("tv_status", json!({})).unwrap()["may_change"],
@@ -402,6 +402,8 @@ fn the_keys_lead_to_everything_that_a_person_can_do() {
     room.tool("tv_change_setting", change).unwrap();
     assert_eq!(room.setting(PHONE_CONTROL.path)["value"], "On");
     room.open_system();
+    room.go_to("About This TV");
+    room.press(&["ok"]).unwrap();
     room.go_to("Reset to Factory Settings");
     // The last of these keys resets the TV, which is the work of the base.
     let keys = json!(["ok", "down", "ok"]);
@@ -430,6 +432,8 @@ fn a_text_goes_into_the_open_keyboard() {
         (&json!("not_ready"), &json!(true))
     );
     room.open_system();
+    room.go_to("About This TV");
+    room.press(&["ok"]).unwrap();
     room.go_to("Name of the TV");
     let mark = room.press(&["ok"]).unwrap()["screen"]["mark"].clone();
     let typed = json!({"text": "Attic", "replace": true, "seen": mark});

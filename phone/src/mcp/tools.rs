@@ -337,8 +337,8 @@ pub fn instructions(caller: &Caller) -> String {
          the next time that it is on."
     } else {
         "You can only look at the moment. If a person wants you to change something, tell them \
-         where the owner allows it: on the TV under Menu, System, Phone Control, Paired \
-         Devices. Then list your tools again."
+         where the owner allows it: on the TV under Menu, System, Phones. Then list your \
+         tools again."
     };
     format!(
         "This is a TV in somebody's home, and people may be watching it. Call tv_status first. \
@@ -364,7 +364,7 @@ impl Tool {
     pub fn call(&self, base: Base, caller: &Caller, arguments: &Value) -> Outcome {
         if self.changes && !caller.may_change {
             let text = "The owner has not allowed you to change anything. A person can do that \
-                        on the TV under Menu, System, Phone Control, Paired Devices.";
+                        on the TV under Menu, System, Phones.";
             return Err(Failure::new("forbidden", text));
         }
         schema::check(&self.schema(), arguments)

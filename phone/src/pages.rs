@@ -2,13 +2,16 @@
 //! The pages of this program in the menu of the TV: who is paired, and what an assistant
 //! may do.
 //!
+//! The first one is a part of the page Phones. The base puts Add a Phone above these rows and
+//! its own switches below them.
+//!
 //! The base asks for them and says what somebody has chosen, in the way that
 //! `lumo_line::page` describes. It lets nobody but a person in front of the TV choose
 //! anything here, so an assistant cannot give itself more rights.
 use crate::phones::{Access, Phone, Phones, Rights};
 use lumo_line::page::{Choice, Order, Page, Row, Value, go};
 
-const DEVICES: &str = "devices";
+const TITLE: &str = "Phones";
 const TEMPORARY: &str = "temporary";
 const UNAVAILABLE: &str = "List unavailable";
 const RETRY_LIST: &str =
@@ -19,8 +22,6 @@ const TEMP_HELP: &str = "Your saved list stays on the TV. If you pair now, only 
 const DEVICE: &str = "device ";
 const REMOVE: &str = "remove ";
 
-const HOW_TO_PAIR: &str = "Open Lumo Remote on a phone in the same network and choose this TV. The \
-                           phone asks for a number, which this screen shows.";
 const GONE: &str = "This device is not paired any more.";
 const UNSAVED: &str = "The TV cannot save that.";
 
@@ -56,29 +57,15 @@ fn page(phones: &Phones, id: &str) -> Option<Page> {
             ..Page::default()
         });
     }
-    if phones.waiting() && matches!(id, "" | DEVICES) {
-        let mut rows = vec![
-            Row::new("waiting", UNAVAILABLE, Value::Fact(String::new())).with_help(RETRY_LIST),
-        ];
-        if id.is_empty() {
-            rows.push(
-                Row::new(
-                    TEMPORARY,
-                    "Temporary Pairing",
-                    Value::Switch(phones.may_pair(false)),
-                )
-                .with_help(TEMP_HELP),
-            );
-        }
+    if phones.waiting() && id.is_empty() {
+        let may_pair = Value::Switch(phones.may_pair(false));
         return Some(Page {
-            title: if id.is_empty() {
-                "Phone Control"
-            } else {
-                "Paired Devices"
-            }
-            .into(),
+            title: TITLE.into(),
             summary: UNAVAILABLE.into(),
-            rows,
+            rows: vec![
+                Row::new("waiting", UNAVAILABLE, Value::Fact(String::new())).with_help(RETRY_LIST),
+                Row::new(TEMPORARY, "Temporary Pairing", may_pair).with_help(TEMP_HELP),
+            ],
             ..Page::default()
         });
     }
@@ -89,50 +76,53 @@ fn page(phones: &Phones, id: &str) -> Option<Page> {
     if let Some(id) = id.strip_prefix(REMOVE) {
         return find(id).map(remove);
     }
-    match id {
-        "" => Some(first(phones)),
-        DEVICES => Some(devices(phones)),
-        _ => None,
-    }
+    id.is_empty().then(|| first(phones))
 }
 
 fn first(phones: &Phones) -> Page {
-    let count = phones.devices().count();
-    let devices = Value::Page {
-        id: DEVICES.into(),
-        summary: count.to_string(),
-    };
-    let mut page = Page {
-        title: "Phone Control".into(),
-        summary: match count {
-            0 => "No devices".into(),
-            1 => "1 device".into(),
-            _ => format!("{count} devices"),
-        },
-        rows: vec![
-            // The key Link leads here.
-            Row::new("pair", "Pair a Phone", Value::Fact("Lumo Remote".into()))
-                .with_help(HOW_TO_PAIR),
-            Row::new(DEVICES, "Paired Devices", devices)
-                .with_help("Phones, other remotes and AI assistants with a key for this TV."),
-            Row::new(
-                "assistants",
-                "AI Assistants",
-                Value::Switch(phones.takes_assistants()),
-            )
-            .with_help(
-                "Lets AI assistants look at this TV once they are paired. They only change \
-                 something if you allow it for each one.",
+    // A phone has nothing but Remove, so its row leads straight to that question.
+    let row = |phone: &Phone| {
+        let (page, summary, help) = match phone.rights {
+            #[cfg(feature = "bluetooth-setup")]
+            _ if phones.is_unfinished(&phone.id) => (REMOVE, UNFINISHED.0, UNFINISHED.1),
+            Rights::Control => (
+                REMOVE,
+                "Remove",
+                "It can do everything that a remote control can.",
             ),
-        ],
-        ..Page::default()
+            Rights::Assist { may_change: false } => (DEVICE, "Can look", "An AI assistant."),
+            Rights::Assist { may_change: true } => (DEVICE, "Can change", "An AI assistant."),
+        };
+        let page = Value::Page {
+            id: format!("{page}{}", phone.id),
+            summary: summary.into(),
+        };
+        Row::new(&phone.id, &phone.name, page).with_help(help)
+    };
+    let mut rows: Vec<_> = phones.devices().map(row).collect();
+    let summary = match rows.len() {
+        _ if phones.temporary() => "Until restart".into(),
+        0 => "No devices".into(),
+        1 => "1 device".into(),
+        count => format!("{count} devices"),
     };
     if phones.temporary() {
-        page.summary = "Until restart".into();
-        page.rows[0] =
-            Row::new("pair", "Temporary Pairing", Value::Fact(String::new())).with_help(TEMP_HELP);
+        let why = Row::new("pair", "Temporary Pairing", Value::Fact(String::new()));
+        rows.insert(0, why.with_help(TEMP_HELP));
     }
-    page
+    let assistants = Value::Switch(phones.takes_assistants());
+    rows.push(
+        Row::new("assistants", "AI Assistants", assistants).with_help(
+            "Lets AI assistants look at this TV once they are paired. They only change \
+             something if you allow it for each one.",
+        ),
+    );
+    Page {
+        title: TITLE.into(),
+        summary,
+        rows,
+        ..Page::default()
+    }
 }
 
 /// What a phone does not do that has never used its new key.
@@ -141,33 +131,6 @@ const UNFINISHED: (&str, &str) = (
     "Not finished",
     "This phone hasn’t finished its setup. If it doesn’t within a day, the new pairing is removed.",
 );
-
-fn devices(phones: &Phones) -> Page {
-    let row = |phone: &Phone| {
-        let (summary, help) = match phone.rights {
-            #[cfg(feature = "bluetooth-setup")]
-            _ if phones.is_unfinished(&phone.id) => UNFINISHED,
-            Rights::Control => ("", "It can do everything that a remote control can."),
-            Rights::Assist { may_change: false } => ("Can look", "An AI assistant."),
-            Rights::Assist { may_change: true } => ("Can change", "An AI assistant."),
-        };
-        let page = Value::Page {
-            id: format!("{DEVICE}{}", phone.id),
-            summary: summary.into(),
-        };
-        Row::new(&phone.id, &phone.name, page).with_help(help)
-    };
-    let mut rows: Vec<_> = phones.devices().map(row).collect();
-    if rows.is_empty() {
-        let none = Row::new("none", "No Devices", Value::Fact(String::new()));
-        rows.push(none.with_help(HOW_TO_PAIR));
-    }
-    Page {
-        title: "Paired Devices".into(),
-        rows,
-        ..Page::default()
-    }
-}
 
 fn device(phone: &Phone, takes_assistants: bool) -> Page {
     let mut rows = Vec::new();
@@ -232,7 +195,7 @@ fn choose(
             let id = device(page, REMOVE).ok_or(GONE)?;
             // If it is gone already, that is what the person wants.
             phones.remove(&id).map_err(|_| UNSAVED)?;
-            return Ok(vec![go(DEVICES)]);
+            return Ok(vec![go("")]);
         }
         _ => return Err("There is no such row any more."),
     };
@@ -293,8 +256,9 @@ mod tests {
         for id in &ids {
             menu.0.add(id, "Phone").unwrap();
         }
-        let rows = menu.page(DEVICES).unwrap().rows;
-        assert!(rows.iter().map(|row| &row.id).eq(&ids));
+        let rows = menu.page("").unwrap().rows;
+        assert!(rows[..MOST].iter().map(|row| &row.id).eq(&ids));
+        assert_eq!(rows.len(), MOST + 1, "only the switch is below them");
     }
 
     const DONE: Answer = Answer {
@@ -308,12 +272,10 @@ mod tests {
         let file = menu.1.path().join("phones.json");
         std::fs::create_dir(&file).unwrap();
         menu.0 = Phones::open(menu.1.folder(), |_| ());
-        for id in ["", DEVICES] {
-            let page = menu.page(id).unwrap();
-            assert_eq!(page.summary, UNAVAILABLE);
-            assert_eq!(page.rows[0].help, RETRY_LIST);
-            assert!(!page.rows.iter().any(|r| r.help == HOW_TO_PAIR));
-        }
+        let page = menu.page("").unwrap();
+        assert_eq!(page.summary, UNAVAILABLE);
+        assert_eq!(page.rows[0].help, RETRY_LIST);
+        assert_eq!(page.rows.len(), 2);
         assert!(!menu.0.may_pair(false));
         assert_eq!(menu.choose("", TEMPORARY, Choice::Switch(true)), DONE);
         assert!(menu.0.may_pair(false));
@@ -326,12 +288,10 @@ mod tests {
     fn the_first_page_counts_the_devices() {
         let mut menu = Menu::new("pages-first");
         assert_eq!(menu.page("").unwrap().summary, "No devices");
-        let none = &menu.page(DEVICES).unwrap().rows[0];
-        assert!(none.help.contains("Lumo Remote"), "{none:?}");
         for (count, summary) in [(1, "1 device"), (2, "2 devices")] {
             menu.0.add(&format!("app-{count}"), "Phone").unwrap();
             assert_eq!(menu.page("").unwrap().summary, summary);
-            assert_eq!(menu.rows(DEVICES).len(), count);
+            assert_eq!(menu.rows("").len(), count + 1);
         }
     }
 
@@ -340,12 +300,17 @@ mod tests {
         let mut menu = Menu::new("pages-allow");
         let key = menu.0.add_assistant("ai 1", "Helper").unwrap();
         menu.0.add("ai 2", "Phone").unwrap();
-        let rows = menu.rows(DEVICES);
+        let rows = menu.rows("");
         let expected = Value::Page {
             id: "device ai 1".into(),
             summary: "Can look".into(),
         };
         assert_eq!(rows[0], ("Helper".into(), expected));
+        let expected = Value::Page {
+            id: "remove ai 2".into(),
+            summary: "Remove".into(),
+        };
+        assert_eq!(rows[1], ("Phone".into(), expected));
         assert_eq!(menu.rows("device ai 1")[0].1, Value::Switch(false));
         assert_eq!(
             menu.rows("device ai 2").len(),
@@ -366,10 +331,10 @@ mod tests {
     fn the_owner_switches_all_assistants_off() {
         let mut menu = Menu::new("pages-off");
         menu.0.add_assistant("ai-1", "Helper").unwrap();
-        assert_eq!(menu.rows("")[2].1, Value::Switch(true));
+        assert_eq!(menu.rows("")[1].1, Value::Switch(true));
         let off = Choice::Switch(false);
         assert_eq!(menu.choose("", "assistants", off), DONE);
-        assert_eq!(menu.rows("")[2].1, Value::Switch(false));
+        assert_eq!(menu.rows("")[1].1, Value::Switch(false));
         assert!(!phones(&menu.1).takes_assistants(), "it is remembered");
         let row = &menu.page("device ai-1").unwrap().rows[0];
         assert_ne!(row.obstacle, "");
@@ -385,7 +350,7 @@ mod tests {
         let rows = menu.rows("remove app-1");
         assert_eq!(rows[0], ("Cancel".into(), Value::Leave));
         let answer = menu.choose("remove app-1", "remove", Choice::Action);
-        assert_eq!(answer.go.as_deref(), Some(DEVICES));
+        assert_eq!(answer.go.as_deref(), Some(""));
         assert_eq!(menu.0.find(&key), None);
         for page in [page, "remove app-1", "other"] {
             assert_eq!(menu.page(page), None, "{page}");

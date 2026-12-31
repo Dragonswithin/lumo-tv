@@ -420,7 +420,8 @@ fn first_pairing_offers_both_links_and_keeps_the_input_underneath() {
     let page = set.menu().unwrap().page(&set);
     assert_eq!(page.depth, 0);
     assert_eq!(page.focus, Some(0));
-    assert_eq!(page.rows[0].title, "Wi-Fi");
+    assert_eq!(page.title, "Add a Phone");
+    assert_eq!(page.rows[0].value, crate::view::Value::Page("Wi-Fi".into()));
     assert_eq!(page.rows[1].title, "Bluetooth");
     assert!(!page.rows[1].works);
     tap(&mut set, now, &[REAR_UP, REAR_INPUT]);
@@ -783,7 +784,11 @@ fn the_tv_warns_before_it_turns_off_and_any_key_keeps_it_on() {
 
 #[test]
 fn nothing_that_somebody_leaves_open_keeps_a_tv_without_a_picture_on() {
-    let name = [&[Key::Menu, Key::Up][..], &[Key::Ok, Key::Ok]].concat();
+    let name = [
+        &[Key::Menu, Key::Up, Key::Ok][..],
+        &[Key::Up, Key::Ok, Key::Ok],
+    ]
+    .concat();
     for open in [&[Key::Menu][..], &[Key::Input], &[Key::Size], &name] {
         let (mut tv, now) = tv();
         tap(&mut tv, now, open);

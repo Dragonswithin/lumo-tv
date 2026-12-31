@@ -17,7 +17,7 @@ fn start(devices: Vec<Device>) -> Person {
     let mut p = Person::new(1);
     p.tv.found(vec![&BLUETOOTH]);
     p.press(&[Key::Menu])
-        .open(&["System", "Bluetooth", "Bluetooth"]);
+        .open(&["System", "Keyboards & Controllers", "Bluetooth"]);
     p.tv.radio_news(News::State(State {
         devices,
         ..State::default()
@@ -29,9 +29,10 @@ fn start(devices: Vec<Device>) -> Person {
 fn only_an_installed_radio_has_a_switch_and_it_starts_off() {
     let mut p = Person::new(1);
     p.press(&[Key::Menu]).open(&["System"]);
-    assert!(p.page().rows.iter().all(|r| r.title != BLUETOOTH.title));
+    let title = "Keyboards & Controllers";
+    assert!(p.page().rows.iter().all(|r| r.title != title));
     p.tv.found(vec![&BLUETOOTH]);
-    p.open(&["Bluetooth"]);
+    p.open(&[title]);
     assert_eq!(p.page().rows.len(), 1);
     assert_eq!(p.row().value, Value::Switch(false));
     p.press(&[Key::Right]);
@@ -63,7 +64,7 @@ fn only_the_panel_receives_the_pairing_digits_and_cancel_returns_to_devices() {
     p.press(&[Key::Down]);
     assert_eq!(p.row().title, "Allow Older Pairing");
     p.press(&[Key::Back]);
-    assert_eq!(p.page().title, "Bluetooth");
+    assert_eq!(p.page().title, "Keyboards & Controllers");
     assert!(code(&p).is_none());
 }
 
@@ -167,7 +168,7 @@ fn interrupted_search_does_not_outlive_the_page_or_the_switch() {
     p.tv.radio_news(News::State(State::default()));
     p.press(&[Key::Back]);
     assert!(p.tv.radio_commands() == [Command::Cancel]);
-    p.open(&["Bluetooth"]);
+    p.open(&["Keyboards & Controllers"]);
     assert_eq!(p.page().about, "Bluetooth LE");
     assert!(p.tv.radio_commands().is_empty());
 
@@ -225,9 +226,12 @@ fn paired_phone_switch_is_independent_and_the_address_stays_private() {
     use crate::settings::general::{CONTROL_WITHOUT_WIFI, NETWORK, PHONE_CONTROL};
     let mut p = Person::new(1);
     p.tv.found(vec![&NETWORK, &PHONE_CONTROL, &BLUETOOTH]);
-    p.press(&[Key::Menu]).open(&["System", "Bluetooth"]);
-    p.press(&[Key::Down]);
-    assert_eq!(p.row().title, CONTROL_WITHOUT_WIFI.title);
+    p.press(&[Key::Menu])
+        .open(&["System", "Keyboards & Controllers"]);
+    let rows = p.page().rows;
+    assert!(rows.iter().all(|r| r.title != CONTROL_WITHOUT_WIFI.title));
+    p.press(&[Key::Back]).open(&["Phones"]);
+    p.go_to(CONTROL_WITHOUT_WIFI.title);
     assert!(!p.tv.remote_enabled());
     p.press(&[Key::Right]);
     assert!(p.tv.remote_enabled() && !p.tv.radio_enabled());
@@ -259,7 +263,6 @@ fn a_paired_controller_can_wake_without_network_or_input_devices() {
     tv.found(vec![&NETWORK, &PHONE_CONTROL, &BLUETOOTH]);
     assert!(tv.remote_enabled() && !tv.radio_enabled());
     assert!(tv.obstacle(&PHONE_CONTROL).is_none());
-    assert!(SetupRow::Pair.obstacle(&tv).is_some());
     assert!(matches!(tv.press(Key::On, now), Some(Order::Wake(_))));
     assert!(tv.remote_enabled());
     assert_eq!(tv.press(Key::Off, now), Some(Order::Sleep));

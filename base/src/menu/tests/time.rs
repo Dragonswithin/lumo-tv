@@ -11,7 +11,7 @@ fn person(settings: &str, time: Option<Duration>) -> Person {
     person.tv = Tv::new(Settings::read(settings), person.now);
     person.tv.tell_time(time, person.now);
     person.press(&[Key::Menu]).open(&["System"]);
-    person.open(&["Time"]);
+    person.open(&["Time & Language"]);
     person
 }
 
@@ -90,7 +90,8 @@ fn a_zone_is_chosen_in_two_steps_by_its_time() {
     assert_eq!(person.row().value, page("Pacific Time"));
     assert_eq!(person.page().about, "Thursday, December 24, 2026");
     person.press(&[Key::Back]);
-    assert_eq!(person.row().value, page("7:25 AM"));
+    assert_eq!(person.row().value, page("English"), "the clock is above it");
+    assert_eq!(person.page().clock, "7:25 AM");
     assert!(person.orders.is_empty());
 }
 
@@ -125,7 +126,7 @@ fn a_zone_can_be_chosen_before_the_tv_knows_the_time() {
     assert_eq!(person.row().value, page("Paris, Berlin, Madrid"));
     assert_eq!(person.page().about, "The TV does not know the time.");
     person.press(&[Key::Back]);
-    assert_eq!(person.row().value, page(""));
+    assert_eq!(person.row().value, page("English"));
 }
 
 #[test]

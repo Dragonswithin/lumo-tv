@@ -7,7 +7,7 @@ use lumo_line::desktop::{Found, Job, Outcome};
 fn on_page(found: Found) -> Person {
     let mut p = Person::new(1);
     p.tv.desktop_found(found);
-    p.press(&[Key::Menu]).open(&["System", "Desktop"]);
+    p.press(&[Key::Menu]).open(&["System", "Apps", "Desktop"]);
     p
 }
 
@@ -19,9 +19,9 @@ fn titles(p: &Person) -> Vec<String> {
 fn without_its_program_there_is_no_page_and_both_switches_start_off() {
     let mut p = Person::new(1);
     p.press(&[Key::Menu]).open(&["System"]);
-    assert!(p.page().rows.iter().all(|row| row.title != "Desktop"));
+    assert!(p.page().rows.iter().all(|row| row.title != "Apps"));
     p.tv.desktop_found(Found::ALL);
-    p.open(&["Desktop"]);
+    p.open(&["Apps", "Desktop"]);
     assert_eq!(p.row().title, INTERNET.title);
     assert_eq!(p.row().value, Value::Switch(false));
     p.press(&[Key::Down]);
@@ -106,7 +106,7 @@ fn deleting_what_somebody_keeps_needs_the_pin() {
         let page = ["Inputs", "Locked Inputs", "Choose a PIN"];
         p.press(&[Key::Menu]).open(&page).type_text("4711");
         p.press(&[Key::Back, Key::Back]);
-        p.open(&["System", "Desktop"]);
+        p.open(&["System", "Apps", "Desktop"]);
         p
     };
     let mut p = on_page();

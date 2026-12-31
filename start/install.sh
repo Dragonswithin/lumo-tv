@@ -383,7 +383,7 @@ trial "*) ;;
         esac
         # One way in would be too few for a TV that starts Lumo each time.
         own_login_works || stop "Lumo's own login on port $port does not work, so nothing has changed." \
-            'Is it on? The TV has a switch for it: System, Root Access.' \
+            'Is it on? The TV has a switch for it: System, About This TV, Root Access.' \
             "Bring the keys again: $0 $tv try"
         if [ "$signed" = yes ]; then
             on_tv "$installed approve-signed $trial" || stop 'Could not approve this trial. Check Base and the current startup choice.'
@@ -401,7 +401,7 @@ later lumo
         fi
         say 'The TV starts Lumo from now on.' \
             "Two logins work: your own, and Lumo's with ssh -p $port $tv" \
-            'The way back is in the menu: System, Original System.' \
+            'The way back is in the menu: System, About This TV, Original System.' \
             "It also works from here: $0 $tv original" ;;
     update)
         look

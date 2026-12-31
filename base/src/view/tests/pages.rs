@@ -622,7 +622,9 @@ fn setup_words_fit_in_all_languages() {
                 tv.release();
             };
             press(&mut tv, Key::Menu);
-            for title in ["System", "Set Up a Phone"] {
+            // Without Phone Control its page says why there is no phone to add.
+            let last = (disabled != Some(&PHONE_CONTROL)).then_some("Add a Phone");
+            for title in ["System", "Phones"].into_iter().chain(last) {
                 for _ in 0..32 {
                     let page = tv.menu().unwrap().page(&tv);
                     if page.row().unwrap().title == title {

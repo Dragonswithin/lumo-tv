@@ -18,7 +18,7 @@ the implementation. The emulator comparison below predates this service.
 
 ### Control without Wi-Fi
 
-Pair the phone over the home network first. In **Menu → System → Bluetooth**,
+Pair the phone over the home network first. In **Menu → System → Phones**,
 turn on **Control Without Wi-Fi**. It starts off. The input-device switch is
 independent. Keep Phone Control and Quick Start enabled to wake the TV by
 Bluetooth. After pairing, you can turn off Network. Phone Control then
@@ -257,19 +257,21 @@ typed. What somebody types is never logged, counted or shown to an assistant.
 
 ### Pairing a phone
 
-Open **Menu → System → Set Up a Phone**. With no remote, press
+Open **Menu → System → Phones → Add a Phone**. With no remote, press
 Input on the back, use Volume to reach Menu, then Input to open
-it. Use the same buttons to reach System and the setup page.
-Select a page title to go back. **Not Now** closes setup.
+it. Use the same buttons to reach System and the page. Select a page
+title to go back. A new TV begins with this page, and **Not Now**
+closes it there.
 
-* **Wi-Fi** opens the network list. If Network is off, turn it on
-  first. A TV already on the same network over Ethernet needs no
-  Wi-Fi change.
-* **Bluetooth** first pairing is a virtual setup exercise. On a TV,
-  complete pairing on the home network before using Bluetooth control.
-* **Pair a Phone** opens Phone Control. Turn it on there if needed.
-  Opening setup never changes these switches.
-* **Lost Phone** opens the list of paired devices directly.
+* **Use a Number** opens the network list. If Network is off, turn it
+  on first. A TV already on the same network needs no change here.
+* **Bluetooth**, only on the first page of a new TV, says that a first
+  pairing over Bluetooth is a virtual setup exercise. On a TV, complete
+  pairing on the home network before using Bluetooth control.
+
+If Phone Control is off, turn it on at the end of **Phones** first.
+Opening these pages never changes a switch. **Phones** also lists every
+paired device.
 
 On the home network, choose the TV in Lumo Remote and type the
 code that appears on the TV. A request lasts two minutes. Each of
@@ -303,11 +305,11 @@ assistants out.
 
 A successful read restores the stored phones without another PIN.
 A damaged record affects only that device when other records are
-readable. Phone Control and Paired Devices show **List unavailable**
+readable. **Phones** shows **List unavailable**
 during a read failure. Wait five seconds and open the page again.
 
 If control is needed while the file is unavailable, a viewer can
-turn on **Temporary Pairing** in Phone Control with the rear buttons.
+turn on **Temporary Pairing** in **Phones** with the rear buttons.
 Only phones can pair this way. A PIN is still required. Turning the
 switch off dismisses a pending code. The service leaves the list
 fixed during a PIN prompt. After a temporary pairing, only temporary
@@ -316,9 +318,9 @@ and returns on the next successful start.
 
 ### Replacing a lost phone
 
-In **Menu → System → Phone Control → Paired Devices**, select the
-lost phone, open **Remove** and choose **Remove** again. The first
-choice on the confirmation screen is **Cancel**. This leaves the TV
+In **Menu → System → Phones**, select the lost phone and choose
+**Remove**. The first choice on that page is **Cancel**. An assistant
+has a page of its own before that question. This leaves the TV
 name, certificate, network, other devices and settings alone. Another
 paired remote can also use the existing device removal action.
 

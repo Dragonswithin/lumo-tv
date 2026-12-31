@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Makes lumo-desktop.bin from an image of the desktop. The TV installs it from a USB drive with
-# System, Desktop in its menu.
+# System, Apps, Desktop in its menu.
 #
 #   desktop/package.sh IMAGE FOLDER
 #

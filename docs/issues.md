@@ -289,6 +289,7 @@ packages out of service. Keep the processor at 800 MHz. Follow the
 
 * Desktop browser window: it shows the address and title that the page view reports, checks only that an address begins with http or https, and its website code has had no security review.
 * Desktop browser downloads: the network process writes into Downloads itself, so a site that takes it over can change files there. A site can also start downloads without a question, up to the free space of Home.
+* Menu, System, Phones: Control Without Wi-Fi moved there from the Bluetooth page, which no assistant can read. An assistant that may change things now sees this switch and can choose it with keys.
 
 ## Before the first public release
 

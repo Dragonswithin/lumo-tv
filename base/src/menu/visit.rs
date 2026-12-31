@@ -28,6 +28,15 @@ pub(super) fn has_pages(part: &'static Setting) -> bool {
 }
 
 impl Place {
+    /// The programs whose page has a row here. That row tells how it goes with its program.
+    pub(super) fn programs(self, tv: &Tv) -> Vec<&'static Setting> {
+        let program = |entry| match entry {
+            Entry::Open(Self::Part(part)) => Some(part),
+            _ => None,
+        };
+        self.entries(tv).into_iter().filter_map(program).collect()
+    }
+
     /// The number of the page in `guests`, once somebody has opened it.
     pub(super) fn guest(self, tv: &Tv) -> Option<usize> {
         match self {
@@ -91,6 +100,10 @@ impl Entry {
     }
 }
 
+/// The row with the focus on a page: what it is, and its name if a program has one for it. The
+/// number of such a row can change.
+pub(crate) struct Focused(Option<(Entry, Option<String>)>);
+
 impl Menu {
     pub fn on_network(&self) -> bool {
         self.place() == Place::Part(&crate::settings::general::NETWORK)
@@ -104,31 +117,33 @@ impl Menu {
         let opening = self.opening.map(|(place, _)| place);
         let mut places = vec![self.place()];
         places.extend(opening);
-        if places[0] == Place::System {
-            // Each row there tells how it goes with a program.
-            places.extend(tv.parts().iter().map(|part| Place::Part(part)));
-        }
+        places.extend(self.place().programs(tv).into_iter().map(Place::Part));
         let numbers = places.iter().filter_map(|place| place.guest(tv));
         let runs = |number: &usize| runs(tv.guests().part(*number), tv);
         numbers.filter(runs).collect()
     }
 
-    /// The names of the rows with the focus, for `refocus`.
-    pub(crate) fn focused_ids(&self, tv: &Tv) -> Vec<Option<String>> {
-        let id = |(place, focus): &(Place, Option<usize>)| {
-            let entry = *place.entries(tv).get((*focus)?)?;
-            entry.id(tv).map(Into::into)
+    /// The rows with the focus, for `refocus`.
+    pub(crate) fn focused(&self, tv: &Tv) -> Vec<Focused> {
+        let row = |(place, focus): &(Place, Option<usize>)| {
+            let entry = focus.and_then(|focus| place.entries(tv).get(focus).copied());
+            Focused(entry.map(|entry| (entry, entry.id(tv).map(Into::into))))
         };
-        self.pages.iter().map(id).collect()
+        self.pages.iter().map(row).collect()
     }
 
-    /// Some pages are different now. The focus stays on the row with the same name, or else
-    /// in its place, see `top`. A page that its program does not have any more closes.
-    pub(crate) fn refocus(&mut self, ids: &[Option<String>], tv: &Tv) {
-        for ((place, focus), id) in self.pages.iter_mut().zip(ids) {
-            let Some(id) = id else { continue };
+    /// Some pages are different now. The focus stays on the same row, or else in its place, see
+    /// `top`. A page that its program does not have any more closes.
+    pub(crate) fn refocus(&mut self, rows: &[Focused], tv: &Tv) {
+        for ((place, focus), row) in self.pages.iter_mut().zip(rows) {
+            let Focused(Some((before, id))) = row else {
+                continue;
+            };
             let entries = place.entries(tv);
-            let same = entries.iter().position(|entry| entry.id(tv) == Some(id));
+            let same = entries.iter().position(|entry| match id {
+                Some(id) => entry.id(tv) == Some(id),
+                None => entry == before,
+            });
             *focus = same.or(*focus);
         }
         let is_gone = |place: Place| {

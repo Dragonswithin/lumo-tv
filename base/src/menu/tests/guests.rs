@@ -164,7 +164,9 @@ fn the_login_has_its_switch_itself() {
         Some(lines)
     });
     person.tv.found(vec![&ROOT_ACCESS]);
-    person.press(&[Key::Menu]).open(&["System"]);
+    person
+        .press(&[Key::Menu])
+        .open(&["System", "About This TV"]);
     person.go_to("Root Access");
     assert_eq!(person.row().value, Value::Page("1 key".into()));
     person.press(&[Key::Ok]);
@@ -395,7 +397,7 @@ fn nobody_asks_the_cast_receiver_for_pages() {
     // `Radio::answer` fails if somebody asks for another program than the network.
     person
         .press(&[Key::Menu])
-        .open(&["System", "Google Chromecast"]);
+        .open(&["System", "Apps", "Google Chromecast"]);
     let own = crate::settings::cast::ALL.map(|setting| setting.title);
     assert_eq!(titles(&person), own);
     person.wait(5000).press(&[Key::Back]);

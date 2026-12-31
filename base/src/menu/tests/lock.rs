@@ -101,7 +101,12 @@ fn another_pin_keeps_the_locks_and_none_opens_all() {
 #[test]
 fn a_reset_in_the_menu_needs_the_pin() {
     let mut person = owner();
-    let reset = ["System", "Reset to Factory Settings", "Reset"];
+    let reset = [
+        "System",
+        "About This TV",
+        "Reset to Factory Settings",
+        "Reset",
+    ];
     person.press(&[Key::Exit, Key::Menu]).open(&reset);
     assert_eq!(person.orders, []);
     person.type_text("4711");

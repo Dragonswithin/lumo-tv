@@ -7,7 +7,11 @@
 //!
 //! Each of Lumo's other programs has a page that begins with its switch. All that follows
 //! comes from the program itself, see `visit`. The pages in `WITHOUT_SWITCH` come from it as a
-//! whole. The time zones are in `time`, and `date` has what sets the clock by hand.
+//! whole. The page of `PHONE_CONTROL` is about phones and has more than that, and its switch is
+//! the last row. The time zones are in `time`, and `date` has what sets the clock by hand.
+//!
+//! System is short: what belongs together has one row there. Programs without a row of their own
+//! are under Apps, so a new one is never missing.
 #[cfg(feature = "bluetooth-setup")]
 use super::code::CodeRow;
 use super::date::{self, Draft, Unit};
@@ -24,8 +28,9 @@ use crate::look::tuner;
 use crate::settings::calibration::{COLOR_NAMES, COLORS, POINTS, WHITE};
 use crate::settings::cast;
 use crate::settings::general::{
-    AUTO_POWER_OFF, BLUETOOTH, FULL_COLOR, HIDE_INPUT, LANGUAGE, PHONE_CONTROL, POWER_INDICATOR,
-    POWER_MODE, ROOT_ACCESS, SLEEP_TIMER, SOFTWARE_UPDATE, VOLUME_CONTROL_DISPLAY,
+    AUTO_POWER_OFF, BLUETOOTH, CONTROL_WITHOUT_WIFI, FULL_COLOR, HIDE_INPUT, LANGUAGE, NETWORK,
+    PHONE_CONTROL, POWER_INDICATOR, POWER_MODE, ROOT_ACCESS, SLEEP_TIMER, SOFTWARE_UPDATE,
+    VOLUME_CONTROL_DISPLAY,
 };
 use crate::settings::picture::{
     AUTO_BRIGHTNESS, AUTOMATIC_MODE, BACKLIGHT, BLACK_DETAIL, BLOCK_NOISE, BRIGHTNESS,
@@ -48,7 +53,16 @@ use crate::view::{Row, Value};
 use std::borrow::Cow;
 
 /// The programs behind these pages are always on or have a switch of their own.
-const WITHOUT_SWITCH: [&crate::settings::Setting; 2] = [&ROOT_ACCESS, &SOFTWARE_UPDATE];
+const WITHOUT_SWITCH: [&Setting; 2] = [&ROOT_ACCESS, &SOFTWARE_UPDATE];
+
+/// The programs with a row in System or About This TV. All others are under Apps.
+const APART: [&Setting; 5] = [
+    &NETWORK,
+    &PHONE_CONTROL,
+    &BLUETOOTH,
+    &SOFTWARE_UPDATE,
+    &ROOT_ACCESS,
+];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Place {
@@ -74,10 +88,14 @@ pub(super) enum Place {
     Inputs,
     Input(Input),
     System,
-    Setup,
-    /// The code for a first pairing over Bluetooth.
-    #[cfg(feature = "bluetooth-setup")]
-    Code,
+    Apps,
+    Power,
+    /// How a new phone gets to this TV, see `setup`. On a new TV this is the `first` page, and
+    /// no other one is behind it.
+    AddPhone {
+        first: bool,
+    },
+    /// The language, and all about the time.
     Time,
     /// The parts of the world, and the time zones in one of `PARTS`.
     Parts,
@@ -182,14 +200,17 @@ impl Place {
             Self::Inputs => "Inputs",
             Self::Input(input) => return input.to_string(),
             Self::System => "System",
-            Self::Setup => "Set Up a Phone",
-            #[cfg(feature = "bluetooth-setup")]
-            Self::Code => "Bluetooth",
-            Self::Time => "Time",
+            Self::Apps => "Apps",
+            Self::Power => "Power",
+            Self::AddPhone { .. } => "Add a Phone",
+            Self::Time => "Time & Language",
             Self::Parts => TIME_ZONE.title,
             Self::Zones(part) => return language::place(PARTS[part].name).into(),
             Self::Date(_) => "Set the Clock",
             Self::DateValues(_, unit) => unit.title(),
+            // Their switches have other names, which phones and assistants know.
+            Self::Part(setting) if *setting == PHONE_CONTROL => "Phones",
+            Self::Part(setting) if *setting == BLUETOOTH => "Keyboards & Controllers",
             Self::Part(setting) => setting.title,
             Self::Radio(sheet) => sheet.title(),
             Self::Desktop(sheet) => sheet.title(),
@@ -205,7 +226,7 @@ impl Place {
             Self::Audible(_) => "Do You Hear It?",
             Self::Original => "Original System",
             Self::Reset => "Reset This TV?",
-            Self::About => "System Information",
+            Self::About => "About This TV",
             Self::Values(setting, _) => setting.title,
         };
         language::tell(title)
@@ -215,9 +236,8 @@ impl Place {
     pub(super) fn about(self, tv: &Tv) -> String {
         match self {
             Self::Main | Self::Advice => tv.about_input(false),
-            Self::Setup => language::say("Volume moves. Input selects.").into(),
-            #[cfg(feature = "bluetooth-setup")]
-            Self::Code => language::say("Volume moves. Input selects.").into(),
+            // Whoever comes here through the menu knows the keys, and needs the name of the TV.
+            Self::AddPhone { first: true } => language::say("Volume moves. Input selects.").into(),
             Self::Radio(sheet) => sheet.about(tv),
             Self::Part(setting) if *setting == BLUETOOTH => radio::about(tv),
             Self::Part(_) | Self::Guest(_) => {
@@ -231,6 +251,9 @@ impl Place {
             Self::Sound
             | Self::Equalizer
             | Self::System
+            | Self::Apps
+            | Self::Power
+            | Self::AddPhone { first: false }
             | Self::Parts
             | Self::Zones(_)
             | Self::Terms
@@ -357,31 +380,35 @@ impl Place {
                     .chain(rows)
                     .collect()
             }
-            Self::Setup => SetupRow::entries(),
-            #[cfg(feature = "bluetooth-setup")]
-            Self::Code => CodeRow::entries(tv),
+            Self::AddPhone { first } => SetupRow::entries(first, tv),
             Self::System => {
-                let parts = tv.parts().iter().map(|part| Open(Self::Part(part)));
-                let mut entries: Vec<_> = parts.collect();
-                if tv.parts().contains(&&PHONE_CONTROL) {
-                    entries.push(Open(Self::Setup));
-                }
-                let desktop = Open(Self::Desktop(desktop::Sheet::Main));
-                entries.extend(tv.desktop().has_program.then_some(desktop));
-                entries.extend([
-                    Entry::TvName,
-                    Setting(&LANGUAGE),
-                    Open(Self::Time),
-                    Setting(&POWER_MODE),
-                    Setting(&AUTO_POWER_OFF),
-                    Setting(&POWER_INDICATOR),
-                    Entry::Restart,
-                ]);
-                entries.extend(tv.has_original().then_some(Open(Self::Original)));
-                entries.extend([Open(Self::Reset), Open(Self::About)]);
+                let parts = [&NETWORK, &PHONE_CONTROL, &BLUETOOTH].into_iter();
+                let mut entries: Vec<_> = parts.filter_map(|part| program(part, tv)).collect();
+                let has_apps = !Self::Apps.entries(tv).is_empty();
+                entries.extend(has_apps.then_some(Open(Self::Apps)));
+                entries.extend([Open(Self::Time), Open(Self::Power)]);
+                entries.extend(program(&SOFTWARE_UPDATE, tv));
+                entries.push(Open(Self::About));
                 entries
             }
+            Self::Apps => {
+                let parts = tv.parts().iter().filter(|part| !APART.contains(part));
+                let desktop = Open(Self::Desktop(desktop::Sheet::Main));
+                let desktop = tv.desktop().has_program.then_some(desktop);
+                parts
+                    .map(|part| Open(Self::Part(part)))
+                    .chain(desktop)
+                    .collect()
+            }
+            Self::Power => vec![
+                Setting(&POWER_MODE),
+                Setting(&AUTO_POWER_OFF),
+                Setting(&POWER_INDICATOR),
+                Entry::Restart,
+            ],
+            // The language comes first, for somebody who cannot read the others.
             Self::Time => vec![
+                Setting(&LANGUAGE),
                 Setting(&AUTOMATIC_TIME),
                 Open(Self::Parts),
                 Setting(&DAYLIGHT_SAVINGS),
@@ -396,9 +423,14 @@ impl Place {
             Self::Part(setting) if *setting == BLUETOOTH => {
                 let mut rows = vec![Setting(setting)];
                 radio::devices(tv, &mut rows);
-                if tv.parts().contains(&&PHONE_CONTROL) {
-                    rows.push(Setting(&crate::settings::general::CONTROL_WITHOUT_WIFI));
-                }
+                rows
+            }
+            Self::Part(setting) if *setting == PHONE_CONTROL => {
+                let mut rows = vec![Open(Self::AddPhone { first: false })];
+                rows.extend(self.guest_rows(tv).unwrap_or_default());
+                let has_radio = tv.parts().contains(&&BLUETOOTH);
+                rows.extend(has_radio.then_some(Setting(&CONTROL_WITHOUT_WIFI)));
+                rows.push(Setting(setting));
                 rows
             }
             Self::Part(setting) => {
@@ -428,7 +460,18 @@ impl Place {
                 vec![Entry::Leave, Entry::OriginalOnce, Entry::OriginalForGood]
             }
             Self::Reset => vec![Entry::Leave, Entry::ResetEverything],
-            Self::About => vec![Entry::Version, Entry::Resolution, Entry::SoundFormat],
+            Self::About => {
+                let mut entries = vec![
+                    Entry::TvName,
+                    Entry::Version,
+                    Entry::Resolution,
+                    Entry::SoundFormat,
+                ];
+                entries.extend(program(&ROOT_ACCESS, tv));
+                entries.extend(tv.has_original().then_some(Open(Self::Original)));
+                entries.push(Open(Self::Reset));
+                entries
+            }
             Self::Values(setting, input) => {
                 let (lowest, highest) = tv.settings().limits(setting);
                 let value = |value| Entry::Value(setting, input, value);
@@ -450,10 +493,16 @@ impl Place {
                 let chosen = draft.value(unit);
                 draft.values(unit).position(|known| known == chosen)
             }
+            // Without Phone Control nothing else works there, so its switch is what they need.
+            Self::Part(setting) if *setting == PHONE_CONTROL => {
+                let is_off = tv.value(setting) == 0;
+                Some(if is_off {
+                    self.entries(tv).len() - 1
+                } else {
+                    0
+                })
+            }
             // The first row switches the program off, and nobody should do so by accident.
-            // Keep the input switch selected while it is off, even if
-            // an independent phone switch appears just below it.
-            Self::Part(s) if *s == BLUETOOTH && tv.value(s) == 0 => Some(0),
             Self::Part(_) => Some(usize::from(self.entries(tv).len() > 1)),
             _ => None,
         };
@@ -571,7 +620,12 @@ impl Entry {
             Self::Code(row) => row.obstacle(tv),
             Self::Radio(action) => action.obstacle(tv),
             Self::Desktop(action) => action.obstacle(tv),
+            // A phone can come without a network, and Add a Phone leads to one.
+            Self::Open(Place::Part(setting)) if *setting == PHONE_CONTROL => None,
             Self::Open(Place::Part(setting)) => tv.obstacle(setting),
+            Self::Open(Place::AddPhone { .. }) if tv.value(&PHONE_CONTROL) == 0 => {
+                Some("Phone Control is off. Turn it on first.")
+            }
             Self::Setting(setting, _) => tv.obstacle(setting),
             Self::Open(Place::Date(_)) | Self::SetClock(_) => date::obstacle(tv),
             Self::Open(Place::Size) => tv.obstacle(SIZE[0]),
@@ -632,14 +686,18 @@ impl Entry {
             Self::Code(row) => return row.help(tv).into(),
             Self::Radio(action) => action.help(tv),
             Self::Desktop(action) => action.help(tv),
-            Self::Open(Place::Setup) => {
-                "Connect a phone or remove a lost one using the buttons on the TV."
+            Self::Open(Place::AddPhone { .. }) => "Connects a phone with Lumo Remote to this TV.",
+            Self::Open(Place::Part(setting)) if *setting == PHONE_CONTROL => {
+                "Add a phone, remove a lost one, and choose who else may control the TV."
             }
             Self::Open(Place::Part(setting)) => setting.help,
+            Self::Open(Place::Apps) => "What Lumo adds to the TV. Each one has its own switch.",
+            Self::Open(Place::Power) => "How the TV goes on and off, its light, and a restart.",
+            Self::Open(Place::About) => "The name of the TV, its version, and how to reset it.",
             Self::Open(Place::Desktop(_)) => {
                 "Install or remove Desktop, and choose what its browser may reach."
             }
-            Self::Open(Place::Time) => "What time it is, and how the TV shows it.",
+            Self::Open(Place::Time) => "The language of the TV, its time zone and its clock.",
             Self::Open(Place::Parts) => TIME_ZONE.help,
             Self::Open(Place::Zones(part)) => PARTS[part].about,
             Self::Open(Place::Date(_)) => "The date and the time, by hand.",
@@ -779,8 +837,12 @@ impl Place {
                     count => count.to_string(),
                 }
             }
-            // Without a zone there is no time, so that is what the page is for first.
-            Self::Time if tv.value(&TIME_ZONE) != 0 => tv.clock(),
+            Self::Power => word(&POWER_MODE, tv.input(), tv.value(&POWER_MODE), tv),
+            // Without a zone there is no time, so that is what the page is for first. The time
+            // itself is above every page.
+            Self::Time if tv.value(&TIME_ZONE) != 0 => {
+                word(&LANGUAGE, tv.input(), tv.value(&LANGUAGE), tv)
+            }
             Self::Time | Self::Parts => {
                 let zone = tv.value(&TIME_ZONE);
                 word(&TIME_ZONE, tv.input(), zone, tv)
@@ -821,6 +883,12 @@ impl Place {
             _ => &[],
         }
     }
+}
+
+/// The row for the page of this program, if it is on this TV.
+fn program(part: &'static Setting, tv: &Tv) -> Option<Entry> {
+    let is_there = tv.parts().contains(&part);
+    is_there.then_some(Entry::Open(Place::Part(part)))
 }
 
 /// The word for a value, in the language of the screen.

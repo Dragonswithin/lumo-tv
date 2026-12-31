@@ -13,8 +13,7 @@ verification on that TV.
 ## What stays with the owner
 
 - **Being paired.** An assistant is paired like a phone, with the number that the TV
-  shows. It is in the list under Menu, System, Phone Control, Paired Devices, and can be
-  removed there.
+  shows. It is in the list under Menu, System, Phones, and can be removed there.
 - **Changing anything.** A new assistant only looks. The switch "Can Change Things" on its
   page in that list allows more, and takes it back.
 - **All of it.** The switch "AI Assistants" keeps every assistant out. The TV works the same

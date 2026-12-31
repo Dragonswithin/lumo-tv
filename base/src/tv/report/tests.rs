@@ -281,8 +281,10 @@ fn a_key_counts_only_on_the_screen_that_it_is_for() {
 fn each_key_of_the_keyboard_is_a_screen_of_its_own() {
     let mut assistant = Assistant::new("");
     assistant.press(&["menu"]).unwrap();
-    assistant.go_to("System");
-    assistant.press(&["ok"]).unwrap();
+    for page in ["System", "About This TV"] {
+        assistant.go_to(page);
+        assistant.press(&["ok"]).unwrap();
+    }
     assistant.go_to("Name of the TV");
     assistant.press(&["ok"]).unwrap();
     let mut marks = vec![assistant.screen()["mark"].clone()];
@@ -336,7 +338,7 @@ fn an_assistant_turns_extras_on_and_off() {
     }
     // The keys of the menu do the same.
     assistant.press(&["menu"]).unwrap();
-    for title in ["System", cast::GOOGLE_TERMS.title] {
+    for title in ["System", "Apps", cast::GOOGLE_TERMS.title] {
         assistant.go_to(title);
         assistant.press(&["ok"]).unwrap();
     }
@@ -357,7 +359,7 @@ fn an_assistant_does_what_a_person_can() {
     assert_eq!(assistant.tv.answer(everything, assistant.now).1, reset);
     // The same in the menu, with its last step.
     assistant.press(&["menu"]).unwrap();
-    for title in ["System", "Reset to Factory Settings"] {
+    for title in ["System", "About This TV", "Reset to Factory Settings"] {
         assistant.go_to(title);
         assistant.press(&["ok"]).unwrap();
     }
@@ -370,8 +372,10 @@ fn an_assistant_does_what_a_person_can() {
 fn an_assistant_types_a_name() {
     let mut assistant = Assistant::new("");
     assistant.press(&["menu"]).unwrap();
-    assistant.go_to("System");
-    assistant.press(&["ok"]).unwrap();
+    for page in ["System", "About This TV"] {
+        assistant.go_to(page);
+        assistant.press(&["ok"]).unwrap();
+    }
     assistant.go_to("Name of the TV");
     assistant.press(&["ok"]).unwrap();
     let keyboard = assistant.screen()["keyboard"].clone();
@@ -393,8 +397,10 @@ fn hid_edits_stay_local_and_escape_cancels() {
     use crate::hid::Event;
     let mut a = Assistant::new("");
     a.press(&["menu"]).unwrap();
-    a.go_to("System");
-    a.press(&["ok"]).unwrap();
+    for page in ["System", "About This TV"] {
+        a.go_to(page);
+        a.press(&["ok"]).unwrap();
+    }
     a.go_to("Name of the TV");
     a.press(&["ok"]).unwrap();
     let name = a.tv.settings().tv_name().to_owned();

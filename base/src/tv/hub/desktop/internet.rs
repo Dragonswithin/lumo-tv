@@ -24,7 +24,7 @@ pub(super) fn page() -> Page {
             (
                 "later",
                 "Not Now",
-                "The browser stays offline. You can change that later in the menu, under System and Desktop.",
+                "The browser stays offline. You can change that later in the menu, under System, Apps and Desktop.",
             ),
             (
                 "allow",

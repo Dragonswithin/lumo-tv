@@ -36,7 +36,7 @@ The card stays hidden while no desktop is installed. No release has the program
   desktop, at most once in a visit, with **Not Now** selected. The page waits
   and opens by itself after a yes. The question says that websites are riskier
   on this TV than on a current computer, because its Linux is from 2013.
-- In the TV's menu, **System → Desktop** has a switch for **Internet** and one
+- In the TV's menu, **System → Apps → Desktop** has a switch for **Internet** and one
   for **Home Network**. Only that page can open the home network. Turning the
   Internet off turns both off.
 - The same page [installs, updates and removes](#installing-updating-and-removing)
@@ -138,7 +138,7 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
 
 ## Installing, updating and removing
 
-All of this is in the TV's menu under **System → Desktop**. It works only while
+All of this is in the TV's menu under **System → Apps → Desktop**. It works only while
 no desktop is open. The work belongs to the TV and not to the page, so everybody
 can leave the menu. A message says how it ended.
 

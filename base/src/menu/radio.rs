@@ -50,7 +50,7 @@ impl Menu {
         if self
             .pages
             .last()
-            .is_some_and(|(place, _)| *place == Place::Code)
+            .is_some_and(|(place, _)| matches!(place, Place::AddPhone { .. }))
         {
             return true;
         }

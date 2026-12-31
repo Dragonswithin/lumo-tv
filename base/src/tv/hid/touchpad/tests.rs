@@ -330,7 +330,7 @@ fn pairing_pin_and_editor_screens_reject_pointer_actions() {
 
     let mut tv = menu(now);
     tv.found(vec![&BLUETOOTH]);
-    for row in ["System", "Bluetooth"] {
+    for row in ["System", "Keyboards & Controllers"] {
         let page = tv.menu().unwrap().page(&tv);
         let index = page.rows.iter().position(|item| item.title == row).unwrap();
         for _ in 0..index {

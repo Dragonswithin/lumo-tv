@@ -94,6 +94,38 @@ Time
 Hora
 Heure
 
+Time & Language
+Hora e idioma
+Heure et langue
+
+The language of the TV, its time zone and its clock.
+El idioma de la TV, su zona horaria y su reloj.
+La langue de la TV, son fuseau horaire et son horloge.
+
+Apps
+=
+Applis
+
+What Lumo adds to the TV. Each one has its own switch.
+Lo que Lumo añade a la TV. Cada parte tiene su propio interruptor.
+Ce que Lumo ajoute à la TV. Chaque partie a son propre interrupteur.
+
+Power
+Encendido
+Alimentation
+
+How the TV goes on and off, its light, and a restart.
+Cómo se enciende y se apaga la TV, su luz y el reinicio.
+Comment la TV s’allume et s’éteint, son voyant et le redémarrage.
+
+About This TV
+Acerca de esta TV
+À propos de la TV
+
+The name of the TV, its version, and how to reset it.
+El nombre de la TV, su versión y cómo restablecerla.
+Le nom de la TV, sa version et comment la réinitialiser.
+
 Time Zone
 Zona
 Fuseau
@@ -149,10 +181,6 @@ Système d’origine
 Reset This TV?
 ¿Restablecer la TV?
 Réinitialiser la TV ?
-
-System Information
-Datos del sistema
-Infos système
 
 Reset to Factory Settings
 Restablecer la TV
@@ -585,10 +613,6 @@ Ferme le menu.
 This part of Lumo does not answer at the moment.
 Esta parte de Lumo no responde en este momento.
 Cette partie de Lumo ne répond pas pour le moment.
-
-What time it is, and how the TV shows it.
-Qué hora es y cómo la muestra la TV.
-L’heure, et comment la TV l’affiche.
 
 The date and the time, by hand.
 La fecha y la hora, a mano.
@@ -2380,10 +2404,6 @@ No devices
 Ninguno
 Aucun
 
-No Devices
-Ningún dispositivo
-Aucun appareil
-
 1 device
 1 dispositivo
 1 appareil
@@ -2396,13 +2416,49 @@ Lumo Remote
 =
 =
 
-Set Up a Phone
-Configurar un móvil
-Configurer un téléphone
-
 Volume moves. Input selects.
 Volumen mueve. Input elige.
 Volume déplace. Input valide.
+
+Add a Phone
+Añadir un teléfono
+Ajouter un téléphone
+
+Connects a phone with Lumo Remote to this TV.
+Conecta con esta TV un teléfono que tenga Lumo Remote.
+Connecte à cette TV un téléphone qui a Lumo Remote.
+
+Use a Number
+Usar un número
+Par numéro
+
+Put the TV on your phone’s network here. Then choose it in Lumo Remote and type the number that it shows.
+Conecte aquí la TV a la red del teléfono. Luego elíjala en Lumo Remote y escriba el número que muestra.
+Mettez ici la TV sur le réseau du téléphone. Choisissez-la dans Lumo Remote et tapez le numéro affiché.
+
+Can’t scan? Put the TV on your phone’s network here. Then choose it in Lumo Remote and type the number it shows.
+¿No puede escanear? Conecte aquí la TV a la red del teléfono, elíjala en Lumo Remote y escriba el número que muestra.
+Pas de scan ? Mettez ici la TV sur le réseau du téléphone, choisissez-la dans Lumo Remote et tapez le numéro.
+
+Closes this page. You find it again under System and Phones.
+Cierra esta página. La encontrará de nuevo en Sistema, Teléfonos.
+Ferme cette page. Vous la retrouverez dans Système, Téléphones.
+
+Phones
+Teléfonos
+Téléphones
+
+Add a phone, remove a lost one, and choose who else may control the TV.
+Añada un teléfono, quite uno perdido y elija quién más puede controlar la TV.
+Ajoutez un téléphone, retirez-en un perdu et choisissez qui d’autre peut contrôler la TV.
+
+Phone Control is off. Turn it on first.
+Control por teléfono está desactivado. Actívelo primero.
+Contrôle par téléphone est désactivé. Activez-le d’abord.
+
+Keyboards & Controllers
+Teclados y mandos
+Claviers et manettes
 
 Bluetooth
 Bluetooth
@@ -2412,18 +2468,6 @@ Virtual only
 Solo virtual
 Virtuel
 
-Lost Phone
-Móvil perdido
-Téléphone perdu
-
-Connect a phone or remove a lost one using the buttons on the TV.
-Conecte un móvil o quite uno perdido con los botones de la TV.
-Utilisez les boutons de la TV pour associer un téléphone ou retirer un appareil perdu.
-
-Join the same network as your phone. Already connected by cable or Wi-Fi? Choose Pair a Phone.
-Use la misma red que el móvil. Si ya tiene cable o Wi-Fi, elija Vincular.
-Utilisez le réseau du téléphone. Si la TV est connectée, choisissez Associer.
-
 Bluetooth pairing is available only in the virtual setup. Use Wi-Fi or Ethernet on this TV.
 Bluetooth solo funciona en la prueba virtual. Use Wi-Fi o Ethernet en esta TV.
 Le Bluetooth est réservé au test virtuel. Utilisez le Wi-Fi ou Ethernet sur cette TV.
@@ -2432,37 +2476,9 @@ Network is missing. The TV inputs still work.
 Falta el programa de red. Las entradas funcionan.
 Le programme réseau est absent. Les entrées restent disponibles.
 
-Open Pair a Phone to turn on Phone Control first.
-Abra Vincular para activar el control por teléfono.
-Ouvrez Associer pour activer le contrôle par téléphone.
-
 Open Network to turn it on. Then choose Wi-Fi.
 Abra Red para activarla. Luego elija Wi-Fi.
 Activez le réseau dans Réseau, puis choisissez Wi-Fi.
-
-Open Phone Control to turn it on.
-Abra Control por teléfono para activarlo.
-Ouvrez Contrôle par téléphone pour l’activer.
-
-Choose this TV in Lumo Remote. Type the number shown here into your phone.
-Elija esta TV en Lumo Remote. Escriba en el móvil el número que aparece aquí.
-Choisissez cette TV dans Lumo Remote. Tapez le numéro affiché ici sur le téléphone.
-
-Choose the lost phone and confirm Remove. Come back here to pair another phone.
-Elija el móvil perdido y confirme Quitar. Vuelva aquí para vincular otro.
-Sélectionnez le téléphone perdu et confirmez le retrait. Revenez ici pour en associer un autre.
-
-Close setup. You can open it again under System.
-Cierre la configuración. Puede volver a abrirla en Sistema.
-Fermez la configuration. Vous la retrouverez dans Système.
-
-Pair a Phone
-Vincular
-Associer
-
-Open Lumo Remote on a phone in the same network and choose this TV. The phone asks for a number, which this screen shows.
-Abra Lumo Remote en un teléfono de la misma red y elija esta TV. El teléfono pide un número, que aparece en esta pantalla.
-Ouvrez Lumo Remote sur un téléphone du même réseau et choisissez cette TV. Il demande un nombre, que cet écran affiche.
 
 List unavailable
 Lista no disponible
@@ -2483,14 +2499,6 @@ Jusqu’au redémarrage
 Your saved list stays on the TV. If you pair now, only temporary phones will work until the TV restarts.
 La TV conserva su lista. Si vincula ahora, solo funcionarán los teléfonos temporales hasta que reinicie la TV.
 La TV conserve votre liste. Si vous associez maintenant, seuls les téléphones temporaires marcheront jusqu’à son redémarrage.
-
-Paired Devices
-Vinculados
-Appareils associés
-
-Phones, other remotes and AI assistants with a key for this TV.
-Teléfonos, otros controles y asistentes de IA con una clave para esta TV.
-Téléphones, autres télécommandes et assistants IA avec une clé pour cette TV.
 
 AI Assistants
 Asistentes de IA
@@ -3440,9 +3448,9 @@ A page needs the Internet
 Una página necesita internet
 Une page a besoin d’Internet
 
-The browser stays offline. You can change that later in the menu, under System and Desktop.
-El navegador sigue sin conexión. Puede cambiarlo después en el menú, en Sistema y Escritorio.
-Le navigateur reste hors ligne. Vous pourrez changer cela dans le menu, sous Système et Bureau.
+The browser stays offline. You can change that later in the menu, under System, Apps and Desktop.
+El navegador sigue sin conexión. Puede cambiarlo después en el menú, en Sistema, Apps y Escritorio.
+Le navigateur reste hors ligne. Vous pourrez changer cela dans le menu, sous Système, Applis et Bureau.
 
 Allow Internet
 Permitir internet
@@ -3644,9 +3652,9 @@ Desktop can’t be deleted now. Restart the TV and try again.
 El escritorio no se puede borrar ahora. Reinicie la TV e inténtelo de nuevo.
 Le bureau ne peut pas être supprimé maintenant. Redémarrez la TV et réessayez.
 
-Desktop is for another version of Lumo TV. Update it in the menu under System.
-El escritorio es para otra versión de Lumo TV. Actualícelo en el menú, en Sistema.
-Le bureau est pour une autre version de Lumo TV. Mettez-le à jour dans le menu, sous Système.
+Desktop is for another version of Lumo TV. Update it in the menu under System and Apps.
+El escritorio es para otra versión de Lumo TV. Actualícelo en el menú, en Sistema, Apps.
+Le bureau est pour une autre version de Lumo TV. Mettez-le à jour dans le menu, sous Système, Applis.
 
 The new Desktop didn’t start. The one before is back.
 El escritorio nuevo no se inició. Ha vuelto el anterior.
@@ -3758,6 +3766,10 @@ Show Code
 Mostrar código
 Afficher le code
 
+Scan the Code
+Escanee el código
+Scannez le code
+
 Close
 Cerrar
 Fermer
@@ -3826,21 +3838,9 @@ Too many devices are paired. Remove one first.
 Hay demasiados dispositivos vinculados. Quite uno primero.
 Trop d’appareils sont associés. Retirez-en un d’abord.
 
-Phone Control is off.
-Control por teléfono está desactivado.
-Contrôle par téléphone est désactivé.
-
-Phone Control is off. Turn it on under System first.
-Control por teléfono está desactivado. Actívelo primero en Sistema.
-Contrôle par téléphone est désactivé. Activez-le d’abord dans Système.
-
 Bluetooth isn’t installed on this TV.
 Bluetooth no está instalado en esta TV.
 Le Bluetooth n’est pas installé sur cette TV.
-
-No Wi-Fi? Your phone can scan a code on the TV instead.
-¿Sin Wi-Fi? Su móvil puede escanear un código en la TV.
-Pas de Wi-Fi ? Votre téléphone peut scanner un code sur la TV.
 
 Not finished
 Sin terminar

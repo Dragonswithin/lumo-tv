@@ -61,10 +61,10 @@ rear keys. It runs the actual Phone Control service with its own
 disposable identity. No physical Wi-Fi or Bluetooth device participates.
 
 1. Begin on HDMI-1 at volume 20. Use the rear buttons, reject
-   Bluetooth on the ordinary setup page, choose Pair a Phone,
+   Bluetooth on the page Add a Phone,
    dismiss a code and confirm that it fails. Pair over the test
    network with a new code. Use the phone to leave.
-2. Using only the rear buttons, open Lost Phone and cancel a removal.
+2. Using only the rear buttons, open Phones and cancel a removal.
    The phone can still read the current app. Repeat, confirm Remove
    and check that the phone now receives a pairing requirement.
 3. Hand setup to the virtual display. The TV advertises the Lumo
@@ -85,8 +85,9 @@ timing and a real Wi-Fi association remain to be checked.
 
 **No release has this.** It is behind the Cargo feature `bluetooth-setup`
 of Base and Phone Control, which is off. A phone and a TV that have no
-network pair with a QR code: **Menu → System → Set Up a Phone →
-Bluetooth → Show Code**. The contract, `docs/bluetooth-setup.md` of
+network pair with a QR code: **Menu → System → Phones → Add a Phone**
+shows it at once. A new TV begins with that page and shows the code
+after **Show Code**, because only a key press may do that. The contract, `docs/bluetooth-setup.md` of
 Lumo Remote, says what the code holds and what each side sends.
 
 | Part | What it does |
@@ -99,7 +100,7 @@ Lumo Remote, says what the code holds and what each side sends.
   phone finishes. Then the key is saved, then Control Without Wi-Fi, and
   only after both the phone hears that it is paired. In any other case
   the switch is as before.
-- A new key that no phone has used is **Not finished** in Paired Devices.
+- A new key that no phone has used is **Not finished** in Phones.
   It goes away after 24 hours of running time. An earlier key of the same
   phone works until the new one has been used.
 - Only a fresh press of a button on the TV or in Lumo Remote shows a code

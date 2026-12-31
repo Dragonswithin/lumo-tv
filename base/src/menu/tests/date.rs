@@ -13,7 +13,9 @@ fn person(settings: &str, time: Option<Duration>) -> Person {
     let mut person = Person::new(1);
     person.tv = Tv::new(Settings::read(settings), person.now);
     person.tv.tell_time(time, person.now);
-    person.press(&[Key::Menu]).open(&["System", "Time"]);
+    person
+        .press(&[Key::Menu])
+        .open(&["System", "Time & Language"]);
     person.go_to("Set the Clock");
     person
 }
@@ -49,7 +51,10 @@ fn only_a_person_who_wants_to_can_set_the_clock() {
             let mut person = person(settings, time);
             assert!(!person.row().works);
             assert_eq!(person.page().help, why);
-            assert_eq!(person.press(&[Key::Ok, Key::Right]).page().title, "Time");
+            assert_eq!(
+                person.press(&[Key::Ok, Key::Right]).page().title,
+                "Time & Language"
+            );
         }
     }
     // A phone can end it while the page is open.

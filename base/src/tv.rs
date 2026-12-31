@@ -383,10 +383,10 @@ impl Tv {
             return;
         }
         let mut menu = self.menu.take();
-        let ids = menu.as_ref().map(|menu| menu.focused_ids(self));
+        let rows = menu.as_ref().map(|menu| menu.focused(self));
         let answer = self.guests.hear(reply, now);
-        if let (Some(menu), Some(ids)) = (&mut menu, ids) {
-            menu.refocus(&ids, self);
+        if let (Some(menu), Some(rows)) = (&mut menu, rows) {
+            menu.refocus(&rows, self);
             if let Some(id) = answer.as_ref().and_then(|answer| answer.go.as_deref()) {
                 menu.go(reply.ask.part, id, self, now);
             }

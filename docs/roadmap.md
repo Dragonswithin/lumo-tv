@@ -676,7 +676,7 @@ off as needed and see who may use it. It accepts only keys, never a password.
 
 | Question | Answer |
 | --- | --- |
-| Where is it? | In the menu: System, Root Access. The remote is enough to use it. |
+| Where is it? | In the menu: System, About This TV, Root Access. The remote is enough to use it. |
 | What does off mean? | The login stops, opens no port and stays off after a restart. The saved keys are kept. |
 | How does it come back? | With the same switch, without a network or a computer. |
 | Who may log in? | The page names each computer with a saved key and can remove it. |

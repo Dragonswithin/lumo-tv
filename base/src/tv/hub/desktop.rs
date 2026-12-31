@@ -108,7 +108,7 @@ fn words(why: Why) -> &'static str {
         Why::DidNotStart => "Desktop didn’t start. Try opening it again.",
         Why::Crashed => "Desktop closed unexpectedly.",
         Why::OtherVersion => {
-            "Desktop is for another version of Lumo TV. Update it in the menu under System."
+            "Desktop is for another version of Lumo TV. Update it in the menu under System and Apps."
         }
         Why::UpdateFailed => "The new Desktop didn’t start. The one before is back.",
         Why::LoopBusy | Why::Other => "Desktop can’t open now. Restart the TV and try again.",

@@ -120,7 +120,7 @@ impl Room {
         }
     }
 
-    /// Show Code, on the page where it is.
+    /// Show Code, the first row of the page.
     fn show(&mut self) {
         self.press(&[CHOOSE]);
         self.tv(|tv, _| tv.lab_radio(Some([0xc1, 2, 3, 4, 5, 6])));
@@ -131,7 +131,6 @@ impl Room {
     fn with_code(name: &str) -> Self {
         let mut room = Self::new(name);
         room.tv(|tv, now| tv.offer_phone_setup(now));
-        room.press(&[DOWN, CHOOSE]);
         room.show();
         room
     }
@@ -358,11 +357,12 @@ fn an_expired_a_closed_and_a_used_code_are_blocked() {
     assert_eq!(room.prove(&mut link, NEW), "BLOCKED");
     assert!(link.ended);
     let mut room = Room::with_code("setup-closed");
-    room.press(&[CHOOSE]);
+    room.press(&[Key::Back]);
     let mut link = room.link();
     assert_eq!(room.prove(&mut link, NEW), "BLOCKED");
     // A photo of the last code while the next one is there.
     let old = room.secret;
+    room.tv(|tv, now| tv.offer_phone_setup(now));
     room.show();
     let new = std::mem::replace(&mut room.secret, old);
     assert_ne!(new, old);

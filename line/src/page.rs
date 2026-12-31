@@ -38,8 +38,9 @@ use std::fmt;
 /// A program that does not know it yet answers `failed`, and Base takes the empty page then.
 pub const NETWORK_DROPS: &str = "drops ";
 
-/// More rows are left out. Nobody would go through them with the arrows.
-const MOST_ROWS: usize = 100;
+/// More rows are left out. Nobody would go through them with the arrows. A full list of paired
+/// devices has 100, and a few others are on the same page.
+const MOST_ROWS: usize = 104;
 /// In letters. The menu has no room for more.
 pub(crate) const LONGEST_TITLE: usize = 64;
 const LONGEST_HELP: usize = 240;

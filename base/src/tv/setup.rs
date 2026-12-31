@@ -5,7 +5,7 @@
 //! No release has this module, see the feature `bluetooth-setup`. The contract with the app
 //! is `docs/bluetooth-setup.md` of Lumo Remote. Three programs work together:
 //!
-//! - This one has the page `menu::code`, draws the code and the question with `view::setup`,
+//! - This one has the page `menu::setup`, draws the code and the question with `view::setup`,
 //!   keeps the time, and turns Bluetooth on for as long as this takes. It does so in memory
 //!   only. The switch `Control Without Wi-Fi` changes with the end of a pairing and never
 //!   before.
@@ -401,9 +401,7 @@ impl Tv {
                 self.release();
                 self.touchpad.clear();
                 self.pointer.hide();
-                if let Some(menu) = &mut self.menu {
-                    menu.focus_code();
-                }
+                self.focus_setup();
                 ASKING
             }
             Report::State => match &mut self.setup.stage {
@@ -430,6 +428,7 @@ impl Tv {
                         self.setup.linger = Some(now + LINGER);
                     }
                     self.setup.forget(Some(message));
+                    self.focus_setup();
                 }
                 GONE
             }
@@ -481,6 +480,21 @@ impl Tv {
 
     /// Let the time pass, and end what a person cannot see any more.
     pub(super) fn pass_setup(&mut self, now: Instant) {
+        let asked = self.setup_step() == Step::Question;
+        self.advance_setup(now);
+        if asked && self.setup_step() != Step::Question {
+            self.focus_setup();
+        }
+    }
+
+    /// The first row says how it ended, or changes nothing.
+    fn focus_setup(&mut self) {
+        if let Some(menu) = &mut self.menu {
+            menu.focus_code();
+        }
+    }
+
+    fn advance_setup(&mut self, now: Instant) {
         self.setup.linger.take_if(|until| *until <= now);
         if !self.setup.is_open() {
             return;
@@ -572,7 +586,10 @@ impl Tv {
                 self.setup.close(None);
                 self.setup.start(now);
             }
-            Stage::Question { .. } => self.setup.close(Some(UNFINISHED)),
+            Stage::Question { .. } => {
+                self.setup.close(Some(UNFINISHED));
+                self.focus_setup();
+            }
             Stage::Closed | Stage::Starting { .. } | Stage::Allowed { .. } => {}
         }
     }
