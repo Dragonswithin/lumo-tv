@@ -94,7 +94,7 @@ fn the_website_of_a_service_is_there_before_the_installation() {
     let mut p = on_page(vec![]);
     p.open(&["Install From USB"]);
     work(&mut p, &["usb-look"], found("tele", "1", SERVICE), vec![]);
-    let expected = [("Opens", "tv.example.test"), ("May Reach", "Everything")];
+    let expected = [("Opens", "tv.example.test"), ("May Reach", "Internet")];
     assert_eq!(facts(&p)[3..], expected.map(|(a, b)| (a.into(), b.into())));
 }
 

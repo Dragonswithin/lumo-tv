@@ -44,6 +44,9 @@ enum { UI, WEB, NET, ROLES };
 #define TV_UI_UID 26183
 #define DESKTOP_UI_UID 26189
 #define DESKTOP_HOME_GID 7349
+// The network process instead, when an app opens the website of somebody else. lumo-net lets this user
+// reach public addresses and the name servers, and nothing at home (net/src/going.rs).
+#define WEBSITE_UID 26204
 #ifndef UI_UID
 #ifdef LUMO_DESKTOP
 #define UI_UID DESKTOP_UI_UID

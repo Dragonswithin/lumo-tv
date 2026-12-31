@@ -315,9 +315,12 @@ On such a website:
 - The page itself stays with the host of its address, also after a redirect. Frames inside it, such as
   players, may come from other hosts, always with https. New windows, downloads, dialogs and
   permissions are refused as in every app.
+- It reaches public addresses only, not the TV itself and no device at home. `lumo-net` has a
+  [rule in the kernel](../net/src/going.rs) for that. So an app can't open the website of a server at
+  home this way. Such an app brings its own pages, as Litefin and Immich Lite do.
 - The arrows move the focus, unless the page does that itself. Back goes back on the website and
   closes the app on its first page. Exit always closes it.
-- The app's own page appears if the website has no address, a wrong certificate or no answer, or if it
+- The app's own page appears if the website has no public address, a wrong certificate or no answer, or if it
   leads to another host at once. A server that accepts and then says nothing takes 10 to 20 s.
 - The website hears `LumoTV/1` at the end of the browser's name, and never the name of another one.
 - Films play as in the other apps. Protected films don't, see [protected films](../docs/drm.md).

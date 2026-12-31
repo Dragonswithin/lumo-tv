@@ -418,8 +418,8 @@ is hidden if either count is unavailable.
 `touch /data/lumo-net/firewall-off`. That and deleting it take up to a minute. **Reset to Factory
 Settings** turns it on again.
 
-The same table limits [what the users of Lumo Desktop may send](../net/src/going.rs). Everybody else
-on the TV may send anything.
+The same table limits [what these users may send](../net/src/going.rs). Everybody else on the TV may
+send anything.
 
 | User | What it may send |
 | --- | --- |
@@ -427,6 +427,7 @@ on the TV may send anything.
 | 26200 (relay for the internet) | TCP to public addresses outside the home |
 | 26201 (relay with the home) | The same, and TCP to other devices at home |
 | 26202 (search for names) | Port 53 of the name servers that the TV uses |
+| 26204 (the website that a [web app](../web/README.md#install-an-app-from-a-usb-drive) opens) | As 26200 and 26202 |
 
 These rules are on every TV, with or without the desktop, and also while **Firewall** is off. `lumo-net`
 loads them before any interface has an address. The kernel exchanges the whole table in one step, and it

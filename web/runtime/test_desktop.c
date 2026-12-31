@@ -46,6 +46,11 @@ static int inspect(const char *exe, char *const args[], char *const env[]) {
         }
     }
     int online = networking && child_role == NET;
+    int last = 0;
+    while (args[last + 1])
+        last++;
+    if (child_role == NET)
+        assert(!strcmp(args[last], !online ? "n" : *service ? "website" : "http"));
     assert(offline == !online && resolver == online && certs == online);
 #ifdef LUMO_DESKTOP
     assert(profile == (child_role == UI) && downloads == (child_role == UI));
@@ -111,13 +116,17 @@ int main(void) {
     pid_t parent = getpid();
     for (networking = 0; networking <= 1; networking++)
         for (child_role = UI; child_role < ROLES; child_role++) {
-            pid_t child = fork();
-            assert(child >= 0);
-            if (!child)
-                _exit(sandbox(child_role, STDIN_FILENO, STDOUT_FILENO, parent));
-            int status;
-            assert(waitpid(child, &status, 0) == child && WIFEXITED(status) &&
-                   WEXITSTATUS(status) == 0);
+            for (int site = 0; site <= networking; site++) {
+                pid_t child = fork();
+                assert(child >= 0);
+                if (!child) {
+                    assert(!site || service_learn("https://tv.example.test/"));
+                    _exit(sandbox(child_role, STDIN_FILENO, STDOUT_FILENO, parent));
+                }
+                int status;
+                assert(waitpid(child, &status, 0) == child && WIFEXITED(status) &&
+                       WEXITSTATUS(status) == 0);
+            }
         }
     return 0;
 }
