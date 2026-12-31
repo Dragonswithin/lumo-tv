@@ -420,6 +420,13 @@ open films also played in the Web Engine's version on a computer, but opening th
 the TV about 40 s or more by estimate. Pluto TV ended with an error there, and it isn't known
 yet whether its films are protected.
 
+**Handing over a single film** is the owner's idea for services with open and protected films.
+The service's page runs in the Web Engine, and only a protected film opens in the original's
+browser. The original already started its apps with an address, so this can work if a service's
+page there opens directly at a film. Not known yet: whether it does, how long the change takes
+in both directions, and whether the Web Engine notices a protected film before it fails. Sign-ins
+would be separate. Measure this with the first service that runs in both.
+
 **A fresh installation must keep these parts,** as the owner decided. An installation deletes
 nothing by itself, but `clean now` does, and [its list](../start/src/clean.rs) doesn't name
 them yet. The browser, its libraries and what it uses as its identity stay in their places, and
