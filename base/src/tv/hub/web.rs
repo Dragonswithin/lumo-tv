@@ -475,10 +475,10 @@ impl Tv {
         true
     }
 
+    /// The engine's viewer decides which apps have something to go back to. A page can't send this.
     pub fn web_back_inside(&mut self, ticket: u64, available: bool) {
         if let Some(web) = self.hub.as_mut().and_then(|v| v.web.as_mut())
             && web.ticket == ticket
-            && matches!(web.id.as_str(), "litefin" | "immich-lite")
         {
             web.back_inside = available;
         }
@@ -946,8 +946,8 @@ mod tests {
         let mut t = tv(
             now,
             Some(&[App {
-                id: "litefin".into(),
-                name: "Litefin".into(),
+                id: "service".into(),
+                name: "A service".into(),
                 enabled: true,
                 online: true,
                 saved_login: false,
