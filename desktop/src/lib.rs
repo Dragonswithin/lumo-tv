@@ -23,6 +23,8 @@ mod input;
 #[cfg(feature = "install")]
 pub mod install;
 #[cfg(feature = "inside")]
+mod keymap;
+#[cfg(feature = "inside")]
 mod layer;
 pub mod network;
 mod offline;
@@ -36,6 +38,8 @@ pub mod session;
 pub mod stages;
 pub mod store;
 mod trouble;
+#[cfg(feature = "inside")]
+mod typing;
 pub use trouble::Trouble;
 pub mod visit;
 #[cfg(feature = "inside")]

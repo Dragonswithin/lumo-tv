@@ -55,6 +55,8 @@ struct Run {
     is_unsaved: bool,
     /// A page needs the Internet, and nobody has seen the question yet.
     wants_internet: bool,
+    /// Of the phones that type into it.
+    visits: typing::Visits,
 }
 
 /// What the desktop's program has to do now.
@@ -153,6 +155,7 @@ impl Tv {
             received: 0,
             is_unsaved: false,
             wants_internet: false,
+            visits: typing::Visits::default(),
         });
         self.ask_about_internet(now);
     }
@@ -302,4 +305,5 @@ mod repair;
 pub(super) mod sheet;
 #[cfg(test)]
 mod tests;
+mod typing;
 mod work;

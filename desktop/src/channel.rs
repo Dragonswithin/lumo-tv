@@ -9,7 +9,8 @@
 //! The count ASKED is no frame: a program in the desktop asks for the browser. It can come
 //! between any two frames, has nothing after it and needs no +.
 //! Reports of the keyboard and the mouse never wait for a helper that is too busy to read
-//! them. What it has no room for is lost, and it then lets go of all keys first.
+//! them. What it has no room for is lost, and it then lets go of all keys first. Only what
+//! somebody types on a phone waits here, and then everything after it does too, in its order.
 //! The owner answers over the seat socket: OPEN and then marker W with the new window's
 //! socket, or SHOW for the window that is there.
 //! Any I/O or validation error terminates the session.
@@ -17,6 +18,10 @@
 use crate::{Bridge, request::Requests, window::Window};
 use crate::{HEIGHT, Input, Rect, WIDTH, invalid};
 use lumo_line::desktop::{receive_file, send_file};
+#[cfg(feature = "inside")]
+use lumo_line::typing::Stroke;
+use lumo_line::typing::Typed;
+use std::collections::VecDeque;
 use std::fs::File;
 use std::io::{self, Read, Result, Write};
 use std::os::fd::{AsFd, AsRawFd};
@@ -34,6 +39,10 @@ const ASKED: u32 = u32::MAX;
 const CANCEL: u32 = 4;
 const OPEN: u32 = 9;
 const SHOW: u32 = 10;
+const CHAR: u32 = 11;
+const STROKE: u32 = 12;
+/// Reports that can wait behind a text, more than Base has at a time.
+const ROOM: usize = 4096;
 
 fn number(stream: &mut &UnixStream) -> Result<u32> {
     let mut raw = [0; 4];
@@ -125,6 +134,7 @@ pub fn serve(mut stream: &UnixStream, mut bridge: Bridge) -> Result<()> {
                     y: b as i32,
                 })?,
                 CANCEL => bridge.input(Input::Cancel)?,
+                CHAR | STROKE => bridge.typed(typed(op, a, b)?)?,
                 6 => {
                     bridge.input(Input::Cancel)?;
                     bridge.wire.sync()?;
@@ -169,6 +179,8 @@ pub struct Sender {
     failed: bool,
     /// The helper has missed a report and still has to let go of all keys.
     lost: bool,
+    /// Typed on a phone, and whatever came after it.
+    waiting: VecDeque<[u8; 12]>,
     hidden: Arc<AtomicBool>,
     stream: UnixStream,
 }
@@ -201,6 +213,7 @@ impl<'s> Control<'s> {
             keys: Sender {
                 failed: false,
                 lost: false,
+                waiting: VecDeque::new(),
                 stream: keys,
                 hidden: hidden.clone(),
             },
@@ -236,6 +249,18 @@ impl<'s> Control<'s> {
         Err(invalid("missing desktop stop marker"))
     }
 }
+#[cfg(feature = "inside")]
+fn typed(op: u32, a: u32, b: u32) -> Result<Typed> {
+    let known = match (op, b) {
+        (CHAR, 0) => Typed::char(a),
+        (STROKE, _) => match (a.try_into(), b.try_into()) {
+            (Ok(code), Ok(mods)) => Stroke::new(code, mods).map(Typed::Stroke),
+            _ => None,
+        },
+        _ => None,
+    };
+    known.ok_or_else(|| invalid("bad typing"))
+}
 fn words(op: u32, a: i32, b: i32) -> [u8; 12] {
     let mut bytes = [0; 12];
     bytes[..4].copy_from_slice(&op.to_ne_bytes());
@@ -265,28 +290,65 @@ impl Sender {
             Input::Cancel => (CANCEL, 0, 0),
             _ => return Ok(()),
         };
+        if event == Input::Cancel {
+            // The TV has taken the keys. What it has sent before is not for later.
+            self.waiting.clear();
+        }
         self.catch_up()?;
-        self.lost = self.lost || !self.offer(op, a, b)?;
+        if !self.waiting.is_empty() {
+            self.keep(words(op, a, b));
+            return Ok(());
+        }
+        self.lost = self.lost || !self.offer(words(op, a, b))?;
         Ok(())
     }
-    /// Whether a report was lost. `catch_up` has to run again soon then, also without
-    /// another report: the lost one can be the release of a key.
-    pub fn has_lost(&self) -> bool {
-        self.lost
+    /// From a phone, which has already heard that it is done. So this waits for room.
+    pub fn typed(&mut self, typed: Typed) -> Result<()> {
+        if self.hidden.load(Ordering::Acquire) {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        let words = match typed {
+            Typed::Char(char) => words(CHAR, u32::from(char) as i32, 0),
+            Typed::Stroke(stroke) => words(STROKE, stroke.code().into(), stroke.mods().into()),
+        };
+        self.catch_up()?;
+        if self.lost || !self.waiting.is_empty() || !self.offer(words)? {
+            self.keep(words);
+        }
+        Ok(())
     }
-    /// Lets go of all keys if a report was lost and there is room again.
+    fn keep(&mut self, words: [u8; 12]) {
+        if self.waiting.len() < ROOM {
+            self.waiting.push_back(words);
+        } else {
+            self.waiting.clear();
+            self.lost = true;
+        }
+    }
+    /// Whether something was lost or waits. `catch_up` has to run again soon then, also
+    /// without another report: the lost one can be the release of a key.
+    pub fn is_behind(&self) -> bool {
+        self.lost || !self.waiting.is_empty()
+    }
+    /// If there is room again, lets go of all keys after a loss and sends what waits.
     pub fn catch_up(&mut self) -> Result<()> {
-        if self.lost && !self.hidden.load(Ordering::Acquire) {
-            self.lost = !self.offer(CANCEL, 0, 0)?;
+        if self.hidden.load(Ordering::Acquire) {
+            return Ok(());
+        }
+        self.lost = self.lost && !self.offer(words(CANCEL, 0, 0))?;
+        while !self.lost
+            && let Some(&words) = self.waiting.front()
+            && self.offer(words)?
+        {
+            self.waiting.pop_front();
         }
         Ok(())
     }
     /// False if there is no room now. A stream socket takes twelve bytes whole or not at all.
-    fn offer(&mut self, op: u32, a: i32, b: i32) -> Result<bool> {
+    fn offer(&mut self, bytes: [u8; 12]) -> Result<bool> {
         if self.failed {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
-        let bytes = words(op, a, b);
         // SAFETY: the kernel reads only this array during the call.
         let sent = unsafe {
             libc::send(
@@ -334,6 +396,7 @@ impl Sender {
         self.query(7)
     }
     pub fn release(&mut self) -> Result<()> {
+        self.waiting.clear();
         if self.query(6)? != 1 {
             return Err(invalid("no seat release"));
         }
@@ -529,19 +592,20 @@ mod tests {
         let mut keys = Sender {
             failed: false,
             lost: false,
+            waiting: VecDeque::new(),
             hidden: Arc::default(),
             stream,
         };
         let press = Input::Key { code: 30, value: 1 };
         let mut sent = 0;
-        while !keys.has_lost() {
+        while !keys.is_behind() {
             keys.input(press)?;
             sent += 1;
         }
         // Still no room, and no error that would end the desktop.
         keys.input(Input::Key { code: 30, value: 0 })?;
         keys.catch_up()?;
-        assert!(keys.has_lost());
+        assert!(keys.is_behind());
         let mut read = |count: usize| -> Result<Vec<u8>> {
             let mut bytes = vec![0; 12 * count];
             helper.read_exact(&mut bytes)?;
@@ -549,10 +613,58 @@ mod tests {
         };
         assert_eq!(read(sent - 1)?, words(1, 30, 1).repeat(sent - 1));
         keys.input(press)?;
-        assert!(!keys.has_lost());
+        assert!(!keys.is_behind());
         assert_eq!(read(2)?, [words(CANCEL, 0, 0), words(1, 30, 1)].concat());
         drop(helper);
         assert!(keys.input(press).is_err(), "nobody is there any more");
+        Ok(())
+    }
+
+    #[test]
+    fn a_text_waits_for_a_busy_helper_and_a_click_waits_behind_it() -> Result<()> {
+        let (stream, mut helper) = UnixStream::pair()?;
+        let mut keys = Sender {
+            failed: false,
+            lost: false,
+            waiting: VecDeque::new(),
+            hidden: Arc::default(),
+            stream,
+        };
+        let mut chars = ('a'..='z').cycle();
+        let mut sent = Vec::new();
+        while keys.waiting.len() < 20 {
+            let char = chars.next().unwrap();
+            keys.typed(Typed::Char(char))?;
+            sent.extend(words(CHAR, char as i32, 0));
+        }
+        keys.input(Input::Key {
+            code: 272,
+            value: 1,
+        })?;
+        keys.typed(Typed::Stroke(Stroke::named("TAB", 0).unwrap()))?;
+        sent.extend([words(1, 272, 1), words(STROKE, 15, 0)].concat());
+        assert!(keys.is_behind() && !keys.lost);
+        let mut read = vec![0; sent.len()];
+        let half = sent.len() / 24 * 12;
+        helper.read_exact(&mut read[..half])?;
+        keys.catch_up()?;
+        assert!(!keys.is_behind());
+        helper.read_exact(&mut read[half..])?;
+        assert_eq!(read, sent);
+        for (op, a, b) in [
+            (CHAR, 10, 0),
+            (CHAR, 97, 1),
+            (STROKE, 14, 3),
+            (STROKE, 1 << 16, 0),
+        ] {
+            assert!(typed(op, a, b).is_err());
+        }
+        // The TV takes the keys, and nothing is typed into what comes next.
+        while !keys.is_behind() {
+            keys.typed(Typed::Char('x'))?;
+        }
+        keys.input(Input::Cancel)?;
+        assert!(keys.waiting.is_empty() && keys.lost);
         Ok(())
     }
 
@@ -565,6 +677,7 @@ mod tests {
             hidden: Arc::default(),
             failed: false,
             lost: false,
+            waiting: VecDeque::new(),
         };
         assert_eq!(
             keys.release().unwrap_err().kind(),

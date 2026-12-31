@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::time::Instant;
 
+pub(crate) mod keyboard;
 pub(crate) mod library;
 pub(crate) mod pointer;
 
@@ -51,6 +52,8 @@ pub struct Interface {
     pub pace: mcp::Pace,
     /// Recent touchpad requests across both transports. Only their times.
     pub pointers: VecDeque<Instant>,
+    /// The same for typing into the desktop.
+    pub keyboards: VecDeque<Instant>,
     pub(crate) library: library::Visits,
     pub device: Device,
 }
@@ -118,6 +121,9 @@ impl Interface {
         }
         if path == pointer::PATH {
             return Delivery::Now(pointer::answer(self, request, now));
+        }
+        if path == keyboard::PATH {
+            return Delivery::Now(keyboard::answer(self, request, now));
         }
         if path == library::PATH {
             return Delivery::Now(library::answer(self, request, query, now, radio));

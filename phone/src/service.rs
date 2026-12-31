@@ -129,6 +129,7 @@ pub fn run(options: Options) -> Result<()> {
         setup: crate::setup::Setup::new(identity.certificate()),
         pace: Default::default(),
         pointers: Default::default(),
+        keyboards: Default::default(),
         library: Default::default(),
         device,
     };

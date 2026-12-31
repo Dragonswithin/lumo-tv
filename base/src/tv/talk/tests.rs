@@ -98,6 +98,7 @@ fn only_orders_that_change_nothing_leave_the_screen_alone() {
         "quick-connect",
         "volume-target",
         "pointer",
+        "keyboard",
         "pointer-counts",
         "owner-trial-v1",
         "input",
@@ -201,6 +202,24 @@ fn pointer_read_is_quiet_and_bad_batches_have_no_effect() {
             json!({"pointer-counts":{"moves":1,"travel":21,"frames":0,"gap_us":0,"held":false,"timeouts":0,"release_ms":0,"median_us":0,"p95_us":0}})
         ))
     );
+}
+
+#[test]
+fn a_keyboard_without_a_desktop_is_not_there_and_no_refusal_repeats_a_text() {
+    let mut p = Program::new("");
+    let get = json!({"order":"keyboard"});
+    assert_eq!(p.ask(get), Ok(Some(json!({"keyboard":false}))));
+    for bad in [
+        json!({"order":"keyboard","batch":"1 1 S 6 secret"}),
+        json!({"order":"keyboard","batch":"1 1 S 5 secret"}),
+        json!({"order":"keyboard","batch":7}),
+        json!({"order":"keyboard","batch":"1 1 S 6 secret","other":true}),
+    ] {
+        assert!(!only_asks(&bad.to_string()));
+        let (lines, order) = p.tv.answer(&bad.to_string(), p.now);
+        assert!(order.is_none() && lines.len() == 1);
+        assert!(lines[0].contains("failed") && !lines[0].contains("secret"));
+    }
 }
 
 #[test]

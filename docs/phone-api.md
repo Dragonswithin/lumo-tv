@@ -215,6 +215,46 @@ requests are the same. In the desktop the touchpad is a mouse:
 
 An older TV answers `false` while the desktop is in front.
 
+### Typing in Lumo Desktop
+
+A paired controller types with `/lumo/keyboard`, over Wi-Fi or Bluetooth. An
+assistant or an unpaired phone can't use it. `GET` returns `ITEM.VERSION` equal
+to 1 and `ITEM.AVAILABLE`, which is true exactly while
+[the touchpad works in the desktop](#the-touchpad-in-lumo-desktop).
+`URI_NOT_FOUND` means that the TV doesn't have this. Everywhere else on the TV,
+keys and text go through `/key_command/` as before.
+
+Send a `PUT` of at most 1,024 bytes with `VERSION` 1, a random unsigned 32-bit
+`VISIT` for each opening of the keyboard, a positive `SEQ` starting at 1 and an
+array `EVENTS` of 1 to 32 entries. The TV does all of them in order or none.
+
+| `T` | Other fields | Action |
+| --- | --- | --- |
+| `S` | `TEXT` | Type 1 to 256 Unicode characters, whatever keyboard layout the desktop has. No control characters. |
+| `K` | `KEY`, optional `MODS` | Press and release one key. `MODS` is an array of `CTRL`, `ALT`, `SHIFT` and `SUPER`, each at most once. |
+
+`KEY` is one of these names:
+
+- With or without `MODS`: `ESC`, `TAB`, `ENTER`, `BACKSPACE`, `DELETE`, `INSERT`,
+  `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN`, `UP`, `DOWN`, `LEFT`, `RIGHT`, `SPACE`,
+  `SUPER` and `F1` to `F12`.
+- Only with `CTRL`, `ALT` or `SUPER`: `A` to `Z`, `0` to `9`, `MINUS` and `EQUAL`.
+  Plain characters are text.
+
+`INVALID_PARAMETER` answers a wrong request. It also answers `CTRL` and `ALT`
+together with a function key, `BACKSPACE` or `HOME`, because these end or leave a
+desktop. `FAILURE` means that the desktop isn't in front, and `BUSY` that too much
+is waiting or that more than 60 requests came in a second.
+
+Until the desktop ends, the TV remembers the last `SEQ` of the last eight visits.
+It answers a repeated batch with success and doesn't type it again. A long text
+appears at about 480 characters per second, and what somebody does after it
+waits for it. If a menu opens meanwhile, the rest is dropped.
+
+Typing counts as using the TV. If the TV is about to turn off by itself, a batch
+with only keys just keeps it on, like a key of a keyboard. A batch with text is
+typed. What somebody types is never logged, counted or shown to an assistant.
+
 ### Pairing a phone
 
 Open **Menu → System → Set Up a Phone**. With no remote, press

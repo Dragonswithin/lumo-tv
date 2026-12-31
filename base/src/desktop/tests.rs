@@ -206,14 +206,14 @@ fn it_only_hears_what_is_new() {
 fn it_lets_go_of_the_keys_when_the_tv_takes_them_back() {
     let (mut owner, program) = linked(7);
     let press = Input::Key { code: 30, value: 1 };
-    owner.pass_on(vec![press]).unwrap();
+    owner.pass_on(vec![Ask::Input(press)]).unwrap();
     assert!(asked(&program).is_none(), "it doesn't have the keys yet");
     owner.obey(with_keys(7), clock).unwrap();
-    owner.pass_on(vec![press]).unwrap();
+    owner.pass_on(vec![Ask::Input(press)]).unwrap();
     assert!(asked(&program) == Some(Ask::Input(press)));
     for _ in 0..2 {
         owner.obey(wish(7, true), clock).unwrap();
-        owner.pass_on(vec![press]).unwrap();
+        owner.pass_on(vec![Ask::Input(press)]).unwrap();
     }
     assert!(asked(&program) == Some(Ask::Input(Input::Cancel)));
     assert!(asked(&program).is_none());

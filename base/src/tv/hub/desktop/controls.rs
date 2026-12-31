@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The keyboard and the mouse of the desktop, and the touchpad of a phone, which is a second
 //! mouse there. `Tv::hid_report` asks here first for each report from USB or Bluetooth, and
-//! `touchpad` beside `hid.rs` brings the phone's movements at their time. While somebody sees the desktop and nothing of the TV covers it,
+//! `touchpad` beside `hid.rs` brings the phone's movements at their time. `typing` adds what
+//! somebody types on the phone. While somebody sees the desktop and nothing of the TV covers it,
 //! the desktop gets the report itself, in `Reports`, and `desktop.rs` beside `main.rs`
 //! sends it on in the same turn of the main loop. Nothing here keeps, counts or prints a key.
 //!
@@ -12,25 +13,37 @@
 //! Without a keyboard and a mouse a page says so before the desktop opens. It gives way as
 //! soon as one of them is there.
 use super::sheet::{self, Step};
-use super::{Key, Tv};
+use super::{Key, Tv, typing};
 use crate::controller::Press;
 use crate::hid::{Button, Event, Local};
+use crate::refresh::PICTURE;
 use crate::settings::general::BLUETOOTH;
+use lumo_line::desktop::Ask;
 use lumo_line::hid::Input;
 use lumo_line::page::Page;
 use lumo_line::radio::{Kind, Link};
+use std::collections::VecDeque;
 use std::time::Instant;
 
 /// Linux numbers of the left and the right mouse button.
 const BUTTONS: [u16; 2] = [272, 273];
 
-/// What the desktop has to hear next, at most what one turn of the main loop brings. It has
-/// its own Debug because a key must never get into a message.
+/// What the desktop has to hear next, in its order. Only a long text of a phone takes more
+/// than one turn of the main loop. It has its own Debug because a key must never get into a
+/// message.
 #[derive(Clone, Default)]
 pub(super) struct Reports {
-    waiting: Vec<Input>,
+    pub(super) waiting: VecDeque<Ask>,
+    /// When the rest of a text goes on.
+    pub(super) more_at: Option<Instant>,
     /// The buttons that a phone has pressed there and not released.
     touched: [bool; 2],
+}
+
+impl Reports {
+    fn add(&mut self, report: Input) {
+        self.waiting.push_back(Ask::Input(report));
+    }
 }
 
 impl std::fmt::Debug for Reports {
@@ -140,15 +153,16 @@ impl Tv {
             (Input::Key { value: 0, .. } | Input::Cancel, _) => false,
             _ => true,
         };
-        if !is_use || !self.only_keeps_on(local.report, now) {
-            self.desktop.reports.waiting.push(local.report);
+        let is_motion = matches!(local.report, Input::Motion { .. });
+        if !is_use || !self.only_keeps_on(is_motion, now) {
+            self.desktop.reports.add(local.report);
         }
         true
     }
 
     /// Somebody uses the desktop. Whether that only answered the warning.
-    fn only_keeps_on(&mut self, report: Input, now: Instant) -> bool {
-        if !matches!(report, Input::Motion { .. }) {
+    pub(super) fn only_keeps_on(&mut self, is_motion: bool, now: Instant) -> bool {
+        if !is_motion {
             self.interrupt_launch(now);
         }
         if let Some(visit) = &mut self.hub {
@@ -176,7 +190,7 @@ impl Tv {
             // The touchpad has already noted what is up now.
             _ => return self.release_touch(),
         };
-        if self.only_keeps_on(report, now) {
+        if self.only_keeps_on(matches!(report, Input::Motion { .. }), now) {
             return;
         }
         if let Some(at) = button
@@ -184,9 +198,9 @@ impl Tv {
         {
             let code = BUTTONS[at];
             let up = Input::Key { code, value: 0 };
-            self.desktop.reports.waiting.push(up);
+            self.desktop.reports.add(up);
         }
-        self.desktop.reports.waiting.push(report);
+        self.desktop.reports.add(report);
     }
 
     /// Release in the desktop what the phone doesn't hold any more, for whatever reason. That
@@ -195,8 +209,7 @@ impl Tv {
         for (at, code) in BUTTONS.into_iter().enumerate() {
             if self.desktop.reports.touched[at] && !self.touchpad.holds(at) {
                 self.desktop.reports.touched[at] = false;
-                let up = Input::Key { code, value: 0 };
-                self.desktop.reports.waiting.push(up);
+                self.desktop.reports.add(Input::Key { code, value: 0 });
             }
         }
     }
@@ -212,20 +225,29 @@ impl Tv {
             _ => return,
         };
         if self.desktop_has_keys() {
-            let press = [1, 0].map(|value| Input::Key { code, value });
-            self.desktop.reports.waiting.extend(press);
+            for value in [1, 0] {
+                self.desktop.reports.add(Input::Key { code, value });
+            }
         }
     }
 
     /// For the desktop that `desktop_wish` has just described.
-    pub fn desktop_reports(&mut self) -> Vec<Input> {
-        if self.desktop_has_keys() {
-            self.release_touch();
-        } else {
-            // It lets go of everything itself when it loses the keys.
-            self.desktop.reports.touched = [false; 2];
+    pub fn desktop_reports(&mut self, now: Instant) -> Vec<Ask> {
+        if !self.desktop_has_keys() {
+            // It lets go of everything itself when it loses the keys. What waits is dropped.
+            self.desktop.reports = Reports::default();
+            return Vec::new();
         }
-        std::mem::take(&mut self.desktop.reports.waiting)
+        self.release_touch();
+        let reports = &mut self.desktop.reports;
+        let mut typed = 0;
+        let end = reports.waiting.iter().position(|ask| {
+            typed += usize::from(matches!(ask, Ask::Type(_)));
+            typed > typing::AT_ONCE
+        });
+        reports.more_at = end.map(|_| now + PICTURE);
+        let end = end.unwrap_or(reports.waiting.len());
+        reports.waiting.drain(..end).collect()
     }
 }
 

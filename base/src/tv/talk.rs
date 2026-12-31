@@ -50,6 +50,8 @@
 //! - `{"order":"apps"}` lists installed app IDs, names, availability and locks.
 //! - `{"order":"volume-target"}` asks which output a volume key can control now.
 //! - `{"order":"pointer"}` reads availability. A batch from a paired phone is one gesture update.
+//! - `{"order":"keyboard"}` reads whether a phone can type into the optional desktop. With a
+//!   batch of `lumo_line::typing` it types all of it or nothing.
 //! - `{"order":"library-job"}` starts, polls or cancels a private Player
 //!   request using a ticket, a phone visit and for starts and polls a sequence.
 //! - `{"order":"transport"}` reads the current Player item for a paired phone.
@@ -225,7 +227,10 @@ pub fn only_asks(line: &str) -> bool {
     let order = fields.text("order").unwrap_or_default();
     // A library poll can refresh a cursor on the Player owner socket.
     // It needs the dispatch cycle but never counts as a key press.
-    if matches!(order, "transport" | "pointer" | "library" | UPDATE | TRIAL) {
+    if matches!(
+        order,
+        "transport" | "pointer" | "keyboard" | "library" | UPDATE | TRIAL
+    ) {
         return fields.0.len() == 1;
     }
     [
@@ -336,6 +341,10 @@ impl Tv {
             answer.push(
                 Value::Object(vec![("pointer", self.pointer_available().into())]).to_string(),
             );
+        }
+        if outcome.is_ok() && order == "keyboard" {
+            let has_keys = self.desktop_has_keys();
+            answer.push(Value::Object(vec![("keyboard", has_keys.into())]).to_string());
         }
         if outcome.is_ok() && order == "library" {
             let ticket = self.library_ticket().map(|t| t.to_string());
@@ -490,6 +499,15 @@ impl Tv {
                 self.touchpad(batch, now)
             }
             "pointer" => Err(NO_VALUE),
+            "keyboard" if fields.0.len() == 1 => Ok(None),
+            "keyboard" if fields.0.len() == 2 => {
+                let batch = fields
+                    .text("batch")
+                    .and_then(lumo_line::typing::Batch::read)
+                    .ok_or(NO_VALUE)?;
+                self.type_in_desktop(&batch, now).map(|()| None)
+            }
+            "keyboard" => Err(NO_VALUE),
             "app" => {
                 let id = fields.text("id").ok_or(NO_VALUE)?;
                 let before = self.input;

@@ -44,6 +44,7 @@ pub mod reset;
 pub mod server;
 pub mod sum;
 pub mod transport;
+pub mod typing;
 mod wait;
 pub mod web;
 

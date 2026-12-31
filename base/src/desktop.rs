@@ -147,7 +147,7 @@ impl Owner {
             tv.desktop_found(self.look());
         }
         let wish = tv.desktop_wish();
-        let reports = tv.desktop_reports();
+        let reports = tv.desktop_reports(now);
         let done = self.obey(wish, || tv.clock_for_programs());
         let done = done.and_then(|()| self.allow(wish));
         let done = done.and_then(|()| self.pass_on(reports));
@@ -236,10 +236,10 @@ impl Owner {
     }
 
     /// What came before the TV took the keys back is dropped, not kept for later.
-    fn pass_on(&mut self, reports: Vec<Input>) -> std::result::Result<(), Why> {
+    fn pass_on(&mut self, reports: Vec<Ask>) -> std::result::Result<(), Why> {
         for report in reports {
             if let Some(line) = self.line.as_ref().filter(|line| line.has_keys) {
-                self.tell(line.ticket, Ask::Input(report))?;
+                self.tell(line.ticket, report)?;
             }
         }
         Ok(())

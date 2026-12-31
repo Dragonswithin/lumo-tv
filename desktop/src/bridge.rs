@@ -8,8 +8,10 @@
 //! Wayland socket. Dropping `Bridge` closes the connection and all its virtual devices,
 //! even mid-capture. After any transport error, discard it with its pending frame.
 use crate::layer::{Frame, Layer, Source};
+use crate::typing::Typing;
 use crate::wire::{COPY, OUTPUT, SHM, Wire};
 use crate::{Input, Rect, input::Devices, invalid};
+use lumo_line::typing::Typed;
 use std::env;
 use std::fs;
 use std::io::{self, Result};
@@ -42,6 +44,7 @@ pub struct Bridge {
     pub(crate) wire: Wire,
     dir: PathBuf,
     devices: Devices,
+    typing: Typing,
     clock: Instant,
     pub(crate) layer: Layer,
     source: Option<Source>,
@@ -68,11 +71,13 @@ impl Bridge {
         let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?.to_owned();
         let mut wire = Wire::connect(&path)?;
         let devices = Devices::new(&mut wire, &dir, layout, variant)?;
+        let typing = Typing::new(&mut wire, &dir)?;
         let layer = Layer::new(&dir)?;
         Ok(Self {
             wire,
             dir,
             devices,
+            typing,
             clock: Instant::now(),
             layer,
             source: None,
@@ -92,6 +97,12 @@ impl Bridge {
             self.clock.elapsed().as_millis() as u32,
             event,
         )
+    }
+
+    /// From a phone. Like `input`, never log it.
+    pub fn typed(&mut self, typed: Typed) -> Result<()> {
+        let time = self.clock.elapsed().as_millis() as u32;
+        self.typing.typed(&self.wire, time, typed)
     }
 
     /// No background threads. A timeout leaves one request outstanding.

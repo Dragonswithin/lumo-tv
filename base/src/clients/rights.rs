@@ -33,6 +33,7 @@ const FOR_PHONES: &[&str] = &[
     "bluetooth-remote",
     "volume-target",
     "pointer",
+    "keyboard",
     #[cfg(feature = "bluetooth-setup")]
     "phone-setup",
 ];
@@ -75,6 +76,7 @@ mod tests {
             "bluetooth-remote",
             "volume-target",
             "pointer",
+            "keyboard",
             "web",
             "graphics",
             "focus",
@@ -110,7 +112,7 @@ mod tests {
             assert!(!may(Some(PHONE), ROOT, counts));
             assert!(!may(Some(NET), ROOT, counts));
         }
-        assert_eq!(orders(ROOT).len(), 28);
+        assert_eq!(orders(ROOT).len(), 29);
         assert!(!orders(PHONE).contains(&lumo_start::restart::UPDATE));
         assert_eq!(orders(NET), ["time", "say"]);
         let phone = orders(PHONE);
@@ -118,6 +120,7 @@ mod tests {
         assert!(phone.contains(&"library"));
         assert!(phone.contains(&"library-job"));
         assert!(phone.contains(&"pointer"));
+        assert!(phone.contains(&"keyboard"));
         assert!(phone.contains(&"volume-target"));
         let setup = usize::from(cfg!(feature = "bluetooth-setup"));
         assert_eq!(phone.len() + setup, FOR_PHONES.len());

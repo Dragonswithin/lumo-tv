@@ -14,9 +14,10 @@
 //! start and after every change. An answer that nobody knows allows nothing.
 //!
 //! The visit ends with `News::Ended` and then the end of the program. If Base goes away, the
-//! desktop ends with it. No message has typed text, a window title or a file name, and keys
-//! never reach a log.
+//! desktop ends with it. Only `Ask::Type` has text that somebody types, one character each.
+//! No message has a window title or a file name, and neither keys nor text reach a log.
 use crate::hid::Input;
+use crate::typing::{Stroke, Typed};
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::mem::{size_of, zeroed};
@@ -254,6 +255,8 @@ impl Outcome {
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub enum Ask {
     Input(Input),
+    /// From a phone, and independent of the desktop's keyboard layout.
+    Type(Typed),
     Taken,
     Pause,
     Resume,
@@ -279,6 +282,10 @@ impl Ask {
             Self::Choose(Decision::OpenDesktop) => [9, 0, 0, 0],
             Self::Choose(Decision::CloseAnyway) => [9, 1, 0, 0],
             Self::Network(access) => [10, access as u32, 0, 0],
+            Self::Type(Typed::Char(char)) => [11, char.into(), 0, 0],
+            Self::Type(Typed::Stroke(stroke)) => {
+                [12, stroke.code().into(), stroke.mods().into(), 0]
+            }
         }
     }
 
@@ -304,6 +311,11 @@ impl Ask {
             [9, 0, 0, 0] => Self::Choose(Decision::OpenDesktop),
             [9, 1, 0, 0] => Self::Choose(Decision::CloseAnyway),
             [10, access, 0, 0] => Self::Network(Access::from_number(access)),
+            [11, number, 0, 0] => Self::Type(Typed::char(number)?),
+            [12, code, mods, 0] => {
+                let stroke = Stroke::new(code.try_into().ok()?, mods.try_into().ok()?)?;
+                Self::Type(Typed::Stroke(stroke))
+            }
             _ => return None,
         })
     }
@@ -575,6 +587,8 @@ mod tests {
             Ask::Network(Access::Nothing),
             Ask::Network(Access::Internet),
             Ask::Network(Access::InternetAndHome),
+            Ask::Type(Typed::Char('🌍')),
+            Ask::Type(Typed::Stroke(Stroke::named("PAGE_DOWN", 15).unwrap())),
         ];
         for ask in asks.into_iter().chain(End::ALL.map(Ask::Close)) {
             ask.send(&a)?;
@@ -587,7 +601,11 @@ mod tests {
             [6, 1, 0, 0],
             [8, 9, 0, 0],
             [10, 1, 1, 0],
-            [11; 4],
+            [11, 10, 0, 0],
+            [11, 0xd800, 0, 0],
+            [12, 14, 3, 0],
+            [12, 28, 256, 0],
+            [13; 4],
         ] {
             assert!(Ask::from_words(words).is_none());
         }

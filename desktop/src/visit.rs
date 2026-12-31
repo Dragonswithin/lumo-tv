@@ -112,8 +112,7 @@ impl Browser<'_> {
 
     /// Base says nothing about a no. But when the keys come back, the question is over, and
     /// a yes has come before them.
-    fn keys(&mut self, event: Input) {
-        let is_taken = event == Input::Cancel;
+    fn keys(&mut self, is_taken: bool) {
         match self.question {
             Question::Asked if is_taken => self.question = Question::Shown,
             Question::Shown if !is_taken => {
@@ -277,7 +276,7 @@ fn live(
             browser.watch(&mut tabs);
             due_at = browser.due();
         }
-        let again = (visible && keys.has_lost()).then_some(AGAIN);
+        let again = (visible && keys.is_behind()).then_some(AGAIN);
         let wait = due_at.map(|at| at.saturating_duration_since(Instant::now()));
         let wait = wait.into_iter().chain(again).min();
         let [asked, picture, notified] =
@@ -309,12 +308,15 @@ fn live(
         };
         match ask {
             Ask::Input(event) => {
-                browser.keys(event);
-                match keys.input(event) {
-                    // A last report can cross with Pause. It is dropped, not kept for later.
-                    Err(e) if e.kind() == ErrorKind::WouldBlock && !session.visible() => {}
-                    Err(_) => return Ok(Finish::Gone),
-                    Ok(()) => {}
+                browser.keys(event == Input::Cancel);
+                if !arrived(keys.input(event), session) {
+                    return Ok(Finish::Gone);
+                }
+            }
+            Ask::Type(typed) => {
+                browser.keys(false);
+                if !arrived(keys.typed(typed), session) {
+                    return Ok(Finish::Gone);
                 }
             }
             Ask::Taken => due |= std::mem::take(&mut held),
@@ -344,6 +346,15 @@ fn live(
                 return Ok(Finish::Asked);
             }
         }
+    }
+}
+
+/// Whether the helper is still there. A last report can cross with Pause. It is dropped, not
+/// kept for later.
+fn arrived(sent: Result<()>, session: &Session) -> bool {
+    match sent {
+        Ok(()) => true,
+        Err(error) => error.kind() == ErrorKind::WouldBlock && !session.visible(),
     }
 }
 

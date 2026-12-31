@@ -936,6 +936,7 @@ impl Tv {
             self.bar.next(),
             self.pointer.until,
             self.touchpad.next(),
+            self.desktop_typing_at(),
             self.players.next(),
             self.volume_until,
             self.label_until,

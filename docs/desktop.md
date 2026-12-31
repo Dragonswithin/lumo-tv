@@ -22,6 +22,7 @@ The card stays hidden while no desktop is installed. No release has the program
   so before the desktop opens, with **Not Now** selected and **Open Anyway**
   below. As soon as one is connected, the desktop opens by itself.
 - The touchpad of Lumo Remote is a second mouse, with a left and a right button.
+  Its keyboard types into the desktop.
 - **Ctrl+Alt+Home** on the keyboard goes to the Hub, like **Home** on the remote.
   Not every keyboard has a key for that. Escape belongs to the desktop.
 - With the remote alone, every way out works. Its arrows and OK are arrow keys
@@ -76,6 +77,13 @@ The [touchpad of a phone](phone-api.md#the-touchpad-in-lumo-desktop) comes to th
 same place, one step per picture. When the phone lets go, stops sending or loses
 the TV, Base releases only the buttons that the phone had pressed. A key held on
 the keyboard stays down, so Ctrl and a tap on the phone work together.
+
+[Typing on a phone](phone-api.md#typing-in-lumo-desktop) takes the same way.
+[`typing.rs`](../base/src/tv/hub/desktop/typing.rs) in Base drops what it has
+already had and spreads a long text over several pictures. The helper in the
+image has [a second keyboard](../desktop/src/typing.rs) for it. In its keymap each
+character is a key of its own, so the desktop's layout doesn't matter. A text
+that the helper has no room for waits, and a click after it waits too.
 
 In Base, [`tv/hub/desktop.rs`](../base/src/tv/hub/desktop.rs) only says what
 should be: a desktop that somebody sees, a paused one or none. The worker in
@@ -308,7 +316,8 @@ program in its place.
 
 ## What comes next
 
-1. Typing on the phone in the desktop.
+1. An image with the helper for typing on a phone. It has interface number 2, and
+   an image with number 1 doesn't open any more.
 2. `lumo-desktop` in a release, and installing from a download. Desktop must stay
    out of Base's table of programs, because Base deletes the folder of a missing
    one.
@@ -440,7 +449,8 @@ the TV's own USB driver. For Bluetooth, a small program took the place of
 | **Return to Hub** | The Hub, with nothing left after 1.7 s |
 | Afterwards | The typed test word is neither in the kernel's log nor in the report of the screen |
 
-**The touchpad of a phone** has only its tests on a computer so far.
+**The touchpad and the keyboard of a phone** have only their tests on a computer
+so far.
 
 One of these guests found a fault. After the Bluetooth program was lost,
 Base let go of a held key only when its clean-up was over, which can take

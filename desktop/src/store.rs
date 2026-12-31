@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 /// What the image and this program expect of each other: the helper's channel, the names
 /// of its programs and the folders that get mounted over. Raise it with any of them.
-pub const INTERFACE: u32 = 1;
+pub const INTERFACE: u32 = 2;
 
 mod versions;
 
@@ -220,7 +220,7 @@ pub(crate) mod tests {
         let right = stamp.text();
         for text in [
             String::new(),
-            right.replace("interface 1", "interface 01"),
+            right.replace("interface ", "interface 0"),
             right.replace("bytes 9", "bytes 10"),
             right.replace("bytes 9", "bytes 09"),
             right.replace("sha256 0", "sha256 1"),
@@ -234,8 +234,9 @@ pub(crate) mod tests {
             let found = store.image();
             assert!(matches!(found, Err(Trouble::WrongStamp)), "{text:?}");
         }
-        let other = right.replace("interface 1", "interface 2");
-        fs::write(folder.0.join(STAMP), other).unwrap();
+        let mut other = stamp.clone();
+        other.interface += 1;
+        fs::write(folder.0.join(STAMP), other.text()).unwrap();
         assert!(matches!(store.image(), Err(Trouble::OtherVersion)));
         fs::write(folder.0.join(STAMP), &right).unwrap();
         assert!(store.image().is_ok());

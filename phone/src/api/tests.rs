@@ -50,6 +50,7 @@ impl Lab {
             setup: Setup::new(b"a certificate"),
             pace: Default::default(),
             pointers: Default::default(),
+            keyboards: Default::default(),
             library: Default::default(),
             device: Device {
                 serial: "LAB0123456789AB".into(),
