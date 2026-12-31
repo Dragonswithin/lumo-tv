@@ -27,6 +27,14 @@
   function promise(value) {
     return function () { return Promise.resolve(value); };
   }
+  function online() { return Promise.resolve(navigator.onLine); }
+  // West of Greenwich, `getTimezoneOffset` is more than 0.
+  function fromGreenwich() {
+    var minutes = -new Date().getTimezoneOffset();
+    var two = function (number) { return ('0' + number).slice(-2); };
+    var length = Math.abs(minutes);
+    return (minutes < 0 ? '-' : '+') + two(Math.floor(length / 60)) + ':' + two(length % 60);
+  }
   // A page's own values, kept by the browser for that service alone.
   function read(key) {
     try { return JSON.parse(localStorage.getItem(STORE + key)); } catch (e) { return null; }
@@ -73,6 +81,7 @@
     deviceModel: TV.model,
     deviceInfo: device,
     _deviceInfoStore: device,
+    getModelName: promise(TV.model),
     getDeviceInformation: promise(device),
     getSystemInformation: promise(system),
     getDeviceName: answer(TV.model),
@@ -83,6 +92,7 @@
     dsn: answer(''),
     esn: answer(''),
     getMACAddress: promise(''),
+    getIPAddress: promise(''),
     getWifiSSID: promise(''),
     getNetworkInformation: promise({
       result: 'SUCCESS',
@@ -92,6 +102,8 @@
     setAdvertiserIDListener: answer(system.TVAD_ID),
     connectionStatus: connection,
     setConnectionStatusHandler: connection,
+    getConnectionStatus: online,
+    isNetworkConfigured: online,
 
     // The screen has 3840x2160 pixels. What the browser plays through Lumo today has no HDR.
     getDevicePlaybackQualities: answer(['UHD', 'FHD', 'HD', 'SD']),
@@ -100,6 +112,7 @@
     language: language,
     setDeviceLanguageHandler: language,
     getDeviceTimezone: timezone,
+    getDeviceTimezoneGMTOffset: function () { return Promise.resolve(fromGreenwich()); },
     // The country of the language, as in en-US. Lumo does not ask where the TV is.
     getDeviceCountry: answer(navigator.language.slice(3)),
 
@@ -110,6 +123,7 @@
     setClosedCaptionStyleChangeHandler: answer({}),
     _ttsEnabled: false,
     setTTSStatusListener: answer(false),
+    getClosedCaptionsStatus: promise(false),
     getDeviceManifest: promise({ tts_enabled: false }),
     Chromevox: { play: nothing, cancel: nothing },
 
@@ -129,12 +143,49 @@
       answer(true)(done);
     },
     getStoreProperty: function (key, done) { answer(read(key))(done); },
+    getStorePropertyAsync: function (key) { return Promise.resolve(read(key)); },
 
     setVisibilityChangeListener: function (heard) {
       document.addEventListener('visibilitychange', function () {
         answer(!document.hidden)(heard);
       });
     },
+    // The same, and the state of now at once.
+    setVisibilityChangeHandler: function (heard) {
+      answer(!document.hidden)(heard);
+      calls.setVisibilityChangeListener(heard);
+    },
+    isBackgroundApp: function () { return document.hidden; },
+    isCurrentApp: promise(true),
+
+    // The remote has arrows. Of the maker's own extras, such as AirPlay, there is none.
+    getIsDpadEnabled: promise(true),
+    isAirPlayEnabled: promise(false),
+    isCapabilityTrue: promise(false),
+    isFeatureEnabled: function () { return false; },
+    getSystemCapability: function (name, done) { answer(false)(done); },
+    // Nobody has agreed to the maker's rules for what it may watch.
+    getActivityDataPolicyAccepted: promise({ result: 'SUCCESS', value: false }),
+
+    // A page says that it is ready or has failed. Lumo sees that in its first picture.
+    setPartnerAppReady: promise(),
+    setPartnerAppFailed: promise(),
+    // None of these changes while an app is open, or the page is told nothing about it.
+    setTimeZoneListener: nothing,
+    setCapabilitiesChangeListener: nothing,
+    setSystemMenuListener: nothing,
+    setAppOverlayListener: nothing,
+    setVolumeLevelListener: nothing,
+    setVolumeMuteListener: nothing,
+    stopAdvertiserIDListener: nothing,
+    // Names from earlier years. The maker's last script had only an empty promise for them too.
+    getIsSmartCastDevice: promise(),
+    getSmartCastVersion: promise(),
+    getAuthToken: promise(),
+    getAppAuthToken: promise(),
+    registerEvents: promise(),
+    cid: promise(),
+
     // Lumo opens an app at its first page and never sends it to another one later.
     setContentChangeHandler: nothing,
     // A held key comes as many presses.
