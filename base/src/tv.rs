@@ -189,6 +189,8 @@ pub struct Tv {
     packages: hub::Packages,
     /// The apps of the optional extra, as of the last look.
     streaming: Vec<lumo_line::streaming::App>,
+    /// The ids of those that keep something on the TV, such as who is signed in.
+    streaming_kept: Vec<String>,
     /// Distinguish replies even across an exit, switch or quick standby.
     hub_ticket: u64,
     /// Outlives the visit, so that the next one can go on.
@@ -263,6 +265,7 @@ impl Tv {
             desktop: hub::Desktop::default(),
             packages: hub::Packages::default(),
             streaming: Vec::new(),
+            streaming_kept: Vec::new(),
             hub_ticket: 0,
             unfinished: None,
             hub_down: false,

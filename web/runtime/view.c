@@ -671,7 +671,8 @@ int main(int argc, char **argv) {
     WebKitSecurityManager *security = webkit_web_context_get_security_manager(context);
     webkit_security_manager_register_uri_scheme_as_cors_enabled(security, "lumo-app");
     webkit_web_context_register_uri_scheme(context, "lumo-app", asset, NULL, NULL);
-    WebKitNetworkSession *session = webkit_network_session_new_ephemeral();
+    // Only the pages of the streaming services keep something, such as who is signed in.
+    WebKitNetworkSession *session = tv_width ? keeping() : webkit_network_session_new_ephemeral();
     webkit_network_session_set_tls_errors_policy(session, WEBKIT_TLS_ERRORS_POLICY_FAIL);
     // A film starts when its address has arrived, which can be long after the key. The base
     // accepts none before the first key, so the page itself needs no such rule.

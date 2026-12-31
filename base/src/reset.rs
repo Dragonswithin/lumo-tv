@@ -6,6 +6,7 @@
 //! key, the library of Lumo Hub, what Cast pages have stored and every installed Web app.
 //! An app can bring a server address in its package. Disabled apps and interrupted installs
 //! can also hold a sign-in, so the whole Web apps folder goes. The engine stays installed.
+//! Of the streaming apps, everything goes that the services keep, and the apps themselves stay.
 //! Of the optional desktop, the file with all documents, downloads and sign-ins goes, and the
 //! desktop itself stays installed.
 //! A link goes without its target. The owner's login, factory data and other programs stay.
@@ -21,7 +22,7 @@
 //! is there, the TV uses fresh settings in memory. Only the network may start for the owner's
 //! login, with an empty folder of its own. No old phone or app can control a reset TV.
 use lumo_line::reset::{MARK, directory, pending};
-use lumo_line::{desktop, web};
+use lumo_line::{desktop, streaming, web};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{Error, ErrorKind, Result};
@@ -55,11 +56,17 @@ pub fn finish(own: &Path, others: &[&Path], extras: &Path) -> Result<bool> {
     let installed = directory(extras);
     if matches!(installed, Ok(true)) {
         all.push(extras.join(web::APPS));
-        let folder = extras.join(desktop::PLACE);
-        match directory(&folder) {
-            Ok(true) => all.extend(desktop::HOME_FILES.map(|name| folder.join(name))),
-            // Nothing is there, or something else that goes itself.
-            _ => all.push(folder),
+        let services = Path::new(streaming::FOLDER).file_name().unwrap_or_default();
+        let owned: [(PathBuf, &[&str]); 2] = [
+            (extras.join(desktop::PLACE), &desktop::HOME_FILES),
+            (extras.join(services), &streaming::HOMES),
+        ];
+        for (folder, names) in owned {
+            match directory(&folder) {
+                Ok(true) => all.extend(names.iter().map(|name| folder.join(name))),
+                // Nothing is there, or something else that goes itself.
+                _ => all.push(folder),
+            }
         }
     }
     // Each of them has its turn before an error ends this.
@@ -115,7 +122,7 @@ mod tests {
 
     /// What the programs of Lumo have written. The names of the inputs are in the first file, and
     /// the passwords of radio networks in `network.json`.
-    const MEMORIES: [&str; 33] = [
+    const MEMORIES: [&str; 36] = [
         "lumo/base.conf",
         "lumo/base.new",
         "lumo-bluetooth/bonds/identity",
@@ -149,6 +156,9 @@ mod tests {
         "lumo-extras/desktop/home.new",
         "lumo-extras/desktop/home.failed",
         "lumo-extras/desktop/health",
+        "lumo-extras/streaming/home/Default/Cookies",
+        "lumo-extras/streaming/home-cobalt/storage",
+        "lumo-extras/streaming/home-lumo/plex/cookies",
     ];
     /// One of each folder.
     const SOME: [&str; 9] = [
@@ -164,11 +174,12 @@ mod tests {
     ];
     /// What may be left: the programs, and what belongs to somebody else. Some of the names
     /// look like those of Lumo. In the order of `Card::files`.
-    const NEIGHBORS: [&str; 14] = [
+    const NEIGHBORS: [&str; 15] = [
         "authorized_keys",
         "lumo-extras/cast.img",
         "lumo-extras/desktop/0123.squashfs",
         "lumo-extras/desktop/installed",
+        "lumo-extras/streaming/apps",
         "lumo-extras/web/installed",
         "lumo-manager.hold",
         "lumo-net2/network.json",

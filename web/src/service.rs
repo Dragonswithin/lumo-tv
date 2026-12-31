@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A visit to a streaming service that opens in Lumo's own engine. It is an app of the list in
-//! `lumo_line::streaming`, so it has no package and no folder: the engine goes to the service's page
-//! for this TV, and nothing of the visit is kept.
+//! `lumo_line::streaming`, so it has no package: the engine goes to the service's page for this TV.
+//! What the page stores, such as who is signed in, stays in a folder of `kept`.
 //!
 //! Such a page finds what it found in the TV's first browser: a screen of the size it is made for,
 //! the words of `lumo_line::marks` in the browser's name, and Lumo's helper script. `lumo-streaming`
 //! serves that script for both browsers. It runs beside the visit, because it has to be on the TV
 //! itself and the engine's processes may not open a port. `net/src/going.rs` lets the engine's
 //! network process reach those ports, and nothing else at home.
+use crate::kept::{self, Kept};
 use crate::visit;
 use lumo_line::marks::Versions;
 use lumo_line::streaming::{ANSWERS, App, Browser, FOLDER, PROGRAM, TV_PAGE, apps};
@@ -19,6 +20,8 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 const TICK: Duration = Duration::from_millis(100);
+/// How often this looks whether the app stores too much.
+const LOOK: Duration = Duration::from_secs(10);
 /// How long the launcher may take to end its processes.
 const PATIENCE: Duration = Duration::from_secs(2);
 
@@ -36,6 +39,8 @@ fn page(app: &App, versions: &Versions) -> String {
 /// Show `app` until it closes itself, which is a success, or the base ends the visit. The caller
 /// keeps its locks for that time.
 pub(super) fn open(mut launch: Command, app: &App) -> Result<()> {
+    let kept = Kept::new(kept::home(), &app.id);
+    kept.prepare(kept::USER)?;
     let versions = Versions::read();
     launch
         .env("LUMO_WEB_ONLINE", "1")
@@ -45,7 +50,7 @@ pub(super) fn open(mut launch: Command, app: &App) -> Result<()> {
     // Most pages wait for the script in vain without it, but some do not need it.
     let answers = answer(&versions.firmware)
         .inspect_err(|error| eprintln!("Lumo Web Engine: no answers for the page: {error}"));
-    let end = visit::start(launch, None).and_then(watch);
+    let end = visit::start(launch, None).and_then(|child| watch(child, || kept.is_full()));
     if let Ok(mut answers) = answers {
         let _ = answers.kill();
         let _ = answers.wait();
@@ -67,8 +72,9 @@ fn answer(firmware: &str) -> Result<Child> {
         .spawn()
 }
 
-fn watch(mut child: Child) -> Result<()> {
+fn watch(mut child: Child, is_full: impl Fn() -> bool) -> Result<()> {
     let mut late: Option<Instant> = None;
+    let mut look = Instant::now() + LOOK;
     loop {
         if let Some(status) = child.try_wait()? {
             return match status.success() {
@@ -83,6 +89,14 @@ fn watch(mut child: Child) -> Result<()> {
             None if visit::is_to_end() => {
                 visit::ask_to_end(&child);
                 late = Some(Instant::now() + PATIENCE);
+            }
+            None if Instant::now() >= look => {
+                look = Instant::now() + LOOK;
+                if is_full() {
+                    eprintln!("Lumo Web Engine: the app stores too much, so it ends");
+                    visit::ask_to_end(&child);
+                    late = Some(Instant::now() + PATIENCE);
+                }
             }
             _ => (),
         }
@@ -125,7 +139,7 @@ mod tests {
     fn an_app_that_closes_itself_is_no_failure() {
         let end = |script: &str| {
             let child = Command::new("sh").args(["-c", script]).spawn().unwrap();
-            watch(child)
+            watch(child, || false)
         };
         assert!(end("exit 0").is_ok());
         assert!(end("exit 3").is_err());

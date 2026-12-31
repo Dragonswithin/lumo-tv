@@ -17,12 +17,18 @@ pub(super) const KIND: &str = "Streaming app";
 const HELP: &str =
     "Runs in software that came with this TV. Back works inside the app. Exit opens Lumo Hub.";
 const HELP_LUMO: &str = "Runs in Lumo Web Engine. Back works inside the app. Exit opens Lumo Hub.";
+const HELP_KEPT: &str =
+    "What this app keeps on the TV, such as who is signed in. You can remove it here.";
+pub(super) const REMOVE: (&str, &str) = (
+    "Remove sign-in",
+    "Remove everything that this app keeps on the TV. You’ll need to sign in again here. Other devices keep their sign-ins.",
+);
 /// Also for an app that did not open in time.
 pub(super) const CLOSED: &str = "The app closed. Try opening it again.";
 
 impl super::Visit {
-    /// The rows on the page of all apps.
-    pub(super) fn offer_streaming(&mut self, apps: &[App]) {
+    /// The rows on the page of all apps. Under an app in `kept` is one for its sign-in.
+    pub(super) fn offer_streaming(&mut self, apps: &[App], kept: &[String]) {
         for app in apps {
             let id = format!("web.{}", app.id);
             if self.page.rows.iter().any(|row| row.id == id) {
@@ -40,6 +46,18 @@ impl super::Visit {
             self.page
                 .rows
                 .push(Row::new(&id, &app.name, value).with_help(help));
+            if kept.contains(&app.id) {
+                let id = format!("account.{}", app.id);
+                self.web_offers.push(id.clone());
+                let title = format!("{} sign-in", app.name);
+                let value = Value::Page {
+                    id: "tv.account".into(),
+                    summary: "Saved".into(),
+                };
+                self.page
+                    .rows
+                    .push(Row::new(&id, &title, value).with_help(HELP_KEPT));
+            }
         }
     }
 }
@@ -48,6 +66,11 @@ impl Tv {
     /// The local inventory. It comes before that of the web apps, which fills the page.
     pub fn streaming_found(&mut self, apps: Vec<App>) {
         self.streaming = apps;
+    }
+
+    /// The ids of those that keep something on the TV, from the same look.
+    pub fn streaming_kept(&mut self, ids: Vec<String>) {
+        self.streaming_kept = ids;
     }
 
     /// The app of the list that is open, also while a menu is over it. It may still be starting.
@@ -256,6 +279,42 @@ pub(super) mod tests {
         failed.web_stopped(failed.web_visit().unwrap(), now);
         assert_eq!(scene(&failed, false).notice.as_deref(), Some(CLOSED));
         assert!(!failed.may_close_itself());
+    }
+
+    #[test]
+    fn what_an_app_keeps_goes_only_after_two_visible_choices() {
+        let now = Instant::now();
+        let apps = [app("films", "Films"), app("plex", "Plex")];
+        let mut tv = tv("apps", None, &apps, now);
+        assert!(row(&tv, "account.plex").is_none());
+        let refresh = |tv: &mut Tv, kept: &[&str]| {
+            tv.hub.as_mut().unwrap().read_web = true;
+            tv.streaming_kept(kept.iter().map(|id| id.to_string()).collect());
+            tv.web_offers(None);
+        };
+        refresh(&mut tv, &["plex"]);
+        // It is right under its app, and only there.
+        let at = row(&tv, "account.plex").unwrap();
+        assert_eq!(row(&tv, "web.plex"), Some(at - 1));
+        assert!(row(&tv, "account.films").is_none());
+        tv.hub.as_mut().unwrap().focus = Some(at);
+        let press = |tv: &mut Tv, key| {
+            tv.hub.as_mut().unwrap().presented = true;
+            tv.act_in_hub(key, false, now);
+        };
+        press(&mut tv, Key::Ok);
+        let rows = &tv.hub.as_ref().unwrap().page.rows;
+        assert_eq!([&*rows[0].id, &*rows[1].title], ["keep", REMOVE.0]);
+        press(&mut tv, Key::Ok);
+        assert!(tv.forget_command().is_none());
+        for key in [Key::Ok, Key::Down, Key::Ok] {
+            press(&mut tv, key);
+        }
+        let (ticket, id) = tv.forget_command().unwrap();
+        assert_eq!(id, "plex");
+        tv.forget_result(ticket, true, now);
+        refresh(&mut tv, &[]);
+        assert!(row(&tv, "account.plex").is_none() && row(&tv, "web.plex").is_some());
     }
 
     #[test]

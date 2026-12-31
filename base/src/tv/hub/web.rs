@@ -185,7 +185,7 @@ impl Tv {
         }
         let wanted = self.hub.as_ref().and_then(|visit| visit.shortcut.as_ref());
         let cards = self.cards_of_services(wanted.map(|shortcut| shortcut.id()));
-        let streaming = &self.streaming;
+        let (streaming, kept) = (&self.streaming, &self.streaming_kept);
         let has_pin = self.has_pin();
         let enabled = self.player_enabled();
         let desktop = self.offers_desktop();
@@ -216,7 +216,7 @@ impl Tv {
         });
         visit.web_offers.clear();
         let Some(apps) = installed else {
-            visit.offer_streaming(streaming);
+            visit.offer_streaming(streaming, kept);
             visit.offer_player(enabled);
             visit.offer_desktop(desktop);
             visit.offer_locks(has_pin);
@@ -286,7 +286,7 @@ impl Tv {
                 progress: None,
             });
         }
-        visit.offer_streaming(streaming);
+        visit.offer_streaming(streaming, kept);
         visit.offer_player(enabled);
         visit.offer_desktop(desktop);
         visit.offer_locks(has_pin);
@@ -314,9 +314,18 @@ impl Tv {
         let Some(id) = row.strip_prefix("account.") else {
             return;
         };
-        if !matches!(id, "litefin" | "immich-lite") || !visit.web_offers.iter().any(|r| r == row) {
+        let is_service = self.streaming_kept.iter().any(|kept| kept == id);
+        let is_known = is_service || matches!(id, "litefin" | "immich-lite");
+        if !is_known || !visit.web_offers.iter().any(|r| r == row) {
             return;
         }
+        let (forget, explained) = match is_service {
+            true => super::streaming::REMOVE,
+            false => (
+                "Forget sign-in",
+                "Remove this sign-in from the TV. You’ll need to sign in again here. Other devices keep their sign-ins.",
+            ),
+        };
         let title = visit.row().map(|r| r.title.clone()).unwrap_or_default();
         let item = |id: &str, title: &str, help: &str| Row {
             id: id.into(),
@@ -338,11 +347,7 @@ impl Tv {
                     "Keep signed in",
                     "Return to Manage apps without changing the saved sign-in.",
                 ),
-                item(
-                    "forget",
-                    "Forget sign-in",
-                    "Remove this sign-in from the TV. You’ll need to sign in again here. Other devices keep their sign-ins.",
-                ),
+                item("forget", forget, explained),
             ],
             ..Default::default()
         };

@@ -45,6 +45,11 @@ pub const PROGRAM: &str = "/system/bin/lumo-streaming";
 pub const FOLDER: &str = "/data/lumo-extras/streaming";
 /// In `FOLDER`.
 pub const LIST: &str = "apps";
+/// The folders in `FOLDER` in which the services keep who is signed in: the TV's own browser, Cobalt,
+/// and Lumo's engine. No update touches them, and Lumo's reset removes them.
+pub const HOMES: [&str; 3] = ["home", "home-cobalt", LUMO_HOME];
+/// It has a folder for each app that was open, see `web/src/kept.rs`.
+pub const LUMO_HOME: &str = "home-lumo";
 /// The first word for `PROGRAM`, before the name of an app.
 pub const OPEN: &str = "open";
 /// The first word for the server of the helper script, which both browsers need, and then the
@@ -193,6 +198,13 @@ fn can_open(mut apps: Vec<App>, ways: &[Way]) -> Vec<App> {
         }
     }
     apps
+}
+
+/// Whether an app of Lumo's engine has something of its own on the TV, such as who is signed in. Every
+/// visit to one leaves it. Only root can look.
+pub fn has_kept(app: &App) -> bool {
+    let home = Path::new(FOLDER).join(LUMO_HOME);
+    app.browser == Browser::Lumo && home.join(&app.id).is_dir()
 }
 
 /// The apps of the list in `folder`, or none.

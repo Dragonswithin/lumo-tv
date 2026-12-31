@@ -211,6 +211,8 @@ mod tests {
     fn the_list_and_the_words_name_the_same_programs() {
         for program in [Program::Browser, Program::Cobalt] {
             assert_eq!(Program::named(program.word()), Some(program));
+            // What Lumo's reset removes.
+            assert!(streaming::HOMES.contains(&program.kept()));
         }
         assert_eq!(Program::named("conjure"), None);
         let apps = include_str!("../apps");

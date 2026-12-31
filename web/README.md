@@ -360,6 +360,14 @@ the second. [`usb.rs`](src/usb.rs) has both, with the reasons in their exit stat
 - The page gets the arrows, OK and every Back as keys, and closes the app by itself. Exit always
   closes it.
 - If the service can't be reached, the app closes and Hub says so.
+- What the page stores stays until the next visit, above all who is signed in. Each app has a folder of
+  its own for that, `/data/lumo-extras/streaming/home-lumo/ID` ([kept.rs](src/kept.rs)). Only the
+  network process of that app's visit gets it. All other websites still start with nothing.
+  **Settings → Manage apps** in Hub has a row for the sign-in under each such app, with
+  **Remove sign-in**. Lumo's reset
+  removes all of them, and updates leave them alone.
+- An app may store 64 MB, and 12 MB in one file. If it stores more, it closes and starts with an empty
+  folder the next time, so the person has to sign in again.
 
 Hub shows such a service among the other streaming apps, as soon as the TV has `lumo-streaming` and an
 engine whose launcher knows `LUMO_WEB_TV`. With an older engine it stays hidden.
@@ -377,7 +385,7 @@ copy, before `tools/streaming_put.sh` brings the folder. A service without an ad
 without an account, in this engine on a PC on December 31, 2026. NFL got as far as its first advert.
 None of them has run on the TV yet. The others of about 160 are not in the list, for these reasons:
 
-- **An account.** The engine keeps nothing between two visits, so a sign-in would be gone the next time.
+- **An account.** They come next, now that the engine keeps a sign-in. Nobody has signed in to one yet.
 - **Protected films.** This engine can't show them. They need the TV's own browser.
 - **Terms or an age.** Only the person at the TV can accept those, so what comes after is not known.
 - **They stop** at a logo or an error, refuse, or their service has ended.

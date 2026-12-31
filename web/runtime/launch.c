@@ -22,6 +22,9 @@ static char application[33] = "screen";
 static int films;
 // What the view hears about a page for this TV, as the argument that service.h reads.
 static char *tv_page;
+// What the pages of a streaming service keep from one visit to the next. Only the network process gets
+// it, in its /tmp, and only the folder of its own app. web/src/kept.rs has made it.
+#define KEPT "kept"
 // Only the top-level UI receives the bounded login channel. The two
 // helpers always get their own launcher rendezvous on these numbers.
 static int profile = -1;
@@ -49,6 +52,9 @@ static int start(int role, int online, int login) {
     CHECK(setrlimit(RLIMIT_NOFILE, &(struct rlimit){512, 512}));
     CHECK(setrlimit(RLIMIT_NPROC, &(struct rlimit){80, 80}));
     CHECK(setrlimit(RLIMIT_FSIZE, &(struct rlimit){12582912, 12582912}));
+    // A page that stores a larger file hears that it does not fit. The signal would end the process.
+    if (role == NET && signal(SIGXFSZ, SIG_IGN) == SIG_ERR)
+        return 51;
     CHECK(prctl(PR_SET_PDEATHSIG, SIGKILL));
     struct __user_cap_header_struct header = {_LINUX_CAPABILITY_VERSION_3, 0};
     struct __user_cap_data_struct caps[2] = {{0}};
@@ -264,6 +270,24 @@ static void desktop_folders(void) {
 }
 #endif
 
+static void keep(void) {
+    char path[96], held[32];
+    snprintf(path, sizeof path, "/data/lumo-extras/streaming/home-lumo/%s", application);
+    int fd = open(path, O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    CHECK(fd);
+    struct stat st;
+    CHECK(fstat(fd, &st));
+    if (st.st_uid != WEBSITE_UID || st.st_gid != WEBSITE_UID || (st.st_mode & 07777) != 0700) {
+        fprintf(stderr, "Unexpected owner or mode of what the app keeps");
+        _exit(49);
+    }
+    snprintf(held, sizeof held, "/proc/self/fd/%d", fd);
+    CHECK(mkdir(KEPT, 0700));
+    CHECK(mount(held, KEPT, NULL, MS_BIND, NULL));
+    CHECK(mount(NULL, KEPT, NULL, MS_BIND | MS_REMOUNT | MS_NODEV | MS_NOSUID | MS_NOEXEC, NULL));
+    close(fd);
+}
+
 // No commands or paths arrive from the UI. Each worker is ready before the page opens.
 static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
     CHECK(prctl(PR_SET_PDEATHSIG, SIGKILL));
@@ -393,6 +417,11 @@ static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
         args[k++] = "--ro-bind";
         args[k++] = ROOT "/ca-bundle.crt";
         args[k++] = "/etc/ssl/certs/ca-certificates.crt";
+        if (tv_page) {
+            args[k++] = "--bind";
+            args[k++] = "/" KEPT;
+            args[k++] = "/tmp/" KEPT;
+        }
     }
 #ifdef LUMO_DESKTOP
     for (size_t i = 0; i < FOLDERS; i++) {
@@ -639,6 +668,8 @@ int main(int argc, char **argv) {
 #ifdef LUMO_DESKTOP
         desktop_folders();
 #endif
+        if (tv_page)
+            keep();
         // Only the selected directory enters the view. Neither the launch
         // sockets nor any of the other apps live in this subtree.
         if (*bundle) {

@@ -2,7 +2,8 @@
 // What the page of a streaming service finds in the view that no other website does. The service
 // made this page for this TV: it lays itself out for one size, goes by the words that the TV's first
 // browser added to its name, moves its own focus, waits for one key as Back, and closes the app by
-// itself. service.h has the size and the words. Included by view.c alone.
+// itself. It may also keep something until the next visit. service.h has the size and the words.
+// Included by view.c alone.
 #ifndef LUMO_TV_H
 #define LUMO_TV_H
 
@@ -17,6 +18,18 @@ static gboolean says_goodbye(const char *uri) {
         return FALSE;
     closed = TRUE;
     return TRUE;
+}
+
+// Where the network process has the folder of this app, see launch.c. The view has an empty folder of
+// its own there, because WebKit makes the folders in here and the network process fills them.
+#define KEPT "/tmp/kept"
+static WebKitNetworkSession *keeping(void) {
+    // Pictures and scripts are fetched anew, so the second folder only has what WebKit needs meanwhile.
+    WebKitNetworkSession *session = webkit_network_session_new(KEPT "/data", "/tmp/cache/web");
+    webkit_cookie_manager_set_persistent_storage(webkit_network_session_get_cookie_manager(session),
+                                                 KEPT "/cookies",
+                                                 WEBKIT_COOKIE_PERSISTENT_STORAGE_SQLITE);
+    return session;
 }
 
 // Call this after everything else has been said about the browser's name.

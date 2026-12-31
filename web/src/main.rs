@@ -4,6 +4,7 @@
 //! Base starts `ready`, `open`, `render` and `forget`, and from its menu the two words for a USB
 //! drive (`usb`), the two for the Internet (`online`), `enable`, `disable` and `remove`.
 mod app_update;
+mod kept;
 mod mcp;
 mod online;
 mod package;

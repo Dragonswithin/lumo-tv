@@ -257,6 +257,10 @@ impl Player {
             let services = streaming::installed(list.as_deref().unwrap_or_default());
             let has_apps = list.iter().flatten().any(|app| app.enabled)
                 || services.iter().any(|app| app.browser == Browser::Lumo);
+            let kept = services
+                .iter()
+                .filter(|app| lumo_line::streaming::has_kept(app));
+            tv.streaming_kept(kept.map(|app| app.id.clone()).collect());
             tv.streaming_found(services);
             tv.web_offers(list.as_deref());
             if is_hub_open && has_apps {

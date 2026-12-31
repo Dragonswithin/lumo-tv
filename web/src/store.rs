@@ -2,6 +2,7 @@
 //! The engine and its apps live beside other extras. The base never mounts
 //! an image or runs code from an unverified install.
 use crate::app_update::unfinished;
+use crate::kept::{self, Kept};
 use crate::package::{App, Progress, Receipt, Upgrade, read_small, require};
 use crate::seen::Seen;
 use crate::service;
@@ -605,12 +606,16 @@ impl<'a> Store<'a> {
     pub fn forget(&self, id: &str) -> Result<()> {
         require(web::valid_id(id), "invalid app ID")?;
         let apps = self.root.join(APPS);
-        check_folder(&apps)?;
         let dir = if apps.join(id).try_exists()? {
             apps.join(id)
         } else {
             apps.join(format!(".off-{id}"))
         };
+        // A streaming service has no package. It may even be gone from the list.
+        if !dir.try_exists()? {
+            return Kept::new(kept::home(), id).forget();
+        }
+        check_folder(&apps)?;
         check_folder(&dir)?;
         require(
             App::check(&dir, id)?.remember.is_some(),

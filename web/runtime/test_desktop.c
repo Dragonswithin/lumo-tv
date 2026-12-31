@@ -18,10 +18,15 @@ int constrain(int online) {
 
 static int inspect(const char *exe, char *const args[], char *const env[]) {
     assert(!env[0] && !strcmp(args[0], exe));
-    int profile = 0, downloads = 0, cookies = 0, resolver = 0, certs = 0, offline = 0;
+    int profile = 0, downloads = 0, cookies = 0, resolver = 0, certs = 0, offline = 0, kept = 0;
     for (int i = 0; args[i]; i++) {
         if (!strcmp(args[i], "--bind")) {
             const char *source = args[++i];
+            if (!strcmp(source, "/kept")) {
+                assert(!strcmp(args[++i], "/tmp/kept"));
+                kept++;
+                continue;
+            }
             assert(!strcmp(source, args[++i]));
             if (!strcmp(source, "/profile"))
                 profile++;
@@ -52,6 +57,8 @@ static int inspect(const char *exe, char *const args[], char *const env[]) {
     if (child_role == NET)
         assert(!strcmp(args[last], !online ? "n" : *service ? "website" : "http"));
     assert(offline == !online && resolver == online && certs == online);
+    // The view, the page and every other website never get what a service keeps.
+    assert(kept == (online && tv_page != NULL));
 #ifdef LUMO_DESKTOP
     assert(profile == (child_role == UI) && downloads == (child_role == UI));
     assert(cookies == (child_role == NET));
@@ -116,11 +123,13 @@ int main(void) {
     pid_t parent = getpid();
     for (networking = 0; networking <= 1; networking++)
         for (child_role = UI; child_role < ROLES; child_role++) {
-            for (int site = 0; site <= networking; site++) {
+            for (int site = 0; site <= 2 * networking; site++) {
                 pid_t child = fork();
                 assert(child >= 0);
                 if (!child) {
                     assert(!site || service_learn("https://tv.example.test/"));
+                    if (site == 2)
+                        tv_page = "LUMO_TV=1280";
                     _exit(sandbox(child_role, STDIN_FILENO, STDOUT_FILENO, parent));
                 }
                 int status;
