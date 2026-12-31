@@ -17,6 +17,8 @@ SSH = """#!/bin/bash
 command=${!#}
 echo x >>"$TV_FOLDER/calls"
 [[ $(wc -l <"$TV_FOLDER/calls") != "${FAIL_AT:-}" ]] || exit 255
+# As Dropbear on the TV.
+((${#command} <= 9000)) || exit 255
 command=${command//\\/data\\//$TV_FOLDER/data/}
 exec bash -c "${command/PATH=\\/sbin;/PATH=$TV_FOLDER/sbin:$PATH;}"
 """
@@ -67,6 +69,8 @@ class StreamingPut(unittest.TestCase):
             }
             write(release, new)
             links = {"oem/libipc.so": "libstreaming.so", "programs/libam.so": "libprograms.so"}
+            # More than one command can carry.
+            links |= {f"programs/libmaker{number}.so": "libprograms.so" for number in range(60)}
             for name, target in links.items():
                 (release / name).symlink_to(target)
             write(tv, {"sbin/toolbox": '#!/bin/bash\nexec "$@"\n', "ssh": SSH})

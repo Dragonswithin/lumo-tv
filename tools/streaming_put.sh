@@ -31,7 +31,7 @@ for name in $(find . -mindepth 1 -maxdepth 1 -printf '%f\n'); do
     [[ $ours == *" $name "* ]] || { echo "$name is not a part of a release. Nothing was sent." >&2; exit 1; }
 done
 # Its shell has no `test` there, so `cd` finds out whether a folder is there.
-make='set -e' take='set -e'
+make='set -e' take=()
 for folder in /data/lumo-extras "$to" $(find . -mindepth 1 -type d -printf "$to/%P\n" | sort); do
     make+="; (cd $folder) 2>/dev/null || { toolbox mkdir $folder; toolbox chmod 755 $folder; }"
 done
@@ -39,15 +39,24 @@ on_tv "$make"
 while read -r file; do
     on_tv "cat >$to/$file.new" "$file"
     on_tv "cat $to/$file.new" | cmp - "$file"
-    take+="; toolbox chmod 644 $to/$file.new"
+    take+=("toolbox chmod 644 $to/$file.new")
 done < <(find . -type f -printf '%P\n' | sort)
 # A link of a copy that stopped is in the way of the same one now.
 while read -r target link; do
-    take+="; toolbox rm $to/$link.new 2>/dev/null || :; toolbox ln -s $target $to/$link.new"
+    take+=("toolbox rm $to/$link.new 2>/dev/null || :; toolbox ln -s $target $to/$link.new")
 done < <(find . -type l -printf '%l %P\n' | sort)
-take+='; toolbox sync'
+take+=('toolbox sync')
 for name in $(find . -mindepth 2 ! -type d -printf '%P\n' | sort) $(find . -maxdepth 1 -name addresses -printf '%P\n') apps; do
-    take+="; toolbox mv $to/$name.new $to/$name"
+    take+=("toolbox mv $to/$name.new $to/$name")
 done
-on_tv "$take; toolbox sync"
+# Dropbear on the TV ends the connection at a command of more than 9000 characters.
+part='set -e'
+for step in "${take[@]}"; do
+    if ((${#part} + ${#step} > 8000)); then
+        on_tv "$part"
+        part='set -e'
+    fi
+    part+="; $step"
+done
+on_tv "$part; toolbox sync"
 echo "The TV has the streaming apps: $(sed 's/.*"name":"\([^"]*\)".*/\1/' apps | paste -sd, | sed 's/,/, /g')."
