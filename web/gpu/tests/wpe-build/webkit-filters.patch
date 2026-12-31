@@ -1,0 +1,125 @@
+Paint an SVG with a filter that changes only alpha without converting its colors.
+
+Applies to WPE WebKit 2.54.6 after webkit-supply.patch, as listed in prepare.py.
+The effects of an SVG filter work in linear light unless the page says otherwise. WebKit draws the
+source of every filter into a buffer of that color space, converts it back for SourceGraphic, again
+for the first effect and once more for the page. Each time Skia calculates a power for every pixel, on
+the main thread. Lottie, which many pages use for their opening animation, puts such a filter of the
+whole screen into each picture of an inverted matte, though it only changes alpha. On a computer the filters in
+the opening animation of Plex took two thirds of the processor time until its start page.
+
+* A filter with nothing but SourceGraphic and feComponentTransfer with feFuncA stays in sRGB from its source to its
+  result. Alpha is the same number in every color space.
+* Half transparent parts of its source that lie over each other are now mixed in sRGB, as they are without a filter.
+* Every other filter works as before, to the last bit.
+
+Tried with test_filters.html.
+
+--- a/Source/WebCore/platform/graphics/filters/FEComponentTransfer.cpp
++++ b/Source/WebCore/platform/graphics/filters/FEComponentTransfer.cpp
+@@ -98,6 +98,14 @@
+ #endif
+ }
+ 
++bool FEComponentTransfer::changesOnlyAlpha() const
++{
++    auto isIdentity = [&](ComponentTransferChannel channel) {
++        return m_functions[channel].type <= ComponentTransferType::FECOMPONENTTRANSFER_TYPE_IDENTITY;
++    };
++    return isIdentity(ComponentTransferChannel::Red) && isIdentity(ComponentTransferChannel::Green) && isIdentity(ComponentTransferChannel::Blue);
++}
++
+ bool FEComponentTransfer::setType(ComponentTransferChannel channel, ComponentTransferType type)
+ {
+     if (m_functions[channel].type == type)
+--- a/Source/WebCore/platform/graphics/filters/FEComponentTransfer.h
++++ b/Source/WebCore/platform/graphics/filters/FEComponentTransfer.h
+@@ -79,6 +79,9 @@
+     ComponentTransferFunction blueFunction() const { return m_functions[ComponentTransferChannel::Blue]; }
+     ComponentTransferFunction alphaFunction() const { return m_functions[ComponentTransferChannel::Alpha]; }
+ 
++    // Whether the colors stay as they are.
++    bool changesOnlyAlpha() const;
++
+     bool NODELETE setType(ComponentTransferChannel, ComponentTransferType);
+     bool NODELETE setSlope(ComponentTransferChannel, float);
+     bool NODELETE setIntercept(ComponentTransferChannel, float);
+--- a/Source/WebCore/platform/graphics/filters/Filter.h
++++ b/Source/WebCore/platform/graphics/filters/Filter.h
+@@ -93,6 +93,9 @@
+ 
+     virtual FilterEffectVector effectsOfType(FilterFunction::Type) const = 0;
+ 
++    // Such a filter gives the same in every color space, so it needs no conversion to its operating color space.
++    virtual bool changesOnlyAlpha() const { return false; }
++
+     bool clampFilterRegionIfNeeded();
+ 
+     WEBCORE_EXPORT RefPtr<FilterImage> apply(ImageBuffer* sourceImage, const FloatRect& sourceImageRect, FilterResults&);
+--- a/Source/WebCore/platform/graphics/filters/FilterEffect.cpp
++++ b/Source/WebCore/platform/graphics/filters/FilterEffect.cpp
+@@ -175,7 +175,11 @@
+ 
+     auto isAlphaImage = resultIsAlphaImage(inputs);
+     auto isValidPremultiplied = resultIsValidPremultiplied();
++#if USE(SKIA)
++    auto imageColorSpace = filter.changesOnlyAlpha() ? DestinationColorSpace::SRGB() : resultColorSpace(inputs);
++#else
+     auto imageColorSpace = resultColorSpace(inputs);
++#endif
+ 
+     auto result = FilterImage::create(primitiveSubregion, imageRect, absoluteImageRect, isAlphaImage, isValidPremultiplied, filter.renderingMode(), imageColorSpace, results.allocator());
+     if (!result)
+--- a/Source/WebCore/rendering/svg/legacy/LegacyRenderSVGResourceFilter.cpp
++++ b/Source/WebCore/rendering/svg/legacy/LegacyRenderSVGResourceFilter.cpp
+@@ -149,6 +149,10 @@
+ #else
+     auto colorSpace = DestinationColorSpace::LinearSRGB();
+ #endif
++#if USE(SKIA)
++    if (filterData->filter->changesOnlyAlpha())
++        colorSpace = DestinationColorSpace::SRGB();
++#endif
+ 
+     auto& results = protect(filterData->filter)->ensureResults([&]() {
+         return makeUnique<FilterResults>();
+--- a/Source/WebCore/svg/graphics/filters/SVGFilterRenderer.cpp
++++ b/Source/WebCore/svg/graphics/filters/SVGFilterRenderer.cpp
+@@ -24,6 +24,7 @@
+ #include "SVGFilterRenderer.h"
+ 
+ #include "ElementChildIteratorInlines.h"
++#include "FEComponentTransfer.h"
+ #include "FilterImage.h"
+ #include "FilterResults.h"
+ #include "GeometryUtilities.h"
+@@ -287,6 +288,19 @@
+     return effects;
+ }
+ 
++bool SVGFilterRenderer::changesOnlyAlpha() const
++{
++    // A script can change the functions of an effect at any time, so nothing here is kept. SourceAlpha is always
++    // among the effects, and only the expression says what the filter uses.
++    for (auto& term : m_expression) {
++        auto& effect = m_effects[term.index].get();
++        RefPtr transfer = dynamicDowncast<FEComponentTransfer>(effect);
++        if (transfer ? !transfer->changesOnlyAlpha() : effect.filterType() != FilterFunction::Type::SourceGraphic)
++            return false;
++    }
++    return true;
++}
++
+ FilterResults& SVGFilterRenderer::ensureResults(NOESCAPE const FilterResultsCreator& resultsCreator)
+ {
+     if (!m_results)
+--- a/Source/WebCore/svg/graphics/filters/SVGFilterRenderer.h
++++ b/Source/WebCore/svg/graphics/filters/SVGFilterRenderer.h
+@@ -50,6 +50,7 @@
+     const FilterEffectVector& effects() const LIFETIME_BOUND { return m_effects; }
+ 
+     FilterEffectVector effectsOfType(FilterFunction::Type) const final;
++    bool changesOnlyAlpha() const final;
+ 
+     WEBCORE_EXPORT FilterResults& ensureResults(NOESCAPE const FilterResultsCreator&);
+     void clearEffectResult(FilterEffect&);

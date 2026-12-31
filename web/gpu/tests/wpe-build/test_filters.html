@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- Eight SVG filters over a picture with dark tones and half transparent parts, to compare webkit-filters.patch with the library
+     without it. The first changes only alpha: there the circle over the tones is now mixed as without a filter. The other seven
+     have to stay the same to the last bit. The second and third have the same matrix in linearRGB and in sRGB, and have to
+     differ. With #still nothing else happens, for a comparison. Otherwise after two seconds a hole moves
+     through a cover of the whole page, an inverted matte as Lottie makes it, for five seconds. window.says then has the
+     number of pictures in that time, which the patch raises. -->
+<meta charset="utf-8">
+<style>body { margin: 0; background: #234 } svg { position: absolute; left: 0; top: 0; width: 100%; height: 100% }</style>
+<svg viewBox="0 0 1920 1080" id="page">
+  <defs>
+    <linearGradient id="tones"><stop offset="0" stop-color="#000"/><stop offset=".4" stop-color="#241408"/><stop offset=".7" stop-color="#c04020"/><stop offset="1" stop-color="#ffe0a0"/></linearGradient>
+    <g id="picture"><rect width="400" height="200" fill="url(#tones)"/><circle cx="200" cy="200" r="130" fill="#2080ff" fill-opacity=".5"/><rect x="40" y="240" width="320" height="120" fill="#406020" opacity=".8"/></g>
+    <filter id="f0"><feComponentTransfer><feFuncA type="table" tableValues=".9 .2"/></feComponentTransfer></filter>
+    <filter id="f1"><feColorMatrix values=".4 .4 .2 0 0 .2 .6 .2 0 0 .1 .3 .6 0 0 0 0 0 1 0"/></filter>
+    <filter id="f2" color-interpolation-filters="sRGB"><feColorMatrix values=".4 .4 .2 0 0 .2 .6 .2 0 0 .1 .3 .6 0 0 0 0 0 1 0"/></filter>
+    <filter id="f3"><feComponentTransfer><feFuncR type="table" tableValues="0 .2 1"/><feFuncG type="gamma" exponent=".7"/><feFuncA type="linear" slope=".8"/></feComponentTransfer></filter>
+    <filter id="f4"><feGaussianBlur stdDeviation="12"/></filter>
+    <filter id="f5"><feDropShadow dx="14" dy="14" stdDeviation="6" flood-color="#ff8000"/></filter>
+    <filter id="f6"><feFlood flood-color="#00a060" flood-opacity=".6" result="green"/><feComposite in="SourceGraphic" in2="green" operator="arithmetic" k1=".5" k2=".7" k3=".3"/></filter>
+    <filter id="f7"><feComponentTransfer result="half"><feFuncA type="linear" slope=".5"/></feComponentTransfer><feOffset in="half" dx="24" dy="24"/><feBlend in="SourceGraphic" mode="screen"/></filter>
+    <filter id="turn" filterUnits="objectBoundingBox" x="0%" y="0%" width="100%" height="100%"><feComponentTransfer in="SourceGraphic"><feFuncA type="table" tableValues="1.0 0.0"/></feComponentTransfer></filter>
+    <mask id="matte" mask-type="alpha"><g filter="url(#turn)"><rect width="1920" height="1080" fill="#fff" opacity="0"/><circle id="hole" cx="-300" cy="540" r="260"/></g></mask>
+  </defs>
+</svg>
+<script>
+const page = document.getElementById("page"), add = text => page.insertAdjacentHTML("beforeend", text);
+window.says = [];
+for (let n = 0; n < 8; n++) add(`<g transform="translate(${60 + n % 4 * 465} ${90 + (n >> 2) * 480})"><g filter="url(#f${n})"><use href="#picture"/></g></g>`);
+if (!location.hash.includes("still")) setTimeout(() => {
+  add('<g mask="url(#matte)"><rect width="1920" height="1080" fill="#101820"/></g>');
+  const hole = document.getElementById("hole"), begin = performance.now();
+  let pictures = 0;
+  requestAnimationFrame(function step() {
+    const now = performance.now() - begin;
+    if (now > 5000) return says.push(`${pictures} pictures in ${Math.round(now)} ms`), console.warn(says[0]);
+    pictures++;
+    hole.setAttribute("cx", 100 + now / 3);
+    requestAnimationFrame(step);
+  });
+}, 2000);
+</script>

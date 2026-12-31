@@ -119,6 +119,8 @@ static int start(int role, int online, int login) {
                    "G_TLS_GNUTLS_PRIORITY=NORMAL:-CIPHER-ALL:+CHACHA20-POLY1305:+AES-128-GCM:"
                    "+AES-256-CCM:+AES-128-CCM:+AES-256-CBC:+AES-128-CBC:%COMPAT",
                    "MALLOC_ARENA_MAX=2",
+                   // Only for the record: WebKit 2.54 has no JIT for a processor of 32 bits, see
+                   // web/gpu/tests/wpe-build/README.md.
                    "JSC_useJIT=false",
                    "WPE_PLATFORM=headless",
                    "EGL_PLATFORM=surfaceless",

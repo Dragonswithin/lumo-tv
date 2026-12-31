@@ -12,7 +12,7 @@ Engine. The TV still has the ones before.
 
 | | On the TV in engine `1f6ad788b166` | Next |
 | --- | --- | --- |
-| Library, WPE WebKit 2.54.6 | `39709566…` | `46532c3a…` |
+| Library, WPE WebKit 2.54.6 | `39709566…` | `d6bdbf45…` |
 | Debian's `find-gstreamer.patch` | yes | yes |
 | [webkit.patch](../../../movie/webkit.patch), films | yes | yes |
 | [webkit-vision.patch](../../../movie/webkit-vision.patch), limit of Dolby Vision profile 5 | yes | yes |
@@ -21,6 +21,7 @@ Engine. The TV still has the ones before.
 | [webkit-timers.patch](webkit-timers.patch), the timers of a page run while it draws without a pause, tried with [test_timers.html](test_timers.html) | no | yes |
 | [webkit-layers.patch](webkit-layers.patch), a page with elements behind each other and a video goes on, tried with [test_layers.html](test_layers.html) | no | yes |
 | [webkit-supply.patch](webkit-supply.patch), a film goes on while a script of its page takes up to 2 s, tried with [test_supply.html](test_supply.html) | no | yes |
+| [webkit-filters.patch](webkit-filters.patch), an SVG filter that changes only alpha paints without converting colors, tried with [test_filters.html](test_filters.html) | no | yes |
 | WebGL with [webkit-webgl.patch](webkit-webgl.patch), which the viewer turns on [for some apps](../../../README.md#webgl) only | no | yes |
 | Drawing with the NEON instructions of the processor | yes | yes |
 
@@ -43,6 +44,16 @@ those in the queue. WebKit then hands over everything again from the last key fr
 and [door.c](../../../movie/door.c) leaves out what the base has. The longer queue makes this
 more frequent. `another_quality_for_what_waits` in [test.py](../../../movie/test.py) shows that no
 picture is lost if the base has none of the replaced ones.
+
+**SVG filters.** With [test_filters.html](test_filters.html) under an emulated Cortex-A9, a picture of the
+moving matte took 12.3 s without webkit-filters.patch and 3.9 s with it. The seven filters that
+change colors gave the same picture to the last bit.
+
+**No JIT.** WebKit's configuration has the JIT on by default for ARMv7, and [configure.sh](configure.sh)
+leaves it so. But `Source/WTF/wtf/PlatformEnable.h` of 2.54.6 turns `ENABLE_JIT` and `ENABLE_DFG_JIT` off
+again on every processor of 32 bits. The finished library has no function of either, nor of the
+JIT for regular expressions, and no WebAssembly. Scripts run in the interpreter in
+assembly. `JSC_useJIT=true` changes nothing.
 
 **What WebGL needed.** Mesa on a computer ran WebGL with the first library of
 this kind. The TV's own driver, in the emulator, didn't. It has no `highp` in
