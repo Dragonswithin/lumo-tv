@@ -52,7 +52,8 @@ fn program(processor: u32, calls: &[u32], limits: &[Limit]) -> Vec<libc::sock_fi
 }
 
 #[cfg(target_arch = "arm")]
-pub use chip::begin;
+#[allow(unused_imports, reason = "each helper takes one of the two")]
+pub use chip::{begin, begin_also};
 
 /// Only the TV has these calls and orders.
 #[cfg(not(target_arch = "arm"))]
@@ -157,11 +158,17 @@ mod chip {
     }
 
     pub fn begin() -> Result<()> {
+        begin_also(&[])
+    }
+
+    /// With these orders to drivers besides `REQUESTS`, for a helper with other libraries of the maker.
+    pub fn begin_also(more: &[u32]) -> Result<()> {
+        let requests = [&REQUESTS[..], more].concat();
         let calls = CALLS.map(|call| call as u32);
         // A thread may take a name, and nothing else about the process changes any more.
         let name = [libc::PR_SET_NAME as u32];
         let limits: [Limit; 2] = [
-            (libc::SYS_ioctl as u32, 1, &REQUESTS),
+            (libc::SYS_ioctl as u32, 1, &requests),
             (libc::SYS_prctl as u32, 0, &name),
         ];
         let mut steps = program(ARM, &calls, &limits);

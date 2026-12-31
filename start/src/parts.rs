@@ -6,7 +6,7 @@
 //! It is never part of Git, a release or a download. Only names, sizes and SHA-256 sums are here,
 //! of the files that `lumo_line::streaming` names and those for protected films, for firmware
 //! 11.0.120.1-1. Nothing of them is in Lumo. Among them are signed programs of the maker for the
-//! sealed part of the chip: two listed here, for Widevine and PlayReady, and one inside the
+//! sealed part of the chip: three listed here, for Widevine, PlayReady and Netflix, and one inside the
 //! browser's image, for Apple's protection, which Lumo never starts. So FILE goes only to the TV
 //! that it came from and never into a guest. None of them is a certificate or a key.
 //!
@@ -145,6 +145,21 @@ pub const FILES: &[Part] = &[
         path: "system/misc/xtask/xtask_playready.aload",
         size: 129524,
         sha256: "5b8fba055b1eb8e77430bd416d2226b4372bc94c9b2ac11397172b8ff8c55be9",
+    },
+    Part {
+        path: "system/lib/libCPUComm.so",
+        size: 51184,
+        sha256: "c0e1d19201d5dba1b424323c8ea0fd5cc55d36240c146c33c2af82480a8e2406",
+    },
+    Part {
+        path: "system/lib/libUtility.so",
+        size: 168816,
+        sha256: "b01b6ea44812816c99fd2681a77d4f314a8bab0e5dc8001513dcf9b04415472f",
+    },
+    Part {
+        path: "system/misc/xtask/xtask_webcrypto_NativeNf.aload",
+        size: 193492,
+        sha256: "f649a4a47504f4e959b13dcb9463b73b83557090ae21661dc7eba742b5591d59",
     },
     Part {
         path: "data/Demo/apps/conjure.sx7.img",

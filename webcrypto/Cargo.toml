@@ -1,0 +1,25 @@
+[package]
+name = "lumo-webcrypto"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+
+# The way of the TV's Netflix program to its signed program in the sealed part of the chip, see src/lib.rs.
+# The library is for that program and its C library (gnueabihf). The launcher takes the rlib without `calls`.
+[lib]
+name = "webcrypto"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["calls"]
+# The functions under the maker's names, and the first step of the helper.
+calls = []
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+panic = "abort"
+strip = true
+
+[workspace]

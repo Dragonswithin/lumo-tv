@@ -39,6 +39,8 @@ mod answers;
 mod cage;
 #[path = "../look.rs"]
 mod look;
+#[path = "../nfseal.rs"]
+mod nfseal;
 #[path = "../program.rs"]
 mod program;
 #[path = "../seal.rs"]
@@ -105,6 +107,8 @@ fn main() -> ExitCode {
             answers::run(rest.first().map_or("", String::as_str))
         }
         _ => match args.as_slice() {
+            [word] if word == nfseal::CHECK => nfseal::check(None),
+            [word, folder] if word == nfseal::CHECK => nfseal::check(Some(folder)),
             [word, id] if word == OPEN => open(id, None),
             [word, id, address] if word == OPEN => open(id, Some(address)),
             [word, rest @ ..] if word == Program::Cobalt.word() => {
@@ -138,7 +142,9 @@ fn trial(program: Program, args: &[String]) -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("lumo-streaming open ID [ADDRESS] | [cobalt] FOLDER SECONDS ADDRESS [OPTION...]");
+    eprintln!(
+        "lumo-streaming open ID [ADDRESS] | webcrypto-check [FOLDER] | [cobalt] FOLDER SECONDS ADDRESS [OPTION...]"
+    );
     ExitCode::from(2)
 }
 

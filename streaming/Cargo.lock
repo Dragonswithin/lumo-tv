@@ -21,4 +21,12 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "lumo-line",
+ "lumo-webcrypto",
+]
+
+[[package]]
+name = "lumo-webcrypto"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]

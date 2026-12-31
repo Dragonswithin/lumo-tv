@@ -47,6 +47,8 @@ pub const SYSTEM: &[&str] = &[
     "lib/librmchannel.so",
     "misc/xtask/xtask_playready.aload",
     "misc/xtask/xtask_widevine.aload",
+    // Netflix's own program for the sealed part, see webcrypto/. Its libraries are among those below.
+    "misc/xtask/xtask_webcrypto_NativeNf.aload",
     // Google's receiver: its ways into the sealed part of the chip.
     "lib/libcast_widevine_ce_cdm.so",
     "lib/libcast_auth.so",

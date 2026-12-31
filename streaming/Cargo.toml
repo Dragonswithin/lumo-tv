@@ -22,6 +22,7 @@ path = "src/bin/lumo-streaming.rs"
 [dependencies]
 libc = "0.2"
 lumo-line = { path = "../line" }
+lumo-webcrypto = { path = "../webcrypto", default-features = false }
 
 [profile.release]
 panic = "abort"

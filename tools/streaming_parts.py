@@ -35,7 +35,7 @@ def main():
         sys.exit("The file has the maker's files in it, so it does not go into a repository.")
     parts = []
     for path, size, sha256 in listed():
-        if not films and re.search(r"xtask|oemcrypto|playready|armor|gbus|llad|rmchannel", path):
+        if not films and re.search(r"xtask|oemcrypto|playready|armor|gbus|llad|rmchannel|CPUComm|libUtility", path):
             continue
         data = (saved / path).read_bytes()
         if len(data) != int(size) or hashlib.sha256(data).hexdigest() != sha256:
