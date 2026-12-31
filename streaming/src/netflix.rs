@@ -141,14 +141,13 @@ pub fn settings() -> Vec<(&'static str, String)> {
     let fixed = [
         // The identity is one of a group of models that share a key for the first message.
         ("NF_DPI_MGK", "true"),
-        // The screen helper shows frames of this size and no others.
+        // The screen helper shows frames of this size and no others. The pages have the same one: the
+        // program can enlarge pages of 720p, but leaves some of their pictures as small as they are.
+        // The round corners of a button were then apart from its middle.
         ("NF_SCREEN_WIDTH", "1920"),
         ("NF_SCREEN_HEIGHT", "1080"),
-        // Pages in 720p need less than half the memory. The program enlarges them itself while it
-        // draws, so letters stay sharp.
-        ("NF_UI_WIDTH", "1280"),
-        ("NF_UI_HEIGHT", "720"),
-        ("NF_SCREEN_COORDINATE_SCALE", "true"),
+        ("NF_UI_WIDTH", "1920"),
+        ("NF_UI_HEIGHT", "1080"),
         // The panel's size, for the choice of a film's pictures.
         ("NF_DPI_VIDEOSCREENWIDTH", "3840"),
         ("NF_DPI_VIDEOSCREENHEIGHT", "2160"),
