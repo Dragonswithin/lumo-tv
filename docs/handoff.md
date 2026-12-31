@@ -4,7 +4,8 @@
 **Installed and kept** `9aa2726e6e5c` with Web Engine `6e339987bf8d`, December 30, 2026, 18:32 PST. Built from `ce4c60fa`.
 The release before it is `def49b8095b7`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.1 s after the start.
 Only for the reference TV, because it has Add a Phone. It took the place of `da87d665e288`, which was never installed.
-**Not seen on the TV yet:** the owner's episode of 1920x804, and Player's long lists and their order with a real server.
+The owner's episode of 1920x804 with such dots, refused before, played 47 s from Jellyfin in Player with no picture left out.
+**Not seen on the TV yet:** Player's long lists and their order with a real server.
 In a closed guest the package's own programs opened HDMI-5, paired a virtual phone and played a film with such dots from USB in Player, with
 pause, a jump and the end. The desktop part [passed with `da87d665e288`](desktop.md) and is the same here. Both guests started
 directly with the new version. The update from `def49b8095b7` ran on the TV without a retry.
@@ -725,6 +726,7 @@ whole trial.
 **A program with a `Limit` has to answer at its socket within a minute,** whatever else it does.
 The [Hub update](changes/player-install.md#watching-the-services)
 on December 29 added a 64 MiB address limit on the reference TV.
+Since December 30 the source gives Player 128 MiB, because it keeps up to 48 MiB of a film ready.
 The guest also exercised recovery after a missing socket. Phone and network
 limits reached the TV on December 28, 2026. In the first 17 minutes there neither was ended without a reason,
 and nobody has frozen one on the TV. The 64 MB themselves were never reached: in a guest the limit was lowered
