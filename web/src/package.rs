@@ -2,7 +2,7 @@
 //! A release pins every runtime file, its mode, size and digest. The incoming
 //! stream has no instructions, paths, links, archive extensions or compression.
 use crate::seen::Seen;
-use lumo_line::web::{valid_id, valid_title};
+use lumo_line::web::{valid_id, valid_title, valid_version};
 use ring::digest::{Context, SHA256};
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -98,6 +98,14 @@ pub struct App {
     pub online: bool,
     #[serde(default)]
     pub remember: Option<String>,
+    /// What the owner of the TV reads before an installation, see `usb`. Packages from before
+    /// have none of these.
+    #[serde(default)]
+    pub publisher: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub experimental: bool,
     pub files: Vec<Entry>,
 }
 
@@ -557,6 +565,11 @@ impl App {
             "invalid web app",
         )?;
         validate(&app.files, true)?;
+        require(
+            app.publisher.as_deref().is_none_or(valid_title)
+                && app.version.as_deref().is_none_or(valid_version),
+            "invalid publisher or version",
+        )?;
         if let Some(site) = &app.remember {
             require(
                 app.online && crate::profile::approved(&app.id, site),

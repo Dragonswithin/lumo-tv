@@ -25,6 +25,10 @@ New since `def49b8095b7`:
 Base, Player and Phone Control changed, and `lumo-desktop` was added. The starter differs only in shared code for very long
 answers, which it never sends. Everything else is byte for byte as installed.
 
+**On `main` and not installed yet:** [web apps from a USB drive](../web/README.md#install-an-app-from-a-usb-drive), under System, Apps,
+Web Apps. Base and `lumo-web` belong together for this (`PART=web` for the second), and the engine stays. One guest start with virtual
+drives and a small app of our own refused a foreign signature, then installed, opened, updated, turned off, turned on and removed the app.
+
 **Replaced** `def49b8095b7` with the same Web Engine, on the TV from 17:03 to 18:31 PST on December 30, 2026. Built from `42f6eda0`.
 The release before it is `2bed783b341e`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.0 s after the start.
 Only for the reference TV: the owner allows Add a Phone in its builds (`897e67fc`).

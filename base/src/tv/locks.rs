@@ -32,6 +32,8 @@ pub enum Goal {
     Reset,
     /// Work on the desktop that deletes what somebody keeps there.
     Desktop(Job),
+    /// The app with this number, see `tv::Job`. Its sign-in goes with it.
+    RemoveWebApp(usize),
 }
 
 /// What came of a PIN that somebody has typed.

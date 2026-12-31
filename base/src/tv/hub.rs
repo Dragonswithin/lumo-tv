@@ -18,6 +18,11 @@ pub use desktop::Wish as DesktopWish;
 pub(crate) use desktop::leave::Cause as OffCause;
 pub use desktop::leave::Leave as DesktopLeave;
 mod locks;
+mod packages;
+pub(in crate::tv) use packages::Packages;
+#[cfg(test)]
+pub(crate) use packages::tests as package_tests;
+pub use packages::{End as PackageEnd, Job, Package, Reach};
 mod player;
 mod shortcut;
 pub(in crate::tv) use player::{Begin, Launch, Unfinished};

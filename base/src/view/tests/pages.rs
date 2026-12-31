@@ -528,9 +528,9 @@ fn a_row_that_is_alone_is_drawn_only_while_it_moves() {
 
 /// Somebody who looks at every row of the menu, and all that they found.
 #[derive(Default)]
-struct Walk {
+pub struct Walk {
     /// The titles of the pages.
-    seen: Vec<String>,
+    pub seen: Vec<String>,
     /// What has no room.
     faults: Vec<String>,
 }
@@ -543,7 +543,7 @@ impl Walk {
     }
 
     /// Look at every row of the open page and at all pages below it.
-    fn go(&mut self, tv: &mut RealTv, now: Instant) {
+    pub fn go(&mut self, tv: &mut RealTv, now: Instant) {
         let page = |tv: &RealTv| tv.menu().expect("the menu is open").page(tv);
         let press = |tv: &mut RealTv, key| {
             tv.press(key, now);
@@ -599,7 +599,7 @@ impl Walk {
         self.expect(is_whole, &format!("{} | {:?}", row.title, row.value));
     }
 
-    fn end(self) -> Vec<String> {
+    pub fn end(self) -> Vec<String> {
         assert!(self.faults.is_empty(), "{}", self.faults.join("\n"));
         self.seen
     }

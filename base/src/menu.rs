@@ -4,7 +4,7 @@
 //! `Menu` knows the open pages and which row has the focus. What is on the pages is in
 //! `pages`. `time` has the time zones and `date` what sets the clock by hand. Some pages
 //! come from Lumo's other programs: `guests` keeps them and `visit` says what the menu does
-//! with them. `desktop` has the pages of the optional desktop. `lock` asks for the PIN of the locked inputs. `setup` is the page for a new phone, and `code` has its rows for a first pairing over
+//! with them. `desktop` has the pages of the optional desktop, and `web_apps` those of the web apps. `lock` asks for the PIN of the locked inputs. `setup` is the page for a new phone, and `code` has its rows for a first pairing over
 //! Bluetooth, which no release has. `index` lists what all pages together have to offer. `Tv` passes on the keys
 //! and closes the menu when it is over.
 //!
@@ -47,6 +47,7 @@ mod radio;
 mod setup;
 mod time;
 mod visit;
+mod web_apps;
 
 /// The menu closes when no key comes for this long. Somebody who types may have to look
 /// for the text first.
@@ -356,6 +357,8 @@ impl Menu {
             tv.show_setup_code(now);
         } else if radio::is_page(place) {
             self.until = now + radio::STAYS;
+        } else if place == Place::WebApps(web_apps::Sheet::Offer) {
+            self.until = now + READING_STAYS;
         }
         let parts = match place {
             Place::Part(part) => vec![part],
@@ -662,6 +665,10 @@ impl Menu {
                 None
             }
             Entry::Desktop(action) => action.choose(self, tv, now),
+            Entry::WebApps(action) => {
+                action.choose(self, tv, now);
+                None
+            }
             Entry::Setup(row) => {
                 row.choose(self, tv, now);
                 None

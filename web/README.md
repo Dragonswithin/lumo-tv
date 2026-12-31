@@ -237,6 +237,41 @@ program, app-store entitlement or phone credentials go into this format.
 The package limit is 12 MiB in at most 768 files, with at most 8 MiB
 in one file and up to eight installed apps.
 
+### Install an app from a USB drive
+
+The TV can do this without a computer, in its menu under **System → Apps → Web Apps**.
+Web Engine has to be installed already. Only the file itself is made on the
+owner's computer:
+
+```sh
+python3 -B web/pack.py --publisher "Name" --version 1.0 "$WEB_DIRECTORY" albums "Albums" "$PACKAGE"
+bash web/drive.sh "$PACKAGE" /path/of/the/drive
+```
+
+`drive.sh` signs the package with the key of the owner's releases and writes
+`lumo-app.bin` to the top folder of the drive, which holds one app at a time.
+[The desktop's file](../docs/desktop.md#installing-updating-and-removing) has the same form
+under another name, so the TV never takes one for the other. Add `--experimental`
+to the pack command for an app that is still a trial, and `--online` as above.
+
+1. **Install From USB** checks the signature, the size, the hash and the same limits as
+   `install.py`, and writes nothing. The page then shows publisher, version, size, what the
+   app may reach and whether it is experimental. For an app that is there already it
+   also shows the version on the TV.
+2. **Install** or **Update** reads the drive again and only takes the package that
+   the page has shown. The card in Hub appears by itself.
+3. The page of an installed app has **Update From USB**, **Turn Off** and **Remove**. Remove
+   asks first, and for the PIN if there is one. It deletes the sign-in too.
+
+An update keeps whether the app is on, and a saved sign-in if the new version
+is for the same server. It works only while no web app is open. A power cut
+in the middle leaves the old or the new version. Only between the last two
+renames neither is in Hub, and the next installation then brings the old one
+back.
+
+Base calls `lumo-web usb-look` for the first step and `usb-install SHA256` for
+the second. [`usb.rs`](src/usb.rs) has both, with the reasons in their exit status.
+
 ### Recreate the reviewed packages
 
 [trials.py](trials.py) knows the two [reviewed downloads](../docs/changes/web.md#packages).
@@ -457,8 +492,8 @@ returning to viewer 0. Disabled apps count too.
 Run `/system/bin/lumo-web status` on the TV to read the local inventory,
 network permissions and presentation state. `verify` reads every installed
 file against its receipt. After closing the web app, use `disable albums`,
-`enable albums` or `remove albums` with the same program. Reopen Apps to
-refresh the list. Omit the app ID to act on the runtime. Remove its
+`enable albums` or `remove albums` with the same program, or the
+[pages in the menu](#install-an-app-from-a-usb-drive). Reopen Apps to refresh the list. Omit the app ID to act on the runtime. Remove its
 installed web apps first for complete removal. Removing this runtime
 never deletes other extras. The controller stays with the matching
 support release and needs no daemon. The TV and native Hub pages work
@@ -514,7 +549,8 @@ the following command and arguments, substituting absolute paths.
 }
 ```
 
-Call `web_status` first and check the reported scope. `web_capabilities`
+Call `web_status` first and check the reported scope. For each app it also has the
+publisher, the version and whether it is experimental, if the package says so. `web_capabilities`
 describes the limits. `web_verify` checks the payload. Review mode never
 reports live viewing or validates a running TV. The client can inspect
 only this one scope. Disconnect by removing the entry from the client.

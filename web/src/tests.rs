@@ -20,7 +20,7 @@ pub(crate) struct Trial {
     pub(crate) dir: PathBuf,
     manifest: Vec<u8>,
     release: Receipt,
-    body: Vec<u8>,
+    pub(crate) body: Vec<u8>,
 }
 impl Drop for Trial {
     fn drop(&mut self) {
@@ -64,7 +64,7 @@ impl Trial {
             body,
         }
     }
-    fn store(&self) -> Store<'_> {
+    pub(crate) fn store(&self) -> Store<'_> {
         Store::new(&self.dir, &self.release)
     }
 }

@@ -20,6 +20,7 @@ from pack import digest, package, publish
 @dataclass(frozen=True)
 class Trial:
     title: str
+    publisher: str
     version: str
     root: str
     url: str
@@ -32,7 +33,7 @@ class Trial:
 
 TRIALS = {
     "immich-lite": Trial(
-        "Immich Lite", "0.3.2", "com.cgbeaulieu.immichlite",
+        "Immich Lite", "cgbeaulieu", "0.3.2", "com.cgbeaulieu.immichlite",
         "https://github.com/cgbeaulieu/immich-lite/releases/download/v0.3.2/"
         "com.cgbeaulieu.immichlite.ipk",
         "24ae6c6864be94c95dcf75442422bcb4ebd05d8352ad8617ad2863f7f65e5b5e",
@@ -42,7 +43,7 @@ TRIALS = {
         "immichlite.server",
     ),
     "litefin": Trial(
-        "Litefin", "2.12.0", "org.litefin.app",
+        "Litefin", "Moaz Salem", "2.12.0", "org.litefin.app",
         "https://github.com/MoazSalem/litefin/releases/download/v2.12.0/"
         "Litefin-2.12.0-webOS-Modern.ipk",
         "8a2adcc4a39e09964f47709e52cd500c57987370548c9eb7d4982d1f4de1662e",
@@ -345,7 +346,8 @@ def build(app_id, archive=None, server=None, *, tv=False, remember=False):
                 page = observe_login(page, app_id)
             index.write_bytes(page)
             return package(site, app_id, trial.title, online=True,
-                           remember=server_url(server) if remember else None)
+                           remember=server_url(server) if remember else None,
+                           publisher=trial.publisher, version=trial.version, experimental=True)
         return data
 
 

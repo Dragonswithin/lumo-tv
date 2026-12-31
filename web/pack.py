@@ -39,12 +39,22 @@ def files(root):
         yield name, content
 
 
-def package(root, app, title, online=False, *, remember=None):
+def named(text):
+    """The same rule as valid_title in line/src/web.rs."""
+    return (1 <= len(text) <= 32 and text == text.strip()
+            and all(c.isalnum() or c in " ._+-()" for c in text))
+
+
+def package(root, app, title, online=False, *, remember=None, publisher=None, version=None,
+            experimental=False):
     if not re.fullmatch("[a-z][a-z0-9-]{0,31}", app) or app == "screen":
         raise ValueError("invalid app ID")
-    if not (1 <= len(title) <= 32 and title == title.strip()
-            and all(c.isalnum() or c in " ._+-()" for c in title)):
+    if not named(title):
         raise ValueError("invalid title")
+    if publisher is not None and not named(publisher):
+        raise ValueError("invalid publisher")
+    if version is not None and not re.fullmatch(r"[a-zA-Z0-9._+-]{1,24}", version):
+        raise ValueError("invalid version")
     index = []
     payload = bytearray()
     for name, content in files(root):
@@ -57,6 +67,11 @@ def package(root, app, title, online=False, *, remember=None):
         if not online or app not in ("litefin", "immich-lite"):
             raise ValueError("only configured online trials can retain a login")
         fields["remember"] = remember
+    # Without them the package stays byte for byte as it was before these fields.
+    for name, value in (("publisher", publisher), ("version", version),
+                        ("experimental", experimental or None)):
+        if value is not None:
+            fields[name] = value
     header = json.dumps(fields, separators=(",", ":"), ensure_ascii=False).encode()
     if len(header) > 192 << 10:
         raise ValueError("package header too large")
@@ -79,6 +94,9 @@ def publish(path, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--online", action="store_true", help="permit WebKit network requests for this app")
+    parser.add_argument("--publisher", help="who made the app, shown on the TV before it is installed")
+    parser.add_argument("--version", help="the publisher's version, shown on the TV")
+    parser.add_argument("--experimental", action="store_true", help="say on the TV that the app is a trial")
     parser.add_argument("directory", type=Path)
     parser.add_argument("app_id")
     parser.add_argument("title")
@@ -87,7 +105,8 @@ def main():
     if args.output.resolve().is_relative_to(args.directory.resolve()):
         parser.error("write the package outside the source directory")
     try:
-        data = package(args.directory, args.app_id, args.title, args.online)
+        data = package(args.directory, args.app_id, args.title, args.online,
+                       publisher=args.publisher, version=args.version, experimental=args.experimental)
         publish(args.output, data)
     except (OSError, ValueError) as error:
         parser.error(str(error))

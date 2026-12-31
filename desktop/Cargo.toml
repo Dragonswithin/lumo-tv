@@ -30,7 +30,7 @@ required-features = ["inside"]
 libc = "0.2"
 lumo-first = { path = "../first", optional = true }
 lumo-line = { path = "../line", features = ["typing"] }
-lumo-start = { path = "../start", optional = true }
+lumo-start = { path = "../start", features = ["usb"], optional = true }
 lumo-net = { path = "../net" }
 ring = { version = "0.17", default-features = false, optional = true }
 serde_json = { version = "1", optional = true }

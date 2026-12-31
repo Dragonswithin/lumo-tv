@@ -22,7 +22,8 @@
 //! **A TV can also have nothing but Lumo** (`docs/alone.md`). Then `lumo-first` asks for one of the
 //! `releases` on the system partition, and nothing of the above is there. `clean` has deleted it.
 //!
-//! Such a TV can also take a new release from a USB drive, see `update`.
+//! Such a TV can also take a new release from a USB drive, see `update`. `usb` has the signed files for
+//! the desktop and the web apps, which are no part of a release.
 //!
 //! A new version of Lumo comes as an `archive` and takes the place of the present one at the
 //! next start. If it does not work, the former one comes back, see `versions`. `restart` is
@@ -40,6 +41,8 @@ pub mod plan;
 pub mod releases;
 pub mod restart;
 pub mod update;
+#[cfg(any(test, feature = "usb"))]
+pub mod usb;
 pub mod versions;
 
 /// The folder for the installed system. A reset by the person deletes other folders.

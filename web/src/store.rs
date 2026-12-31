@@ -136,9 +136,9 @@ fn inherit(guard: &File) -> Result<()> {
     Ok(())
 }
 
-const RESERVE: u64 = 32 << 20;
+pub(crate) const RESERVE: u64 = 32 << 20;
 
-fn available(dir: &Path) -> Result<u64> {
+pub(crate) fn available(dir: &Path) -> Result<u64> {
     let folder = File::open(dir)?;
     let mut info = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: the directory is open and the system call writes one statvfs
@@ -171,7 +171,7 @@ pub(crate) fn sync_tree(path: &Path) -> Result<()> {
     sync(path)
 }
 
-fn discard(path: &Path) -> Result<()> {
+pub(crate) fn discard(path: &Path) -> Result<()> {
     if path.try_exists()? {
         check_folder(path)?;
         fs::remove_dir_all(path)?;
@@ -181,7 +181,7 @@ fn discard(path: &Path) -> Result<()> {
 
 // The final name remains absent on a short read, bad digest or power loss.
 // No existing install is overwritten. An interrupted draft is never runnable.
-fn stage<T>(dir: &Path, work: impl FnOnce(&Path) -> Result<(T, PathBuf)>) -> Result<T> {
+pub(crate) fn stage<T>(dir: &Path, work: impl FnOnce(&Path) -> Result<(T, PathBuf)>) -> Result<T> {
     let draft = dir.join(".web-incoming");
     discard(&draft)?;
     prepare(&draft)?;
@@ -218,9 +218,19 @@ impl<'a> Store<'a> {
         let apps = web::apps(self.root)?
             .iter()
             .map(|a| {
+                let folder = if a.enabled {
+                    a.id.clone()
+                } else {
+                    format!(".off-{}", a.id)
+                };
+                let receipt = read_small(&self.root.join(APPS).join(folder).join("receipt"));
+                let about = receipt.and_then(|bytes| App::read(&bytes)).ok();
                 serde_json::json!({
                     "id":a.id,"title":a.name,"enabled":a.enabled,"online":a.online,
-                    "saved_login":a.saved_login
+                    "saved_login":a.saved_login,
+                    "publisher":about.as_ref().and_then(|a| a.publisher.as_deref()),
+                    "version":about.as_ref().and_then(|a| a.version.as_deref()),
+                    "experimental":about.as_ref().map(|a| a.experimental)
                 })
             })
             .collect::<Vec<_>>();

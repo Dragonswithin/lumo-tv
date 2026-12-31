@@ -20,6 +20,7 @@ use super::radio;
 use super::setup::SetupRow;
 use super::time;
 use super::visit::{guest_value, runs};
+use super::web_apps;
 use crate::clock::zones::{self, PARTS};
 use crate::format::Format;
 use crate::input::Input;
@@ -109,6 +110,7 @@ pub(super) enum Place {
     Guest(usize),
     Radio(radio::Sheet),
     Desktop(desktop::Sheet),
+    WebApps(web_apps::Sheet),
     /// Google's terms, which come before the first use of Chromecast.
     Terms,
     /// The PIN and the inputs that need it. The PIN comes before this page, too.
@@ -133,6 +135,7 @@ pub(super) enum Entry {
     Code(CodeRow),
     Radio(radio::Action),
     Desktop(desktop::Action),
+    WebApps(web_apps::Action),
     /// A setting, and the input that it is for.
     Setting(&'static Setting, Input),
     /// One value of a choice, on the page with all of them.
@@ -214,6 +217,7 @@ impl Place {
             Self::Part(setting) => setting.title,
             Self::Radio(sheet) => sheet.title(),
             Self::Desktop(sheet) => sheet.title(),
+            Self::WebApps(sheet) => return sheet.title(tv),
             Self::Guest(number) => match tv.guests().page(number) {
                 Some(page) => return language::tell(&page.title),
                 None => tv.guests().part(number).title,
@@ -258,6 +262,7 @@ impl Place {
             | Self::Zones(_)
             | Self::Terms
             | Self::Desktop(_)
+            | Self::WebApps(_)
             | Self::Locks
             | Self::Pin(_)
             | Self::Audible(_)
@@ -395,8 +400,10 @@ impl Place {
                 let parts = tv.parts().iter().filter(|part| !APART.contains(part));
                 let desktop = Open(Self::Desktop(desktop::Sheet::Main));
                 let desktop = tv.desktop().has_program.then_some(desktop);
+                let web = Open(Self::WebApps(web_apps::Sheet::Main));
                 parts
                     .map(|part| Open(Self::Part(part)))
+                    .chain(tv.has_web_engine().then_some(web))
                     .chain(desktop)
                     .collect()
             }
@@ -445,6 +452,7 @@ impl Place {
             }
             Self::Guest(_) => self.guest_rows(tv).unwrap_or(vec![Entry::Silent]),
             Self::Desktop(sheet) => sheet.entries(tv),
+            Self::WebApps(sheet) => sheet.entries(tv),
             Self::Terms => vec![Entry::Refuse, Entry::Accept],
             Self::Locks if !tv.has_pin() => vec![Entry::NewPin],
             Self::Locks => {
@@ -519,6 +527,7 @@ impl Entry {
             Self::Code(row) => row.row(),
             Self::Radio(action) => action.row(tv),
             Self::Desktop(action) => action.row(tv),
+            Self::WebApps(action) => action.row(tv),
             Self::Open(Place::Reset) => {
                 let title = language::say("Reset to Factory Settings").into();
                 (title, Value::Page(String::new()))
@@ -620,6 +629,7 @@ impl Entry {
             Self::Code(row) => row.obstacle(tv),
             Self::Radio(action) => action.obstacle(tv),
             Self::Desktop(action) => action.obstacle(tv),
+            Self::WebApps(action) => action.obstacle(tv),
             // A phone can come without a network, and Add a Phone leads to one.
             Self::Open(Place::Part(setting)) if *setting == PHONE_CONTROL => None,
             Self::Open(Place::Part(setting)) => tv.obstacle(setting),
@@ -686,6 +696,7 @@ impl Entry {
             Self::Code(row) => return row.help(tv).into(),
             Self::Radio(action) => action.help(tv),
             Self::Desktop(action) => action.help(tv),
+            Self::WebApps(action) => return action.help(tv),
             Self::Open(Place::AddPhone { .. }) => "Connects a phone with Lumo Remote to this TV.",
             Self::Open(Place::Part(setting)) if *setting == PHONE_CONTROL => {
                 "Add a phone, remove a lost one, and choose who else may control the TV."
@@ -696,6 +707,12 @@ impl Entry {
             Self::Open(Place::About) => "The name of the TV, its version, and how to reset it.",
             Self::Open(Place::Desktop(_)) => {
                 "Install or remove Desktop, and choose what its browser may reach."
+            }
+            Self::Open(Place::WebApps(web_apps::Sheet::Main)) => {
+                "Install apps from a USB drive, update them, turn them off or remove them."
+            }
+            Self::Open(Place::WebApps(_)) => {
+                "Who made this app and what it may reach. Update it, turn it off or remove it."
             }
             Self::Open(Place::Time) => "The language of the TV, its time zone and its clock.",
             Self::Open(Place::Parts) => TIME_ZONE.help,
@@ -848,6 +865,7 @@ impl Place {
                 word(&TIME_ZONE, tv.input(), zone, tv)
             }
             Self::Zones(part) => time::part_summary(part, tv).into(),
+            Self::WebApps(sheet) => sheet.summary(tv),
             Self::Part(setting) => {
                 let page = self.guest(tv).and_then(|number| tv.guests().page(number));
                 let summary = match page.map(|page| page.summary.as_str()) {

@@ -152,7 +152,8 @@ The first 256 bytes have a name of 16 bytes, an Ed25519 signature and the stamp.
 The image follows. The signature covers the name and the stamp, and the stamp has
 the size and the SHA-256 of the image. The key is the one that signs releases
 for this TV, and its public half is at the end of `lumo-first`. A release is
-never taken as a desktop or the other way round.
+never taken as a desktop or the other way round. [Web apps](../web/README.md#install-an-app-from-a-usb-drive)
+come in a file of the same form, and both use [`usb.rs`](../start/src/usb.rs).
 
 **Install and update** are the same row, **Install From USB** or **Update From
 USB**. [`install`](../desktop/src/install.rs) does this:

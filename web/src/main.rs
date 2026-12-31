@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Owner operations run on the TV itself. The only host entry is a
 //! read-only inspector for a named release and payload, over stdio.
+//! Base starts `open`, `render` and `forget`, and from its menu the two words for a USB
+//! drive (`usb`), `enable`, `disable` and `remove`.
 mod app_update;
 mod mcp;
 mod package;
@@ -9,7 +11,9 @@ mod seen;
 mod store;
 #[cfg(test)]
 mod tests;
+mod usb;
 
+use lumo_line::desktop::Outcome;
 use lumo_line::web::EXTRAS;
 use package::{FIXED, PREVIOUS, RELEASE, Receipt};
 use std::io::{self, Error, Result};
@@ -20,11 +24,14 @@ use store::Store;
 fn main() -> ExitCode {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let words = args.iter().map(String::as_str).collect::<Vec<_>>();
-    if let Err(e) = run(&words) {
-        eprintln!("Lumo Web Engine: {e}");
-        ExitCode::FAILURE
-    } else {
-        ExitCode::SUCCESS
+    match run(&words) {
+        Ok(None) => ExitCode::SUCCESS,
+        // `usb` answers Base like the desktop's program.
+        Ok(Some(outcome)) => ExitCode::from(outcome as u8),
+        Err(e) => {
+            eprintln!("Lumo Web Engine: {e}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -54,13 +61,13 @@ fn other_engine(
     Err(Error::other("unexpected Web Engine pair"))
 }
 
-fn run(words: &[&str]) -> Result<()> {
+fn run(words: &[&str]) -> Result<Option<Outcome>> {
     if words == ["version"] {
         println!("Lumo Web Engine · WPE WebKit {}", package::VERSION);
-        return Ok(());
+        return Ok(None);
     }
     if let ["mcp", "--review", place] = words {
-        return mcp::review(Path::new(place));
+        return mcp::review(Path::new(place)).map(|()| None);
     }
     if RELEASE.is_empty() || !cfg!(target_arch = "arm") {
         return Err(Error::other(
@@ -76,15 +83,16 @@ fn run(words: &[&str]) -> Result<()> {
     let root = Path::new(EXTRAS);
     let store = Store::new(root, &release);
     match words {
-        ["mcp"] => return mcp::serve(mcp::Scope::Local(&store)),
+        ["mcp"] => return mcp::serve(mcp::Scope::Local(&store)).map(|()| None),
+        ["usb-look"] => return usb::look(),
         ["status"] => {
             println!("{}", store.status()?);
-            return Ok(());
+            return Ok(None);
         }
         ["verify"] => {
             store.check()?;
             println!("verified {}", release.sha256);
-            return Ok(());
+            return Ok(None);
         }
         _ => {}
     }
@@ -120,13 +128,16 @@ fn run(words: &[&str]) -> Result<()> {
                 println!("verified {to}");
             }
         }
-        return Ok(());
+        return Ok(None);
     }
     if words == ["render"] {
-        return store.render();
+        return store.render().map(|()| None);
     }
     if let ["open", id] = words {
-        return store.remembering(Path::new(seen::PLACE)).open(id);
+        return store
+            .remembering(Path::new(seen::PLACE))
+            .open(id)
+            .map(|()| None);
     }
     if !matches!(
         words,
@@ -134,11 +145,12 @@ fn run(words: &[&str]) -> Result<()> {
             | ["refresh", _, _]
             | ["add", _]
             | ["update-app", _, _, _]
+            | ["usb-install", _]
             | ["enable" | "disable" | "remove"]
             | ["enable" | "disable" | "remove" | "forget", _]
     ) {
         return Err(Error::other(
-            "expected status, verify, install, refresh, add, update-app, open, enable, disable, remove, forget or mcp",
+            "expected status, verify, install, refresh, add, update-app, usb-look, usb-install, open, enable, disable, remove, forget or mcp",
         ));
     }
     let _lock = store.lock()?;
@@ -146,6 +158,7 @@ fn run(words: &[&str]) -> Result<()> {
         ["install"] => store.install(io::stdin().lock())?,
         ["refresh", previous, indexes] => store.refresh(previous, indexes, io::stdin().lock())?,
         ["add", sum] => store.add(io::stdin().lock(), sum)?,
+        ["usb-install", sum] => return usb::take(&store, sum).map(Some),
         ["update-app", id, old, new] => store.update_app(id, old, new, io::stdin().lock())?,
         ["enable"] => store.toggle(None, true)?,
         ["disable"] => store.toggle(None, false)?,
@@ -157,5 +170,5 @@ fn run(words: &[&str]) -> Result<()> {
         _ => unreachable!(),
     }
     println!("{}", store.status()?);
-    Ok(())
+    Ok(None)
 }

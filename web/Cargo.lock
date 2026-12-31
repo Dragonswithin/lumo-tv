@@ -48,6 +48,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "lumo-first"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "lumo-start",
+ "ring",
+]
+
+[[package]]
 name = "lumo-line"
 version = "0.1.0"
 dependencies = [
@@ -55,11 +64,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "lumo-web"
+name = "lumo-start"
 version = "0.1.0"
 dependencies = [
  "libc",
  "lumo-line",
+ "ring",
+]
+
+[[package]]
+name = "lumo-web"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "lumo-first",
+ "lumo-line",
+ "lumo-start",
  "ring",
  "serde",
  "serde_json",

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The way from the open file of a drive to an installed desktop, with a throwaway key.
-use super::package::{MAGIC, STAMP as FIELD};
+use super::package::MAGIC;
 use super::*;
 use crate::store::tests::Folder;
+use lumo_start::usb::TEXT as FIELD;
 use ring::digest::digest;
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use std::fs;
@@ -90,7 +91,7 @@ fn nothing_else_changes_the_present_desktop() {
         assert_eq!(installed(&store).unwrap(), old);
         assert_eq!(files(&store), 2);
     };
-    let head = MAGIC.len() + package::SIGNATURE + FIELD;
+    let head = MAGIC.len() + usb::SIGNATURE + FIELD;
     for at in (0..head).chain([head, good.len() - 1]) {
         let mut damaged = good.clone();
         damaged[at] ^= 1;

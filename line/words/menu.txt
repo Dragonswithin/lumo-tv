@@ -3927,3 +3927,213 @@ OK inverse l’ordre.
 The TV's video chip can't play H.264 in 4K. Use an HEVC copy.
 El chip de vídeo de la TV no reproduce H.264 en 4K. Use una copia en HEVC.
 La puce vidéo de la TV ne lit pas le H.264 en 4K. Utilisez une copie en HEVC.
+
+# Web apps
+
+Web Apps
+Aplicaciones web
+Applis web
+
+Install {}?
+¿Instalar {}?
+Installer {} ?
+
+Update {}?
+¿Actualizar {}?
+Mettre à jour {} ?
+
+Remove {}?
+¿Quitar {}?
+Retirer {} ?
+
+Install
+Instalar
+Installer
+
+Update
+Actualizar
+Mettre à jour
+
+Turn On
+Activar
+Activer
+
+Try Again
+Reintentar
+Réessayer
+
+Publisher
+Editor
+Éditeur
+
+On This TV
+En esta TV
+Sur cette TV
+
+Size
+Tamaño
+Taille
+
+May Reach
+Accede a
+Peut joindre
+
+Experimental
+=
+Expérimental
+
+Unknown
+Desconocido
+Inconnu
+
+Nothing
+Nada
+Rien
+
+Everything
+Todo
+Tout
+
+{} KB
+=
+{} Ko
+
+{} MB
+=
+{} Mo
+
+Reading the USB Drive
+Leyendo la memoria USB
+Lecture de la clé USB
+
+Installing
+Instalando
+Installation
+
+Changing
+Cambiando
+Modification
+
+Removing
+Quitando
+Retrait
+
+Install apps from a USB drive, update them, turn them off or remove them.
+Instale aplicaciones desde una memoria USB, actualícelas, desactívelas o quítelas.
+Installez des applis depuis une clé USB, mettez-les à jour, désactivez-les ou retirez-les.
+
+Who made this app and what it may reach. Update it, turn it off or remove it.
+Quién hizo esta aplicación y a qué accede. Actualícela, desactívela o quítela.
+Qui a fait cette appli et ce qu’elle peut joindre. Mettez-la à jour, désactivez-la ou retirez-la.
+
+Needs a USB drive with lumo-app.bin, signed for this TV. First you see what it is.
+Necesita una memoria USB con lumo-app.bin, firmado para esta TV. Primero verá qué es.
+Il faut une clé USB avec lumo-app.bin, signé pour cette TV. Vous voyez d’abord ce que c’est.
+
+Reads the USB drive again.
+Vuelve a leer la memoria USB.
+Relit la clé USB.
+
+Installs the app on this TV. You find it in Lumo Hub.
+Instala la aplicación en esta TV. La encontrará en Lumo Hub.
+Installe l’appli sur cette TV. Vous la trouverez dans Lumo Hub.
+
+Replaces the version on this TV. A sign-in for the same server stays.
+Reemplaza la versión de esta TV. El acceso al mismo servidor se conserva.
+Remplace la version sur cette TV. La connexion au même serveur reste.
+
+Brings the app back into Lumo Hub.
+Devuelve la aplicación a Lumo Hub.
+Remet l’appli dans Lumo Hub.
+
+Takes the app out of Lumo Hub. It stays installed, with its sign-in.
+Saca la aplicación de Lumo Hub. Sigue instalada, con su acceso.
+Enlève l’appli de Lumo Hub. Elle reste installée, avec sa connexion.
+
+Deletes the app and its sign-in on this TV. You can install it again from a USB drive.
+Borra la aplicación y su acceso en esta TV. Puede instalarla de nuevo desde una memoria USB.
+Efface l’appli et sa connexion sur cette TV. Vous pourrez la réinstaller depuis une clé USB.
+
+The name in the package. The owner of this TV has signed the package.
+El nombre en el paquete. El dueño de esta TV ha firmado el paquete.
+Le nom dans le paquet. Le propriétaire de cette TV a signé le paquet.
+
+The version of the app, as its publisher counts.
+La versión de la aplicación, según su editor.
+La version de l’appli, selon son éditeur.
+
+The version that this one replaces.
+La versión que esta reemplaza.
+La version que celle-ci remplace.
+
+The storage that the app needs on the TV.
+El espacio que la aplicación necesita en la TV.
+L’espace dont l’appli a besoin sur la TV.
+
+The app works offline. It reaches neither the Internet nor your home network.
+La aplicación funciona sin conexión. No accede a Internet ni a su red doméstica.
+L’appli marche hors ligne. Elle ne joint ni Internet ni votre réseau domestique.
+
+The app may reach the Internet and all devices in your home network.
+La aplicación puede acceder a Internet y a todos los equipos de su red doméstica.
+L’appli peut joindre Internet et tous les appareils de votre réseau domestique.
+
+The app may only reach {}.
+La aplicación solo puede acceder a {}.
+L’appli peut seulement joindre {}.
+
+Nobody has used this app on a TV for long. Some of it may not work.
+Nadie ha usado esta aplicación mucho tiempo en una TV. Algo puede no funcionar.
+Personne n’a longtemps utilisé cette appli sur une TV. Tout ne marche peut-être pas.
+
+Lumo is still working on a web app.
+Lumo aún trabaja en una aplicación web.
+Lumo travaille encore sur une appli web.
+
+A web app is open. Close it first.
+Hay una aplicación web abierta. Ciérrela primero.
+Une appli web est ouverte. Fermez-la d’abord.
+
+There is only room for eight web apps. Remove one first.
+Solo hay espacio para ocho aplicaciones web. Quite una primero.
+Il n’y a de place que pour huit applis web. Retirez-en une d’abord.
+
+The version on the USB drive is already installed.
+La versión de la memoria USB ya está instalada.
+La version sur la clé USB est déjà installée.
+
+Put a USB drive with lumo-app.bin into the TV.
+Conecte a la TV una memoria USB con lumo-app.bin.
+Branchez à la TV une clé USB avec lumo-app.bin.
+
+The USB drive has no file lumo-app.bin.
+La memoria USB no tiene el archivo lumo-app.bin.
+La clé USB ne contient pas lumo-app.bin.
+
+This app is no longer on the USB drive. Nothing was changed.
+Esta aplicación ya no está en la memoria USB. No se ha cambiado nada.
+Cette appli n’est plus sur la clé USB. Rien n’a été modifié.
+
+lumo-app.bin is damaged or not signed for this TV. Nothing was changed.
+lumo-app.bin está dañado o no está firmado para esta TV. No se ha cambiado nada.
+lumo-app.bin est endommagé ou n’est pas signé pour cette TV. Rien n’a été modifié.
+
+lumo-app.bin is for another version of Lumo TV. Nothing was changed.
+lumo-app.bin es para otra versión de Lumo TV. No se ha cambiado nada.
+lumo-app.bin est pour une autre version de Lumo TV. Rien n’a été modifié.
+
+Web apps need more free storage on the TV.
+Las aplicaciones web necesitan más espacio libre en la TV.
+Les applis web ont besoin de plus d’espace libre sur la TV.
+
+That did not work. Restart the TV and try again.
+No ha funcionado. Reinicie la TV e inténtelo de nuevo.
+Cela n’a pas marché. Redémarrez la TV et réessayez.
+
+{} is installed. Open it in Lumo Hub.
+{} está instalado. Ábralo en Lumo Hub.
+{} est installé. Ouvrez-le dans Lumo Hub.
+
+{} is removed.
+{} se ha quitado.
+{} est retiré.

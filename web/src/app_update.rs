@@ -413,6 +413,9 @@ pub(crate) mod tests {
                 title: "Litefin".into(),
                 online: true,
                 remember: Some("https://fixture.invalid".into()),
+                publisher: None,
+                version: None,
+                experimental: false,
                 files: vec![
                     ("index.html".into(), index.len() as u64, false, hash(index)),
                     ("js/details.js".into(), 1, false, modules[0].into()),

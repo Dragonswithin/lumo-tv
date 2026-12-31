@@ -51,6 +51,24 @@ pub(super) fn clear(dir: &Path) -> Result<()> {
         .and(File::open(dir).and_then(|folder| folder.sync_all()))
 }
 
+/// Give the saved login of an app to its next version, which is still a draft. Only for the same
+/// server. A login that is being written now stays behind.
+pub(super) fn carry(from: &Path, to: &Path) -> Result<()> {
+    let path = from.join(FILE);
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        m => owned_file(FILE, &m?, from)?,
+    };
+    let bytes = read_small(&path)?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(to.join(FILE))?;
+    file.write_all(&bytes)?;
+    file.sync_all()
+}
+
 // Deliberately no Debug implementation. Never serialize a whole browser
 // database, a form, a password, a Quick Connect code or an Immich API key.
 #[derive(Deserialize, Serialize, PartialEq)]

@@ -2,14 +2,16 @@
 //! The optional browser never owns the display or a key device. A single
 //! reader waits for its complete frames away from the TV loop. There can
 //! be at most one unacknowledged frame and sixteen commands waiting here.
-//! The films of an app come through a `door` of their own.
+//! The films of an app come through a `door` of their own. `work` installs, updates and
+//! removes apps for the menu.
 mod door;
+mod work;
 
 pub(crate) use door::Door;
 use lumo_base::clients::FOLDER;
 use lumo_base::dolby;
 use lumo_base::note;
-use lumo_base::tv::Tv;
+use lumo_base::tv::{Package, PackageEnd, Tv};
 use lumo_line::web::{self, EXTRAS, Input, Message, PROGRAM};
 use std::io;
 use std::os::fd::AsRawFd;
@@ -46,6 +48,8 @@ pub enum Event {
     Film(u64, UnixStream),
     Closed(u64),
     Forgot(u64, bool),
+    /// `work` is over, with the apps that are installed now.
+    Worked(u64, PackageEnd, Option<Vec<Package>>),
 }
 impl Event {
     /// The answer is the connection of an app that may play.
@@ -62,6 +66,10 @@ impl Event {
             }
             Self::Closed(ticket) => tv.web_stopped(ticket, now),
             Self::Forgot(ticket, ok) => tv.forget_result(ticket, ok, now),
+            Self::Worked(ticket, end, installed) => {
+                tv.packages_found(installed);
+                tv.package_done(ticket, &end, now);
+            }
         }
         None
     }
@@ -130,6 +138,8 @@ pub struct Player {
     events: Sender<super::Event>,
     current: Option<Keys>,
     running: Weak<()>,
+    /// The apps that the menu knows about. The outer None is before the first look.
+    listed: Option<Option<Vec<web::App>>>,
 }
 impl Player {
     pub fn new(events: Sender<super::Event>) -> Self {
@@ -137,6 +147,7 @@ impl Player {
             events,
             current: None,
             running: Weak::new(),
+            listed: None,
         }
     }
 
@@ -195,12 +206,17 @@ impl Player {
                 tv.forget_result(ticket, false, Instant::now());
             }
         }
-        if tv.needs_web_offers() {
-            let root = Path::new(EXTRAS);
-            let available = Path::new(PROGRAM).is_file() && web::ready(root);
-            let list = available.then(|| web::apps(root).unwrap_or_default());
+        // The first time for the menu, which can open before the Hub.
+        if self.listed.is_none() || tv.needs_web_offers() {
+            let list = work::listed();
+            if self.listed.as_ref() != Some(&list) {
+                let installed = |list: &Vec<_>| work::installed(Path::new(EXTRAS), list);
+                tv.packages_found(list.as_ref().map(installed));
+                self.listed = Some(list.clone());
+            }
             tv.web_offers(list.as_deref());
         }
+        self.work(tv);
         let Some((ticket, id, key)) = tv.web_command() else {
             self.current = None;
             return;

@@ -26,6 +26,7 @@ mod mode;
 mod radio;
 mod system;
 mod time;
+mod web_apps;
 
 const UP: Key = Key::Button(Button::Louder);
 const DOWN: Key = Key::Button(Button::Quieter);

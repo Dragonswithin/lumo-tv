@@ -51,7 +51,10 @@ mod film;
 mod hid;
 mod hub;
 pub(crate) use hub::OffCause;
+#[cfg(test)]
+pub(crate) use hub::package_tests;
 pub use hub::{DesktopLeave, DesktopWish, PhotoWords, PlayerPhoto, PlayerPicture};
+pub use hub::{Job, Package, PackageEnd, Reach};
 pub(crate) mod locks;
 mod missing;
 mod radio;
@@ -182,6 +185,7 @@ pub struct Tv {
     hub: Option<Box<hub::Visit>>,
     /// Goes on over other inputs and quick standby, paused.
     desktop: hub::Desktop,
+    packages: hub::Packages,
     /// Distinguish replies even across an exit, switch or quick standby.
     hub_ticket: u64,
     /// Outlives the visit, so that the next one can go on.
@@ -254,6 +258,7 @@ impl Tv {
             choice: None,
             hub: None,
             desktop: hub::Desktop::default(),
+            packages: hub::Packages::default(),
             hub_ticket: 0,
             unfinished: None,
             hub_down: false,
@@ -479,6 +484,7 @@ impl Tv {
             receiver: std::mem::take(&mut self.receiver),
             casting: std::mem::take(&mut self.casting),
             desktop: std::mem::take(&mut self.desktop),
+            packages: std::mem::take(&mut self.packages),
             hub_ticket: self.hub_ticket,
             hub_down: self.hub_down,
             has_original: self.has_original,

@@ -10,7 +10,7 @@ use super::pages::{Entry, Place};
 use super::{Menu, STAYS, Typing};
 use crate::keyboard::Keyboard;
 use crate::tv::locks::{Goal, Tried};
-use crate::tv::{Order, Tv};
+use crate::tv::{Job, Order, Tv};
 use std::time::{Duration, Instant};
 
 impl Menu {
@@ -36,7 +36,9 @@ impl Menu {
         let title = match goal {
             Goal::Show(input) => format!("PIN for {input}"),
             Goal::Hub => "PIN for Lumo Hub".into(),
-            Goal::App(_) | Goal::Locks | Goal::Reset | Goal::Desktop(_) => "PIN".into(),
+            Goal::App(_) | Goal::Locks | Goal::Reset | Goal::Desktop(_) | Goal::RemoveWebApp(_) => {
+                "PIN".into()
+            }
         };
         self.type_digits(Entry::EnterPin(goal), Keyboard::pin(&title, false), now);
     }
@@ -104,6 +106,12 @@ impl Menu {
             Goal::Desktop(job) => {
                 self.leave_desktop_question();
                 tv.begin_desktop_work(job);
+                None
+            }
+            Goal::RemoveWebApp(number) => {
+                let job = Job::Remove(number);
+                self.leave_web_app(job);
+                tv.begin_package_work(job);
                 None
             }
         }

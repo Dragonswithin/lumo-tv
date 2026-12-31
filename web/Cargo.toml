@@ -8,7 +8,9 @@ description = "Lumo Web Engine for Hub on the M60-D1"
 
 [dependencies]
 libc = "0.2"
+lumo-first = { path = "../first" }
 lumo-line = { path = "../line" }
+lumo-start = { path = "../start", features = ["usb"] }
 ring = "0.17"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

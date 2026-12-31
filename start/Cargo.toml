@@ -6,6 +6,11 @@ publish = false
 license = "GPL-2.0-or-later"
 description = "Decides at each start of the M60-D1 whether Lumo's base or the whole original system runs"
 
+[features]
+# Signed files on a USB drive, for the desktop and web apps. Without it `lumo-first`, which starts the
+# TV and never needs this, stays byte for byte as it is.
+usb = []
+
 [dependencies]
 libc = "0.2"
 lumo-line = { path = "../line" }

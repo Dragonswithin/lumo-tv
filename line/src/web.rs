@@ -10,6 +10,8 @@ use std::sync::{Arc, Weak};
 mod motion;
 pub use motion::{AppControls, Motion, PictureFormat, PlainFrame, Video};
 
+/// What people call all of them together.
+pub const NAME: &str = "Web Apps";
 pub const PROGRAM: &str = "/system/bin/lumo-web";
 pub const EXTRAS: &str = "/data/lumo-extras";
 pub const ENGINE: &str = "web";
@@ -413,6 +415,14 @@ pub fn valid_title(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_alphanumeric() || " ._+-()".contains(c))
+}
+
+/// The version of an app as its publisher writes it.
+pub fn valid_version(version: &str) -> bool {
+    (1..=24).contains(&version.len())
+        && version
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
 }
 
 /// The configured HTTPS address a Web package may offer for review or use for its own login.

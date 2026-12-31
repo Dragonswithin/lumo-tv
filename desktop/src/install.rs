@@ -7,20 +7,19 @@
 //! (`Store::offer`). Until then the present desktop stays as it is, also after a power cut or
 //! when somebody pulls the drive out. Nothing on the drive ever runs.
 //!
-//! `drive` mounts the drive for this process alone. The owner's key is at the end of
+//! `lumo_start::usb` mounts the drive for this process alone. The owner's key is at the end of
 //! `lumo-first`, the first program of the TV, on the partition below the running release.
 use crate::home;
 use crate::place;
 use crate::store::{INTERFACE, Stamp, Store};
 use crate::trouble::Trouble;
 use lumo_line::desktop::{HOME, Outcome};
-use lumo_start::{SYSTEM, clean, cover};
+use lumo_start::{SYSTEM, clean, cover, usb};
 use ring::digest::{Context, SHA256};
 use std::fmt::Write as _;
 use std::io::{ErrorKind, Read, Result, Write};
 use std::path::Path;
 
-mod drive;
 pub(crate) mod package;
 
 /// One piece in memory.
@@ -37,12 +36,12 @@ pub fn run(store: &Store, tell: &mut dyn FnMut(u8)) -> std::result::Result<Outco
     let system = Path::new(SYSTEM);
     cover::lift(system)?;
     let key = lumo_first::package::key_of(&system.join(clean::FIRST))?;
-    let parts = drive::parts()?;
+    let parts = usb::parts()?;
     if parts.is_empty() {
         return Ok(Outcome::NoDrive);
     }
     place::small(&base)?;
-    match drive::lend(&base, &parts, package::FILE, |file| {
+    match usb::lend(&base, &parts, package::FILE, |file| {
         Ok(copy(store, file, &key, free, tell))
     }) {
         Ok(done) => done,
