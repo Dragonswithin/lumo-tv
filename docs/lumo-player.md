@@ -559,29 +559,35 @@ or is too slow, the film goes on in 1080p. A new picture is SDR. Jellyfin has an
 option to allow HEVC, which is off in a new server. Version 12.4 makes HEVC for
 Player all the same. Most servers need a graphics chip to do this in time.
 
-### A silent check of 4K on the TV
+### A check of 4K on the TV
 
-`python3 lab/uhd_films.py /var/tmp/FOLDER` makes [seven films](../lab/uhd_films.py)
-without a sound track. Each picture shows its own number. Play each film once
-from its beginning to its end without a key. The last `lumo: media:` line of a film
-in the log of the TV then has the counts. **Shown** should be all pictures, or one
-or two fewer, with **0 left out** and no line that says the clock waits.
+`python3 lab/uhd_films.py /var/tmp/FOLDER` makes [eight films](../lab/uhd_films.py).
+Each picture shows its own number. Play each film once from its beginning to its end
+without a key. The last `lumo: media:` line of a film in the log of the TV then has
+the counts. **Shown** should be all pictures, or one or two fewer, with **0 left out**
+and no line that says the clock waits.
 
-| Film | On the title page | Pictures | Look at |
-| --- | --- | --- | --- |
-| 1, HEVC SDR, 24/s, 25 Mbit/s | 4K · Plays as it is | 720 | An even bar. It is the control for the others |
-| 2, HEVC HDR10 in MP4, 24/s, 40 Mbit/s | 4K HDR10 · Plays as it is | 720 | The TV reports HDR10. The patches for 400 and 1000 cd/m² differ |
-| 3, HEVC HDR10, 60/s, 60 Mbit/s | 4K HDR10 · Plays as it is | 1440 | The hardest one for the decoder |
-| 4, HEVC HLG, 50/s, 40 Mbit/s | 4K HLG · Plays as it is | 1200 | The TV reports HLG |
-| 5, HEVC HDR10, 24/s, 80 Mbit/s | 4K HDR10 · Plays as it is | 960 | Then once more with a pause of ten seconds and two jumps. No count for that run |
-| 6, VP9 SDR in WebM, 30/s, 38 Mbit/s | 4K · Plays as it is | 720 | An even bar and right greys |
-| 7, H.264, 24/s, 43 Mbit/s | From USB "The TV's video chip can't play H.264 in 4K. Use an HEVC copy." From a server 4K · Converted by the server | 720 from a server | Whether the server keeps up, or the film goes on in 1080p |
+Once per second two plates beside the number flash and a click sounds. They belong
+together in the file, so any distance between them comes from the TV or from what is
+connected to it. The soft notes below the click are one per speaker and never stop.
+
+| Film | On the title page | Sound | Pictures | Look at |
+| --- | --- | --- | --- | --- |
+| 1, HEVC SDR, 24/s, 25 Mbit/s | 4K · Plays as it is | AAC stereo | 720 | An even bar. It is the control for the others |
+| 2, HEVC HDR10 in MP4, 24/s, 40 Mbit/s | 4K HDR10 · Plays as it is | E-AC-3 5.1 | 720 | The TV reports HDR10. The patches for 400 and 1000 cd/m² differ |
+| 3, HEVC HDR10, 60/s, 60 Mbit/s | 4K HDR10 · Plays as it is | AC-3 5.1 | 1440 | The hardest one for the decoder |
+| 4, HEVC HLG, 50/s, 40 Mbit/s | 4K HLG · Plays as it is | DTS, then E-AC-3 5.1 | 1200 | The TV reports HLG. There is sound, from the second track |
+| 5, HEVC HDR10, 24/s, 80 Mbit/s | 4K HDR10 · Plays as it is | TrueHD, then AC-3 5.1 | 960 | The same. Then once more with a pause of ten seconds and two jumps, without a count |
+| 6, VP9 SDR, 30/s, 38 Mbit/s | 4K · Plays as it is | AAC stereo | 720 | An even bar and right greys |
+| 7, H.264, 24/s, 43 Mbit/s | From USB "The TV's video chip can't play H.264 in 4K. Use an HEVC copy." From a server 4K · Converted by the server | AAC stereo | 720 from a server | Whether the server keeps up, or the film goes on in 1080p |
+| 8, the pictures of film 1 | 4K · Picture only | Only DTS | 720 | From USB there is only **Play Without Sound**, which says why |
 
 From a server the log also has [one line](../player/README.md#high-bitrate) with the
 cipher and the rate of the connection.
 
-In a closed guest films 2, 3 and 5 played from USB to their end, shortened to 12 and
-8 seconds except for the last, and film 7 was refused with its sentence. Film 5 first
+In a closed guest films 2, 3 and 5 played from USB to their end, without any sound
+track and shortened to 12 and 8 seconds except for the last. Film 7 was refused with
+its sentence. Film 5 first
 stopped two seconds after Pause, because Base took the full queue for a stuck decoder.
 With that corrected it went on after nine seconds, jumped, paused again and ended. Player
 used at most 64 of its 128 MiB. The virtual decoder is slower than such films play and
