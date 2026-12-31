@@ -168,7 +168,8 @@ Base restarts an enabled program if it exits. It also
 Control, Hub and Player every 30 seconds. A missing socket and an
 unanswered request both count toward a minute of silence. Base
 then stops that process and starts it again. Each has an address
-space limit of 64 MiB. Cast has [separate supervision](../docs/changes/cast.md#graphics-supervision-after-startup).
+space limit of 64 MiB, and Player has 128 MiB because it reads films
+ahead. Cast has [separate supervision](../docs/changes/cast.md#graphics-supervision-after-startup).
 
 Earlier Network and Phone Control measurements each peaked at
 about 5 MB of address space in the guest and under 7 MB on the TV.

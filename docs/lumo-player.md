@@ -351,7 +351,7 @@ First install the supporting Base `8502ccf43878` over
 The first separate Player build opened the code screen but
 could not save the login after the virtual viewer approved it.
 The worker now opens, renames and deletes files relative to its
-locked folder. It keeps its own user and a 64 MiB address limit.
+locked folder. It keeps its own user and had a 64 MiB address limit then.
 
 On `51afe5d990e8`, the virtual remote chose the lab Jellyfin
 server, signed in, searched for Fog, selected a subtitle track

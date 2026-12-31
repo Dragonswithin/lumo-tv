@@ -155,8 +155,10 @@ const PROGRAMS: [Program; 5] = [
         settings: "/data/lumo-player",
         switch: &PLAYER,
         needs: &HUB,
-        // The same ceiling as Hub. File reads and the movie queue are bounded.
-        limit: Some(LIMIT),
+        limit: Some(Limit {
+            memory: PLAYER_MEMORY,
+            ..LIMIT
+        }),
         secrets: None,
     },
 ];
@@ -174,6 +176,9 @@ const LONGEST_LINE: usize = 200;
 /// connections and 64 KB of a request in each. `lumo-hub` had 0.8 MB on the TV, and all its apps
 /// together are at most 200 KB. The rest is room for what comes later.
 const MEMORY: libc::rlim_t = 64 << 20;
+/// Player keeps up to 48 MiB of a film that Base has not taken yet, see
+/// `player/src/transport/reader.rs`. Everything else in it has to fit into 64 MiB, as in the others.
+const PLAYER_MEMORY: libc::rlim_t = 128 << 20;
 /// From -1000 to 1000: how early the kernel ends a program if there is no more memory.
 const TAKE_FIRST: &str = "500";
 

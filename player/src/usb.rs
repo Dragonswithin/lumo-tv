@@ -27,7 +27,7 @@ pub(crate) const UNFIT: &str = "This TV cannot play this USB video. Try a differ
 const UNREAD: &str =
     "Use a readable FAT, exFAT, NTFS or Linux drive. Eject it safely from the computer first.";
 const ROTATED: &str = "This video needs a copy saved upright.";
-// Leave room under Player's 64 MiB address limit for the decoder,
+// Leave room in the 64 MiB that Player has besides a film for the decoder,
 // three channels of output, the current folder and a movie index.
 const PICTURE: u64 = 10 << 20;
 

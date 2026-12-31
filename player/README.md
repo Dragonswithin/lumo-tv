@@ -201,6 +201,13 @@ the picture track into an isolated library. It caps the client at
 64 MiB, times unpaced delivery and then compares every timestamp and
 decoded picture. It cannot measure panel motion.
 
+The [reader](src/transport/reader.rs) keeps up to 48 MiB of a film ready. At
+100 Mbit/s, about what the network socket of the TV can carry, that is four
+seconds without anything new from the server or the drive. Base takes the film
+from there one second ahead, as before. If the file has a fault or the
+connection ends, the part before it still plays. A jump begins with an empty
+store. Music stays three packets ahead.
+
 ## Finding a server
 
 Open **Home → Apps → Lumo Player**, choose **Jellyfin** and press **OK** on **Find Servers**.

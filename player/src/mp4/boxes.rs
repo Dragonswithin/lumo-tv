@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader, ErrorKind, Read, Result, Seek, SeekFrom};
 use std::ops::Range;
 use std::time::Instant;
 
-// The Player has 64 MiB of address space. The compact tables take at
+// Player has 64 MiB of address space besides a film. The compact tables take at
 // most twice their encoded size while the original metadata still exists.
 // Drop that original before allocating any picture or codec buffers.
 const METADATA: usize = 12 * 1024 * 1024;
