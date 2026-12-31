@@ -4,6 +4,13 @@
 # directory (web/fetch.py, web/platform.sh) after `web/gpu/build.sh window`, whose window library
 # it takes. LUMO_GPU_LIB is the TV's /lib, as for that build. The driver itself is no input and no
 # part of the result. Nothing here runs a program for the TV.
+#
+# On the TV, as root, with E as the folder of the engine's libraries and D as webgl-measure. The
+# TV's shell knows neither `[` nor `dirname`, so there is no script for it:
+#   E=/data/lumo-extras/web/foreground/usr/lib
+#   $E/ld-linux-armhf.so.3 --library-path $D:$E/arm-linux-gnueabihf $D/new
+# Only if that fails, the control with the TV's own C library:
+#   LD_PRELOAD=$D/liblumo_window.so LD_LIBRARY_PATH=$D/old:/system/original/lib:/lib $D/old/measure
 set -euo pipefail
 umask 022
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
@@ -28,5 +35,4 @@ install -m755 gpu/liblumo_window.so "$out/"
 for name in directfb direct fusion; do ln -s ../liblumo_window.so "$out/old/lib$name-1.4.so.0"; done
 # The engine's library folder has no separate parts of the C library. The window library names one.
 for name in librt.so.1 libpthread.so.0; do install -m755 "$sdk/usr/lib/$v/$name" "$out/"; done
-install -m755 "$here/measure-run.sh" "$out/run.sh"
 (cd "$out" && find . -type f | sort | xargs sha256sum)

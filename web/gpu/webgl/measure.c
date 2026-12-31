@@ -3,7 +3,7 @@
 // measurement for the TV only, never part of a release.
 //
 // The scene has the size and the mix of the real menus: a full background, a large picture with a
-// shade, two rows of posters and forty pieces of text, in about eighty draws. It goes into a
+// shade, two rows of posters and forty pieces of text, in about sixty draws. It goes into a
 // texture, as WebKit does it for a canvas. Each step ends with glFinish and prints milliseconds:
 // the middle value, the worst one and the processor time.
 //
@@ -11,7 +11,7 @@
 // driver opens /dev/mali. As soon as the driver is loaded, the program gives up root and keeps only
 // the group that may use that device. It ends after 11 seconds at the latest, the control after 8.
 //
-// Built twice by measure.sh. "new" runs with the C library of Web Engine and loads the driver
+// Built twice by measure.sh, which also says how to run it. "new" runs with the C library of Web Engine and loads the driver
 // through front.c, as a page will. "old" (LUMO_OLD) runs with the TV's own C library, like the
 // renderer in ../surface.c. It is the control if the new way fails.
 #define _GNU_SOURCE

@@ -199,6 +199,31 @@ a window that way. The second point is safety: the process that runs a
 page's scripts would then reach the graphics device, which the plan above
 rules out. That is a decision and not a limit of the TV.
 
+### WebGL for the streaming apps
+
+25 menus of streaming apps are drawn with WebGL and stay empty without it. On
+December 31, 2026 it was decided that the process of a page may use the
+graphics device, only for apps that ask for WebGL. WebKit still draws the page
+itself with the processor.
+
+[driver.c](../web/gpu/webgl/driver.c) loads the TV's driver, unchanged, under
+the C library of Web Engine. [front.c](../web/gpu/webgl/front.c) offers it as
+libEGL and libGLESv2. [measure.c](../web/gpu/webgl/measure.c) draws a menu of
+that kind with about sixty rectangles. On the TV the picture was right.
+Milliseconds, middle values:
+
+| | 1280 x 720 | 1920 x 1080 |
+| --- | ---: | ---: |
+| Draw the menu | 19.1 | 27.0 |
+| Read the picture back, all of it work of the processor | 51.4 | 116.8 |
+| Turn it for the page | 7.2 | 16.0 |
+| Draw it once more at 1920 x 1080, as for a layer | 7.3 | 9.1 |
+| All together, pictures per second | 16.5 | 7.3 |
+
+Reading takes the same time with 16 bits per point as with 32, so the driver
+spends it on each point and not on the memory. The first version reads back at
+1280 x 720. The menus draw only when something changes.
+
 ## What WebKit does without today
 
 This was read in the source of the pinned 2.54.6 on December 27, 2026.

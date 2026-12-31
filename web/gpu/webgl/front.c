@@ -12,6 +12,9 @@
 //
 // Without the driver every call answers 0. WebKit then says that there is no display and ends.
 // LUMO_GL_DRIVER names another file for the driver.
+//
+// The driver is in the TV's original system partition. Where Lumo's release lies over /system, that
+// is /system/original, as for line/src/streaming.rs.
 #include "driver.h"
 #include "functions.h"
 #include <EGL/egl.h>
@@ -20,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #define EXPORT __attribute__((visibility("default")))
 #define LATER(name) (*(__typeof__(name) *)slot_##name)
@@ -67,7 +71,10 @@ EXPORT __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *na
 
 __attribute__((constructor)) static void begin(void) {
     const char *file = getenv("LUMO_GL_DRIVER");
-    const char *wrong = driver_open(file ? file : "/system/lib/libMali.so");
+    if (!file)
+        file = access("/system/original/lib/libMali.so", R_OK) ? "/system/lib/libMali.so"
+                                                               : "/system/original/lib/libMali.so";
+    const char *wrong = driver_open(file);
     if (wrong)
         fprintf(stderr, "WebGL: %s\n", wrong);
     find_more = (PFNEGLGETPROCADDRESSPROC)driver_find("eglGetProcAddress");

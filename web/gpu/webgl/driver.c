@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Loads the TV's graphics driver, /system/lib/libMali.so, into a process with the C library of Web
-// Engine (glibc 2.44).
+// Loads the TV's graphics driver, libMali.so, into a process with the C library of Web Engine
+// (glibc 2.44).
 //
 // The loader of that C library refuses the file for two formal reasons. It has packed relocations
 // (DT_RELR) without naming the version of glibc that knows them, and it asks for a stack that may
