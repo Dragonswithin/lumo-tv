@@ -8,18 +8,21 @@
 //! - `maker` is the library and the calls of it that Lumo makes, in their order.
 //! - `credential` is the function through which the library reads and writes its certificates. It
 //!   is Lumo's own. The Netflix program has one too, which is not used.
-//! - `serve` answers Base's questions to open pictures. No command starts it yet: the licence has to
-//!   reach this process first, and Base has to give it the socket.
+//! - `licence` makes the program's own calls here, which come as `wire` says from
+//!   `playready/program`, the library that stands in for the maker's in the program.
+//! - `serve` answers those, and Base's questions to open pictures.
 //! - `sealed` is the process: what it is given, what the kernel still lets it do, and its first step.
 //!
-//! So far it starts PlayReady and ends it again, to show on a TV that the library accepts what it
-//! is given. It takes no licence, opens no picture and talks to nobody. No serial number is given to
+//! `playready check` starts PlayReady and ends it again, to show on a TV that the library accepts
+//! what it is given. `playready serve` answers a film's calls. It talks to no service itself. No serial number is given to
 //! the library, and nothing it reads goes to a log.
 //!
 //! `old_libc`, the Cast receiver's, gives Rust what the TV's glibc lacks.
 pub mod credential;
+pub mod licence;
 pub mod maker;
 pub mod serve;
+pub mod wire;
 
 #[cfg(target_arch = "arm")]
 #[path = "../../cast/src/old_libc.rs"]

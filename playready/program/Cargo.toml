@@ -1,0 +1,24 @@
+[package]
+name = "lumo-playready-program"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+
+# What stands in for the maker's PlayReady library in the program that shows the films, see src/lib.rs.
+# A crate of its own: its names must never be in `lumo-playready`, where the maker's library is.
+[lib]
+name = "playready_program"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+lumo-line = { path = "../../line" }
+lumo-playready = { path = ".." }
+
+[profile.release]
+panic = "abort"
+strip = true
+
+[workspace]

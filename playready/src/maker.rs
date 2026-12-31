@@ -4,6 +4,7 @@
 //!
 //! What they are, their order and their sizes were read from the calls of the TV's Netflix program,
 //! see `docs/netflix-extra.md` in `lumo-tv-vizio`. An answer below zero is a failure.
+use crate::licence::Calls;
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::io::{Error, Result};
 
@@ -113,6 +114,26 @@ impl Maker {
         })
     }
 
+    /// The calls that the program makes itself, of the same library.
+    pub fn calls(&self) -> Result<Calls> {
+        macro_rules! function {
+            ($name:literal) => {
+                // SAFETY: the function of this name takes and answers what its field says.
+                unsafe { std::mem::transmute_copy(&find(self.library, $name)?) }
+            };
+        }
+        Ok(Calls {
+            reinitialize: function!("Drm_Reinitialize"),
+            property: function!("Drm_Content_SetProperty"),
+            challenge: function!("Drm_LicenseAcq_GenerateChallenge_Netflix"),
+            response: function!("Drm_LicenseAcq_ProcessResponse_Netflix"),
+            bind: function!("Drm_Reader_Bind_Netflix"),
+            commit: function!("Drm_Reader_Commit"),
+            query: function!("Drm_Reader_QueryDecryptContext"),
+            unbind: function!("Drm_Reader_Unbind"),
+        })
+    }
+
     /// The calls that open pictures, of the same library.
     pub fn reader(&self) -> Result<Reader> {
         // SAFETY: the functions of these names take and answer what the fields say.
@@ -139,10 +160,11 @@ impl Maker {
         say: &mut dyn FnMut(&str, i32),
     ) -> bool {
         // SAFETY: as this function's.
-        unsafe { self.run(folder, credential, say, &mut || {}) }
+        unsafe { self.run(folder, credential, say, &mut |_| {}) }
     }
 
-    /// As `start_and_end`, and call `work` in between if the start went well.
+    /// As `start_and_end`, and call `work` in between with the library's state if the start went
+    /// well.
     ///
     /// # Safety
     /// As `start_and_end`.
@@ -151,7 +173,7 @@ impl Maker {
         folder: &str,
         credential: Credential,
         say: &mut dyn FnMut(&str, i32),
-        work: &mut dyn FnMut(),
+        work: &mut dyn FnMut(*mut c_void),
     ) -> bool {
         let letters: Vec<u16> = folder.encode_utf16().chain([0]).collect();
         let store: Vec<u16> = format!("{folder}drmstore")
@@ -188,7 +210,7 @@ impl Maker {
                 say("revocation buffer", result);
                 good &= result >= 0;
                 if good {
-                    work();
+                    work(context);
                 }
                 (self.uninitialize)(context);
                 say("uninitialize", 0);

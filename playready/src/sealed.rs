@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! `libplayready_lumo.so playready check LIBRARY`: the process `lumo-playready`, the only one with the
+//! `libplayready_lumo.so playready check|serve LIBRARY`: the process `lumo-playready`, the only one with the
 //! maker's PlayReady library, the chip's devices and this TV's PlayReady files.
 //!
 //! `streaming/src/prseal.rs` starts it with a view of its own and a user of its own, without a
@@ -16,13 +16,19 @@
 mod filter;
 
 use crate::credential::{self, Folders};
+use crate::licence::Licences;
 use crate::maker::Maker;
+use crate::serve::serve;
 use std::ffi::{CStr, c_char, c_int};
 use std::fmt::Arguments;
 use std::fs::File;
 use std::io::{Error, Result, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, BorrowedFd};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
+
+/// Where `serve` finds its two sockets, as `streaming/src/prseal.rs` puts them there.
+pub const BASE: i32 = 3;
+pub const PROGRAM: i32 = 4;
 
 /// The word that asks for this, and the name of the process.
 const WORD: &CStr = c"playready";
@@ -79,14 +85,15 @@ std::arch::global_asm!(
 unsafe extern "C" fn start(count: c_int, words: *const *const c_char) -> c_int {
     // SAFETY: the C library passes `count` texts.
     let word = |i| (count == 4).then(|| unsafe { CStr::from_ptr(*words.add(i)) });
-    let library = word(3).filter(|_| word(1) == Some(WORD) && word(2) == Some(c"check"));
-    let Some(library) = library else {
+    let library = word(3).filter(|_| word(1) == Some(WORD));
+    let is_check = word(2) == Some(c"check");
+    let Some(library) = library.filter(|_| is_check || word(2) == Some(c"serve")) else {
         say(format_args!(
             "this is a library, and `lumo-streaming` starts it"
         ));
         return 2;
     };
-    match check(library) {
+    match run(library, is_check) {
         Ok(true) => 0,
         Ok(false) => 1,
         Err(error) => {
@@ -96,8 +103,8 @@ unsafe extern "C" fn start(count: c_int, words: *const *const c_char) -> c_int {
     }
 }
 
-/// Start PlayReady and end it.
-fn check(library: &CStr) -> Result<bool> {
+/// Start PlayReady, answer the two sockets unless this is only a check, and end it.
+fn run(library: &CStr, is_check: bool) -> Result<bool> {
     // The second one keeps other programs of the same user away from the registers in here. With the
     // last one this ends even while the chip is at work.
     // SAFETY: the name ends with a 0, and the calls only change this process.
@@ -112,12 +119,28 @@ fn check(library: &CStr) -> Result<bool> {
         tv: IDENTITY.into(),
     });
     let maker = Maker::open(library)?;
+    let serving = match is_check {
+        true => None,
+        false => Some((maker.calls()?, maker.reader()?)),
+    };
     // From here on the library works with what comes from outside.
     filter::begin_with(&[], &MORE_CALLS)?;
     // SAFETY: the functions are the maker's.
     let good = unsafe {
-        maker.start_and_end(DRM, credential::get_or_set, &mut |step, result| {
+        let mut told = |step: &str, result: i32| {
             say(format_args!("{step}: {:#010x}", result as u32));
+        };
+        maker.run(DRM, credential::get_or_set, &mut told, &mut |state| {
+            let Some((calls, reader)) = &serving else {
+                return;
+            };
+            let log = |line: &str| say(format_args!("{line}"));
+            let mut licences = Licences::new(calls, state, &log);
+            // SAFETY: the launcher put the two sockets there, and they stay open.
+            let [base, program] = [BASE, PROGRAM].map(|number| BorrowedFd::borrow_raw(number));
+            if let Err(error) = serve(base, program, reader, &mut licences) {
+                say(format_args!("{error}"));
+            }
         })
     };
     Ok(good)
@@ -125,13 +148,14 @@ fn check(library: &CStr) -> Result<bool> {
 
 /// The calls that keeping a store takes besides those of `filter`.
 #[cfg(target_arch = "arm")]
-const MORE_CALLS: [libc::c_long; 6] = [
+const MORE_CALLS: [libc::c_long; 7] = [
     libc::SYS_fsync,
     libc::SYS_fdatasync,
     libc::SYS_ftruncate64,
     libc::SYS_rename,
     libc::SYS_mkdir,
     libc::SYS_flock,
+    libc::SYS_poll,
 ];
 #[cfg(not(target_arch = "arm"))]
 const MORE_CALLS: [libc::c_long; 0] = [];

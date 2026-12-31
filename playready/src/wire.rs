@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+//! What goes between the program that shows the films and `lumo-playready`, for the PlayReady calls
+//! that the program makes itself: one message each way for every call, on a connection that keeps
+//! messages apart. A question is a word for the call and its fields, an answer the library's number
+//! and its fields. Words are 32 bits, little endian, and a field of any length has its length first.
+//!
+//! `lumo-playready-program` (`playready/program`) asks, `licence` answers. No key and no credential
+//! goes over this: a challenge and a licence are what the program sends to its service and gets
+//! from it, the licence with its keys closed.
+
+/// The number of the connection in the program. `lumo-streaming` puts it there.
+pub const PROGRAM_FILE: i32 = 10;
+/// The longest message either way.
+pub const LONGEST: usize = 128 << 10;
+/// The library's number for a failure without a reason.
+pub const FAILED: i32 = 0x8000_4005_u32 as i32;
+/// The sizes of the program's own memory.
+pub const RESPONSE: usize = 924;
+pub const STOP_ID: usize = 16;
+pub const KEY_ID: usize = 16;
+/// The part of the output levels that the program's callback reads, from the start.
+pub const LEVELS: usize = 14;
+/// The kind of call of the policy callback that has the output levels.
+pub const PLAY_LEVELS: u32 = 1;
+
+/// The calls, the first word of a question.
+pub mod ask {
+    pub const START: u32 = 1;
+    pub const REINITIALIZE: u32 = 2;
+    pub const PROPERTY: u32 = 3;
+    pub const CHALLENGE: u32 = 4;
+    pub const RESPONSE: u32 = 5;
+    pub const BIND: u32 = 6;
+    pub const COMMIT: u32 = 7;
+    pub const QUERY: u32 = 8;
+    pub const UNBIND: u32 = 9;
+    pub const END: u32 = 10;
+    /// A call that is not passed on. The field is its name, for the log.
+    pub const REFUSED: u32 = 11;
+}
+
+/// A message being written.
+pub struct Writer(Vec<u8>);
+
+impl Writer {
+    /// With the call or the answer's number in front.
+    pub fn new(first: u32) -> Self {
+        Self(first.to_le_bytes().to_vec())
+    }
+
+    pub fn word(mut self, word: u32) -> Self {
+        self.0.extend(word.to_le_bytes());
+        self
+    }
+
+    pub fn field(mut self, bytes: &[u8]) -> Self {
+        self = self.word(bytes.len() as u32);
+        self.0.extend_from_slice(bytes);
+        self
+    }
+
+    pub fn done(self) -> Vec<u8> {
+        self.0
+    }
+}
+
+/// A message being read. Nothing where it is too short.
+pub struct Reader<'a>(pub &'a [u8]);
+
+impl<'a> Reader<'a> {
+    pub fn word(&mut self) -> Option<u32> {
+        let (word, rest) = self.0.split_first_chunk()?;
+        self.0 = rest;
+        Some(u32::from_le_bytes(*word))
+    }
+
+    pub fn field(&mut self) -> Option<&'a [u8]> {
+        let length = self.word()? as usize;
+        let (field, rest) = self.0.split_at_checked(length)?;
+        self.0 = rest;
+        Some(field)
+    }
+}
