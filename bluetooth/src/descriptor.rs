@@ -2,6 +2,9 @@
 //! HID over GATT. Report Reference supplies the ID outside the value.
 //! A map and every value are untrusted. Compile only the input fields
 //! we understand, consume padding and keep each ID's keys independently.
+//! A field or application collection we don't understand only loses itself.
+//! The whole map is refused when its bits can't be counted, a limit is
+//! passed or nothing usable is left, and `Refusal` says where.
 //! No input or derived state here is for display or logging.
 use lumo_line::{hid::Input, radio::Kind};
 
@@ -12,6 +15,26 @@ const REPORTS: usize = 16;
 const BITS: usize = 512 * 8;
 const FIELDS: usize = 512;
 const DEPTH: usize = 8;
+// Single usages that one selector may name.
+const LIST: usize = 32;
+
+/// Why a map was refused. Holds one item and its place, never the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    Item { tag: u8, value: u32, at: usize },
+    NoReport,
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match *self {
+            Self::Item { tag, value, at } => {
+                write!(f, "map refused: item {tag:02x} value {value:x} byte {at}")
+            }
+            Self::NoReport => f.write_str("no report left"),
+        }
+    }
+}
 
 // Page and usage, including the four-byte form with its own page.
 type Usage = (u16, u16);
@@ -30,13 +53,19 @@ struct Globals {
 struct Local {
     groups: Vec<(Usage, u16)>,
     first: Option<Usage>,
+    /// The usages can't be trusted, so the field that takes them is skipped.
+    bad: bool,
 }
 impl Local {
     fn add(&mut self, start: Usage, last: Usage) -> Option<()> {
-        if self.groups.len() >= 64 || start.0 != last.0 || start.1 > last.1 {
+        if self.groups.len() >= 64 {
             return None;
         }
-        self.groups.push((start, last.1));
+        if start.0 != last.0 || start.1 > last.1 {
+            self.bad = true;
+        } else {
+            self.groups.push((start, last.1));
+        }
         Some(())
     }
 
@@ -62,6 +91,8 @@ struct Collection {
 enum Action {
     Key(u16),
     Array(Usage),
+    /// A selector that names its usages one by one, in `Descriptor::lists`.
+    List(usize),
     Relative(usize, i32),
     Pad(Usage),
     Hat,
@@ -86,6 +117,7 @@ struct Report {
 pub(crate) struct Descriptor {
     kind: Kind,
     reports: Vec<Report>,
+    lists: Vec<Vec<Usage>>,
     pad: Pad,
     // Some pads use Z and Rz for triggers, others for the second stick.
     rx_ry: bool,
@@ -107,11 +139,36 @@ fn application(usage: Usage) -> Kind {
 }
 
 impl Descriptor {
-    pub(crate) fn parse(mut map: &[u8]) -> Option<Self> {
-        if map.len() > MAP {
-            return None;
+    pub(crate) fn parse(map: &[u8]) -> Result<Self, Refusal> {
+        let mut item = (0, 0, map.len());
+        let read = (map.len() <= MAP)
+            .then(|| Self::read(map, &mut item))
+            .flatten();
+        let Some(mut result) = read else {
+            let (tag, value, at) = item;
+            return Err(Refusal::Item { tag, value, at });
+        };
+        if result.kind == Kind::Controller {
+            // The Share button in the gamepad collection belongs to the
+            // game, but a sibling keyboard must never control TV settings.
+            for report in &mut result.reports {
+                report
+                    .fields
+                    .retain(|f| matches!(f.action, Action::Pad(_) | Action::Hat));
+            }
         }
+        result.reports.retain(|r| !r.fields.is_empty());
+        if result.reports.is_empty() {
+            return Err(Refusal::NoReport);
+        }
+        Ok(result)
+    }
+
+    /// `item` is left at the one that stopped the reading.
+    fn read(mut map: &[u8], item: &mut (u8, u32, usize)) -> Option<Self> {
+        let whole = map.len();
         let mut result = Self {
+            lists: Vec::new(),
             kind: Kind::Unknown,
             reports: Vec::new(),
             pad: Pad::default(),
@@ -123,6 +180,7 @@ impl Descriptor {
         let mut collections = Vec::<Collection>::new();
         let mut remaining = FIELDS;
         while let Some((&prefix, rest)) = map.split_first() {
+            *item = (prefix, 0, whole - map.len());
             let n = [0, 1, 2, 4][usize::from(prefix & 3)];
             let (data, tail) = rest.split_at_checked(n)?;
             map = tail;
@@ -134,12 +192,13 @@ impl Descriptor {
                 .iter()
                 .rev()
                 .fold(0u32, |v, b| (v << 8) | u32::from(*b));
+            item.1 = value;
             let sign = || if n == 0 { 0 } else { signed(value, n * 8) };
             let upper = |low| {
                 if low < 0 {
-                    Some(sign())
+                    sign()
                 } else {
-                    i32::try_from(value).ok()
+                    i32::try_from(value).unwrap_or(i32::MAX)
                 }
             };
             let usage = (
@@ -149,9 +208,9 @@ impl Descriptor {
             match tag {
                 0x04 => g.page = value.try_into().ok()?,
                 0x14 => g.low = sign(),
-                0x24 => g.high = upper(g.low)?,
+                0x24 => g.high = upper(g.low),
                 0x34 => g.physical.0 = sign(),
-                0x44 => g.physical.1 = upper(g.physical.0)?,
+                0x44 => g.physical.1 = upper(g.physical.0),
                 0x54 | 0x64 => {} // Unit exponent and unit.
                 0x74 => g.size = value as usize,
                 0x84 if n == 1 && value != 0 => g.id = value as u8,
@@ -163,34 +222,39 @@ impl Descriptor {
                 0x38 | 0x48 | 0x58 | 0x78 | 0x88 | 0x98 => {}
                 0x08 if local.first.is_none() => local.add(usage, usage)?,
                 0x18 if local.first.is_none() => local.first = Some(usage),
-                0x28 => {
-                    let start = local.first.take()?;
-                    local.add(start, usage)?
-                }
+                0x08 | 0x18 => local.bad = true,
+                0x28 => match local.first.take() {
+                    Some(start) => local.add(start, usage)?,
+                    None => local.bad = true,
+                },
                 // A main item consumes all local usages. Output and
                 // Feature items never move the input bit offset.
                 0xa0 | 0xc0 | 0x80 | 0x90 | 0xb0 => {
-                    if local.first.is_some() {
-                        return None;
-                    }
+                    local.bad |= local.first.take().is_some();
                     if tag == 0xa0 {
                         if collections.len() >= DEPTH {
                             return None;
                         }
+                        // An application inside another, or one without a
+                        // usage we know, is skipped with all that it holds.
+                        let unknown = Collection {
+                            app: Kind::Unknown,
+                            wheel: 120,
+                        };
                         let next = match collections.last() {
                             None if value == 1 => Collection {
-                                app: application(local.usage(0)?),
+                                app: local.usage(0).map_or(Kind::Unknown, application),
                                 wheel: 120,
                             },
                             Some(parent) if value != 1 => *parent,
-                            _ => return None,
+                            _ => unknown,
                         };
                         collections.push(next);
                     } else if tag == 0xc0 {
                         collections.pop()?;
                     } else {
                         let collection = collections.last_mut()?;
-                        if !(1..=32).contains(&g.size) || !(1..=BITS).contains(&g.count) {
+                        if g.size > BITS || g.count > BITS {
                             return None;
                         }
                         if tag == 0x80 {
@@ -207,8 +271,10 @@ impl Descriptor {
                             }
                         }
                     }
-                    local.groups.clear();
+                    local = Local::default();
                 }
+                // Another local item, such as a delimiter, moves no bits.
+                _ if tag & 0x0c == 0x08 => local.bad = true,
                 _ => return None,
             }
         }
@@ -217,28 +283,20 @@ impl Descriptor {
             || local.first.is_some()
             || !local.groups.is_empty()
         {
+            *item = (0, 0, whole);
             return None;
         }
         if result.reports.len() > 1 && result.reports.iter().any(|r| r.id == 0) {
+            *item = (0x85, 0, whole);
             return None;
         }
-        if result.kind == Kind::Controller {
-            // The Share button in the gamepad collection belongs to the
-            // game, but a sibling keyboard must never control TV settings.
-            for report in &mut result.reports {
-                report
-                    .fields
-                    .retain(|f| matches!(f.action, Action::Pad(_) | Action::Hat));
-            }
-        }
-        result.reports.retain(|r| !r.fields.is_empty());
-        (!result.reports.is_empty()).then_some(result)
+        Some(result)
     }
 
     /// A mouse may advertise an extra keyboard for shortcuts. With
     /// encryption alone restrict it to the pointer, buttons and wheel.
     /// Keep each field's original bit offset, even within a shared ID.
-    pub(crate) fn for_link(bytes: &[u8], authenticated: bool) -> Option<Self> {
+    pub(crate) fn for_link(bytes: &[u8], authenticated: bool) -> Result<Self, Refusal> {
         let mut map = Self::parse(bytes)?;
         if !authenticated && matches!(map.kind, Kind::Keyboard | Kind::Mouse) {
             for r in &mut map.reports {
@@ -246,11 +304,11 @@ impl Descriptor {
             }
             map.reports.retain(|r| !r.fields.is_empty());
             if map.reports.is_empty() {
-                return None;
+                return Err(Refusal::NoReport);
             }
             map.kind = Kind::Mouse;
         }
-        Some(map)
+        Ok(map)
     }
 
     fn input(
@@ -274,41 +332,65 @@ impl Descriptor {
         }
         let report = self.reports.iter_mut().find(|r| r.id == id)?;
         let start = report.bits;
-        report.bits += g.size * g.count;
-        if report.bits > BITS {
-            return None;
-        }
+        report.bits = g
+            .size
+            .checked_mul(g.count)
+            .and_then(|bits| bits.checked_add(start))
+            .filter(|&bits| bits <= BITS)?;
         let Collection { app, wheel } = collection;
         if app == Kind::Unknown || flags & 1 != 0 {
             return Some(());
         }
         let relative = flags & 4 != 0;
-        if g.size > 16 || g.low >= g.high || flags & !0x46 != 0 {
-            return None;
+        // From here a field we don't understand only loses itself.
+        if local.bad || flags & !0x46 != 0 || !(1..=16).contains(&g.size) || g.low >= g.high {
+            return Some(());
         }
-        {
-            let top = 1_i32 << (g.size - usize::from(g.low < 0));
-            if g.low < -top || g.high >= top {
-                return None;
+        let top = 1_i32 << (g.size - usize::from(g.low < 0));
+        if g.low < -top || g.high >= top {
+            return Some(());
+        }
+        let selector = if flags & 2 == 0 {
+            // A selector indexes its usages, starting at Logical
+            // Minimum. Never trust a selector as a key code.
+            if relative || g.low < 0 {
+                return Some(());
             }
-        }
-        for i in 0..g.count {
-            let action = if flags & 2 == 0 {
-                // A selector indexes the declared range, starting at
-                // Logical Minimum. Never trust a selector as a key code.
-                let &[((page, first), last)] = local.groups.as_slice() else {
-                    return None;
-                };
-                if relative || g.low < 0 || g.high - g.low > i32::from(last - first) {
-                    return None;
-                }
-                if !matches!(
+            let allowed = |page| {
+                matches!(
                     (app, page),
                     (Kind::Keyboard, 7 | 12) | (Kind::Remote, 12) | (Kind::Mouse, 12)
-                ) {
-                    continue;
+                )
+            };
+            match local.groups.as_slice() {
+                &[((page, first), last)] if first != last => {
+                    if g.high - g.low > i32::from(last - first) || !allowed(page) {
+                        return Some(());
+                    }
+                    Some(Action::Array((page, first)))
                 }
-                Action::Array((page, first))
+                groups
+                    if groups.len() <= LIST
+                        && groups.iter().all(|&((_, first), last)| first == last)
+                        && groups.iter().any(|&((page, _), _)| allowed(page)) =>
+                {
+                    // A usage of another page keeps its place and does nothing.
+                    let list = groups.iter().map(
+                        |&(usage, _)| {
+                            if allowed(usage.0) { usage } else { (0, 0) }
+                        },
+                    );
+                    self.lists.push(list.collect());
+                    Some(Action::List(self.lists.len() - 1))
+                }
+                _ => return Some(()),
+            }
+        } else {
+            None
+        };
+        for i in 0..g.count {
+            let action = if let Some(selector) = selector {
+                selector
             } else {
                 let Some(usage) = local.usage(i) else {
                     continue;
@@ -413,7 +495,10 @@ impl Descriptor {
             ..Sample::default()
         };
         for field in &report.fields {
-            if field.read(data, self.rx_ry, &mut next).is_none() {
+            if field
+                .read(data, &self.lists, self.rx_ry, &mut next)
+                .is_none()
+            {
                 return false;
             }
         }
@@ -461,8 +546,28 @@ struct Sample {
     pad: Pad,
 }
 
+impl Sample {
+    /// The key that a selector names, if it is one.
+    fn select(&mut self, usage: Usage) -> Option<()> {
+        // Rollover or failed self-test.
+        if usage.0 == 7 && (1..=3).contains(&usage.1) {
+            return None;
+        }
+        match key(usage) {
+            Some(code) => self.held.press(code),
+            None => Some(()),
+        }
+    }
+}
+
 impl Field {
-    fn read(&self, data: &[u8], rx_ry: bool, next: &mut Sample) -> Option<()> {
+    fn read(
+        &self,
+        data: &[u8],
+        lists: &[Vec<Usage>],
+        rx_ry: bool,
+        next: &mut Sample,
+    ) -> Option<()> {
         // A field may cross a byte, for example the pair of 12-bit
         // mouse axes. Width and ending bit were checked while parsing.
         let bytes = data.get(self.bit / 8..(self.bit + self.width).div_ceil(8))?;
@@ -492,13 +597,11 @@ impl Field {
                 }
             }
             Action::Array((page, first)) => {
-                let item = first + (value - self.low) as u16;
-                // Rollover or failed self-test.
-                if page == 7 && (1..=3).contains(&item) {
-                    return None;
-                }
-                if let Some(code) = key((page, item)) {
-                    next.held.press(code)?
+                next.select((page, first + (value - self.low) as u16))?
+            }
+            Action::List(list) => {
+                if let Some(&usage) = lists.get(list)?.get((value - self.low) as usize) {
+                    next.select(usage)?
                 }
             }
             Action::Relative(index, unit) => {
@@ -676,383 +779,4 @@ fn key((page, id): Usage) -> Option<u16> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    fn map(hex: &str) -> Vec<u8> {
-        hex.split_ascii_whitespace()
-            .map(|v| u8::from_str_radix(v, 16).unwrap())
-            .collect()
-    }
-    // Same simple layouts as the LE lab. Report Reference, not the
-    // notification, provides each report ID.
-    const KEYBOARD: &str = "05 01 09 06 a1 01 85 01 05 07 19 e0 29 e7 15 00 25 01 75 01 95 08 81 02
-        75 08 95 01 81 01 19 00 29 65 15 00 25 65 95 06 81 00 c0";
-    const REMOTE: &str =
-        "05 0c 09 01 a1 01 85 02 15 00 26 ff 03 19 00 2a ff 03 75 10 95 01 81 00 c0";
-    const MOUSE: &str = "05 01 09 02 a1 01 85 01 09 01 a1 00 05 09 19 01 29 03 15 00 25 01 75 01
-        95 03 81 02 75 05 95 01 81 01 05 01 09 30 09 31 09 38 15 81 25 7f 75 08 95 03 81 06 c0 c0";
-
-    #[test]
-    fn keyboard_rows_and_remote_directions_match_linux_input() {
-        let letters = (4..=29)
-            .map(|usage| key((7, usage)).unwrap())
-            .collect::<std::collections::BTreeSet<_>>();
-        assert!(
-            letters
-                .into_iter()
-                .eq((16..=25).chain(30..=38).chain(44..=50))
-        );
-        for step in 0..4 {
-            assert!(key((7, 79 + step)) == key((12, 0x45 - step)));
-        }
-        for (usage, number) in [
-            (4, 30),
-            (29, 44),
-            (42, 14),
-            (76, 111),
-            (89, 79),
-            (93, 76),
-            (97, 73),
-        ] {
-            assert!(key((7, usage)) == Some(number));
-        }
-        assert!(key((7, 102)).is_none() && key((12, 0x30)).is_none());
-    }
-
-    #[test]
-    fn independent_keys_and_consumer_controls() {
-        let mut d = Descriptor::parse(&[map(KEYBOARD), map(REMOTE)].concat()).unwrap();
-        assert!(d.kind() == Kind::Keyboard && d.accepts(1) && d.accepts(2) && !d.accepts(0));
-        let mut out = Vec::new();
-        let chord = [2, 0, 4, 0, 0, 0, 0, 0];
-        assert!(d.report(1, &chord, &mut out));
-        assert!(d.report(1, &chord, &mut out));
-        assert!(d.report(2, &[0xcd, 0], &mut out));
-        assert!(d.report(1, &[0; 8], &mut out));
-        assert!(d.report(2, &[0; 2], &mut out));
-        let key = |code, value| Input::Key { code, value };
-        assert!(
-            out == [
-                key(42, 1),
-                key(30, 1),
-                key(164, 1),
-                key(30, 0),
-                key(42, 0),
-                key(164, 0)
-            ]
-        );
-    }
-
-    #[test]
-    fn unauthenticated_mouse_never_sends_keys_or_consumer_controls() {
-        assert!(Descriptor::for_link(&map(KEYBOARD), false).is_none());
-        assert!(Descriptor::for_link(&map(KEYBOARD), true).is_some());
-        let composite = [map(KEYBOARD), map(MOUSE), map(REMOTE)].concat();
-        let mut d = Descriptor::for_link(&composite, false).unwrap();
-        assert!(d.kind() == Kind::Mouse && !d.accepts(2));
-        let mut out = Vec::new();
-        let report = [1, 0, 4, 0, 0, 0, 0, 0, 1, 23, 0, 1];
-        assert!(d.report(1, &[], &mut out) && !d.mouse_report(1));
-        out.clear();
-        assert!(d.report(1, &report, &mut out));
-        assert!(d.mouse_report(1) && !d.mouse_report(2));
-        assert!(
-            out == [
-                Input::Key {
-                    code: 272,
-                    value: 1
-                },
-                Input::Motion { dx: 23, dy: 0 },
-                Input::Wheel { x: 0, y: 120 }
-            ]
-        );
-        let mut d = Descriptor::for_link(&composite, true).unwrap();
-        out.clear();
-        assert!(d.accepts(2) && d.report(1, &report, &mut out));
-        assert!(!d.mouse_report(1));
-        assert!(out.contains(&Input::Key { code: 30, value: 1 }));
-    }
-
-    #[test]
-    fn short_zero_and_unused_local_items_do_not_change_keys() {
-        let bytes = map(&KEYBOARD.replace("15 00", "14 38 49 03 59 05 78 89 03 99 05"));
-        let mut d = Descriptor::parse(&bytes).unwrap();
-        let mut out = Vec::new();
-        assert!(d.report(1, &[0, 255, 4, 0, 0, 0, 0, 0], &mut out));
-        assert!(d.report(1, &[0, 127, 102, 0, 0, 0, 0, 0], &mut out));
-        assert!(
-            out == [
-                Input::Key { code: 30, value: 1 },
-                Input::Key { code: 30, value: 0 }
-            ]
-        );
-    }
-
-    #[test]
-    fn an_invalid_report_releases_the_chord_and_a_good_report_clears_the_streak() {
-        let mut d = Descriptor::parse(&map(KEYBOARD)).unwrap();
-        let mut out = Vec::new();
-        let held = [1, 0, 4, 0, 0, 0, 0, 0];
-        assert!(d.report(1, &held, &mut out));
-        let initial = std::mem::take(&mut out);
-        for data in [
-            &[0; 7][..],
-            &[0; 9],
-            &[0, 0, 1, 0, 0, 0, 0, 0],
-            &[0, 0, 9, 9, 0, 0, 0, 0],
-        ] {
-            assert!(d.report(1, data, &mut out));
-            assert!(out == [Input::Cancel]);
-            out.clear();
-        }
-        assert!(d.report(1, &held, &mut out));
-        assert!(out == initial);
-        for count in 1..=16 {
-            out.clear();
-            assert_eq!(d.report(1, &[], &mut out), count < 16);
-            assert!(out == [Input::Cancel]);
-        }
-    }
-
-    #[test]
-    fn shared_keys_need_the_last_release_and_output_ids_do_not_subscribe() {
-        let mut desc = map(REMOTE);
-        desc.pop();
-        desc.extend(map("85 04 91 02 c0"));
-        desc.extend(map(&REMOTE.replace("85 02", "85 03")));
-        let mut d = Descriptor::parse(&desc).unwrap();
-        assert!(d.kind() == Kind::Remote && !d.accepts(4));
-        let mut out = Vec::new();
-        for id in [2, 3] {
-            assert!(d.report(id, &[0xe9, 0], &mut out))
-        }
-        assert!(d.report(2, &[0, 0], &mut out));
-        assert!(
-            out == [Input::Key {
-                code: 115,
-                value: 1
-            }]
-        );
-        assert!(d.report(3, &[0, 0], &mut out));
-        assert!(
-            out.last()
-                == Some(&Input::Key {
-                    code: 115,
-                    value: 0
-                })
-        );
-    }
-
-    #[test]
-    fn mouse_reports_are_relative_and_padded() {
-        let mut d = Descriptor::parse(&map(MOUSE)).unwrap();
-        let mut out = Vec::new();
-        assert!(d.kind() == Kind::Mouse);
-        assert!(d.report(1, &[1, 12, 249, 255], &mut out));
-        assert!(d.report(1, &[249, 0, 0, 0], &mut out));
-        assert!(d.report(1, &[0, 128, 0, 0], &mut out));
-        assert!(d.report(1, &[0; 4], &mut out));
-        assert!(
-            out == [
-                Input::Key {
-                    code: 272,
-                    value: 1
-                },
-                Input::Motion { dx: 12, dy: -7 },
-                Input::Wheel { x: 0, y: -120 },
-                Input::Key {
-                    code: 272,
-                    value: 0
-                }
-            ]
-        );
-    }
-
-    #[test]
-    fn side_buttons_packed_axes_fine_scroll_and_horizontal_pan() {
-        let descriptor = map(
-            "05 01 09 02 a1 01 05 09 19 01 29 08 15 00 25 01 75 01 95 08 81 02
-            05 01 09 30 09 31 16 00 f8 26 ff 07 75 0c 95 02 81 06
-            a1 02 a4 09 48 15 00 25 01 35 08 45 08 75 01 95 01 b1 02 b4
-            09 38 15 81 25 7f 75 08 95 01 81 06 c0
-            05 0c 0a 38 02 81 06 c0",
-        );
-        let mut d = Descriptor::parse(&descriptor).unwrap();
-        let mut out = Vec::new();
-        assert!(d.report(0, &[8, 0xff, 0x07, 0x80, 0xfe, 1], &mut out));
-        assert!(
-            out == [
-                Input::Key {
-                    code: 275,
-                    value: 1
-                },
-                Input::Motion {
-                    dx: 2047,
-                    dy: -2048
-                },
-                Input::Wheel { x: 120, y: -30 }
-            ]
-        );
-    }
-
-    fn controller(other: bool) -> Vec<u8> {
-        let mut desc = map("05 01 09 05 a1 01 85 01");
-        let first = "05 01 09 30 09 31 15 00 27 ff ff 00 00 75 10 95 02 81 02";
-        let second = "05 01 09 32 09 35 15 00 27 ff ff 00 00 75 10 95 02 81 02";
-        let left = "05 02 09 c5 15 00 26 ff 03 75 0a 95 01 81 02 75 06 81 03";
-        let right = "05 02 09 c4 15 00 26 ff 03 75 0a 95 01 81 02 75 06 81 03";
-        let hat = "05 01 09 39 15 01 25 08 75 04 95 01 81 42";
-        let buttons = "05 09 19 01 29 0f 15 00 25 01 75 01 95 0f 81 02";
-        let share = "05 0c 09 b2 15 00 25 01 75 01 95 01 81 02";
-        if other {
-            for part in [
-                second,
-                first,
-                right,
-                left,
-                share,
-                buttons,
-                hat,
-                "75 0c 81 03 c0",
-            ] {
-                desc.extend(map(part))
-            }
-        } else {
-            for part in [
-                first,
-                second,
-                left,
-                right,
-                hat,
-                "75 04 81 03",
-                buttons,
-                "95 01 81 03",
-                share,
-                "75 07 81 03 c0",
-            ] {
-                desc.extend(map(part))
-            }
-        }
-        desc
-    }
-
-    #[test]
-    fn reordered_controller_layouts_preserve_share_and_all_axes() {
-        for other in [false, true] {
-            let mut d = Descriptor::parse(&controller(other)).unwrap();
-            assert!(d.kind() == Kind::Controller);
-            let fields: [u16; 8] = if other {
-                [432, 50123, 111, 65432, 910, 231, 0x8003, 6]
-            } else {
-                [111, 65432, 432, 50123, 231, 910, 0x0106, 0x0140]
-            };
-            let mut data = fields
-                .into_iter()
-                .flat_map(u16::to_le_bytes)
-                .collect::<Vec<_>>();
-            let mut out = Vec::new();
-            assert!(d.report(1, &data, &mut out));
-            assert!(
-                out == [Input::Controller {
-                    sticks: [111, 65432, 432, 50123],
-                    triggers: [231, 910],
-                    buttons: 0x4001,
-                    hat: 6,
-                    share: true
-                }]
-            );
-            data[9] |= 4;
-            assert!(d.report(1, &data, &mut out));
-            assert!(out[0] == out[1]);
-            data.fill(0);
-            data[if other { 14 } else { 12 }] = 9;
-            assert!(d.report(1, &data, &mut out));
-            assert!(matches!(out.last(), Some(Input::Controller { hat: 0, .. })));
-        }
-    }
-
-    #[test]
-    fn controller_reports_share_state_without_becoming_tv_keys() {
-        let mut desc = map("05 01 09 05 a1 01 85 01 09 39 15 00 25 07 75 04 95 01 81 42
-            85 02 05 09 09 01 15 00 25 01 75 01 95 01 81 02 c0");
-        let mut d = Descriptor::parse(&desc).unwrap();
-        let mut out = Vec::new();
-        for (id, value) in [(1, 0), (2, 1), (1, 15), (2, 0)] {
-            assert!(d.report(id, &[value], &mut out));
-        }
-        assert!(matches!(
-            out.as_slice(),
-            [
-                Input::Controller {
-                    hat: 1,
-                    buttons: 0,
-                    ..
-                },
-                Input::Controller {
-                    hat: 1,
-                    buttons: 1,
-                    ..
-                },
-                Input::Controller {
-                    hat: 0,
-                    buttons: 1,
-                    ..
-                },
-                Input::Controller {
-                    hat: 0,
-                    buttons: 0,
-                    ..
-                },
-            ]
-        ));
-        desc.extend(map(REMOTE));
-        desc.extend(map(&KEYBOARD.replace("85 01", "85 03")));
-        let mut d = Descriptor::for_link(&desc, false).unwrap();
-        assert!(d.kind() == Kind::Controller && !d.accepts(3));
-        out.clear();
-        assert!(d.report(2, &[1, 0xcd, 0], &mut out));
-        assert!(matches!(
-            out.as_slice(),
-            [Input::Controller { buttons: 1, .. }]
-        ));
-    }
-
-    #[test]
-    fn bounded_maps_and_values() {
-        for bad in [
-            "",
-            "05 01 09 06 a1 01 85",
-            "05 01 09 06 a1 01 85 00",
-            "fe",
-            "b4",
-            "c0",
-            "05 01 09 06 a1 01 05 07 19 20 29 01",
-            "05 01 09 06 a1 01 75 01 97 ff ff ff ff 81 01 c0",
-        ] {
-            assert!(Descriptor::parse(&map(bad)).is_none());
-        }
-        assert!(Descriptor::parse(&[0xa4; DEPTH + 1]).is_none());
-        assert!(Descriptor::parse(&[0; MAP + 1]).is_none());
-        let mut output = Vec::new();
-        for mut bytes in [map(KEYBOARD), map(REMOTE), map(MOUSE), controller(false)] {
-            for i in 0..bytes.len() {
-                assert!(Descriptor::parse(&bytes[..i]).is_none());
-                let old = bytes[i];
-                for change in [0, 1, 0x80, 0xff] {
-                    bytes[i] = change;
-                    if let Some(mut d) = Descriptor::parse(&bytes) {
-                        for index in 0..d.reports.len() {
-                            let report = &d.reports[index];
-                            let (id, len) = (report.id, report.bits.div_ceil(8));
-                            for pattern in [0, 1, 0x80, 0xff] {
-                                output.clear();
-                                d.report(id, &vec![pattern; len], &mut output);
-                            }
-                        }
-                    }
-                }
-                bytes[i] = old;
-            }
-        }
-    }
-}
+mod tests;

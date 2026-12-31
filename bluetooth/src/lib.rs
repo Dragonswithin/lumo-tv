@@ -382,7 +382,7 @@ impl Service<'_, '_> {
             self.trial.hear(&update);
         }
         match update {
-            Update::Step(_) | Update::Hci(_) | Update::Refused(_) => {}
+            Update::Step(_) | Update::Hci(_) | Update::Refused(_) | Update::Why(_) => {}
             Update::Display(n) => tell(self.socket, News::Passkey(n))?,
             Update::Ready(bond, kind, battery) => {
                 let Some(start) = self.opening.take().filter(|s| s.slot == slot) else {

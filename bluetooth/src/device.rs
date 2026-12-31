@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Connect only to a chosen advertiser or a saved identity. Every new
 //! connection negotiates encryption and discovers its own report handles.
+//! A report that can't be used is left out. Why a device is unsupported
+//! goes to `attempt::Trial` as `Update::Why`.
 use super::{Controller, Host, clean::Shared, descriptor::Descriptor, parameters};
 use crate::diagnostics::TRACKER;
 use embassy_futures::select::{Either, select};
@@ -39,6 +41,8 @@ pub enum Update {
     Step(Step),
     Hci(u8),
     Refused(u8),
+    /// What made the device unsupported.
+    Why(String),
 }
 pub type Mail = RefCell<Vec<(usize, Update)>>;
 
@@ -54,6 +58,22 @@ fn lost_key(event: &Event<'_, '_>) -> bool {
         ),
         _ => false,
     }
+}
+
+fn unsupported(tell: &impl Fn(Update), why: impl Into<String>) -> End {
+    tell(Update::Why(why.into()));
+    End::Unsupported
+}
+
+fn unreadable(
+    tell: &impl Fn(Update),
+    error: BleHostError<<Controller as embedded_io::ErrorType>::Error>,
+) -> End {
+    let code = match error {
+        BleHostError::BleHost(Error::Att(code)) => code.to_u8(),
+        _ => 0,
+    };
+    unsupported(tell, format!("description unreadable, ATT 0x{code:02x}"))
 }
 
 // A keyboard or mouse can discover our services at the same time as
@@ -133,7 +153,7 @@ async fn secure(
                 return Err(End::Gone);
             }
             Event::PassKeyConfirm(_) | Event::PassKeyInput | Event::OobRequest => {
-                return Err(End::Unsupported);
+                return Err(unsupported(tell, "pairing method"));
             }
             _ => {}
         }
@@ -152,30 +172,33 @@ async fn discover(
     link: &ConnectionRef<'_>,
     tell: &impl Fn(Update),
 ) -> Result<Layout> {
-    let services = client.services().await.map_err(|_| End::Unsupported)?;
+    let services = client
+        .services()
+        .await
+        .map_err(|_| unsupported(tell, "services unreadable"))?;
     let hid = services
         .iter()
         .find(|s| s.uuid() == Uuid::new_short(0x1812))
-        .ok_or(End::Unsupported)?;
+        .ok_or_else(|| unsupported(tell, "no HID service"))?;
     let fields = client
         .characteristics::<48>(hid)
         .await
-        .map_err(|_| End::Unsupported)?;
+        .map_err(|_| unsupported(tell, "services unreadable"))?;
     let handle = fields
         .iter()
         .find(|c| c.uuid == Uuid::new_short(0x2a4b))
-        .ok_or(End::Unsupported)?
+        .ok_or_else(|| unsupported(tell, "description unreadable"))?
         .handle;
     let mut bytes = [0u8; 4097];
     let size = client
         .read_handle(handle, &mut bytes)
         .await
-        .map_err(|_| End::Unsupported)?;
+        .map_err(|e| unreadable(tell, e))?;
     let map = Descriptor::for_link(
         &bytes[..size],
         link.security_level().is_ok_and(|s| s.authenticated()),
     )
-    .ok_or(End::Unsupported)?;
+    .map_err(|refusal| unsupported(tell, refusal.to_string()))?;
     let mut layout = Layout {
         map,
         reports: Vec::new(),
@@ -187,30 +210,25 @@ async fn discover(
         let Some(cccd) = field.cccd_handle else {
             continue;
         };
-        let reference = client
+        // One report that can't be read is left out, the others still work.
+        let Ok(reference) = client
             .descriptor_by_uuid::<[u8], [u8]>(field, &Uuid::new_short(0x2908))
             .await
-            .map_err(|_| End::Unsupported)?;
+        else {
+            continue;
+        };
         let mut value = [0u8; 3];
-        let length = client
-            .read_handle(reference.handle(), &mut value)
-            .await
-            .map_err(|_| End::Unsupported)?;
-        if length != 2 {
-            return Err(End::Unsupported);
-        }
-        let [id, kind, _] = value;
-        if kind != 1 || !layout.map.accepts(id) {
+        if !matches!(
+            client.read_handle(reference.handle(), &mut value).await,
+            Ok(2)
+        ) {
             continue;
         }
-        if layout.reports.iter().any(|&(_, other)| other == id) {
-            return Err(End::Unsupported);
+        let [id, kind, _] = value;
+        if kind != 1 || !layout.map.accepts(id) || subscribe.iter().any(|&(_, _, o)| o == id) {
+            continue;
         }
-        layout.reports.push((field.handle, id));
-        subscribe.push(cccd);
-    }
-    if subscribe.is_empty() {
-        return Err(End::Unsupported);
+        subscribe.push((cccd, field.handle, id));
     }
     if let Some(service) = services
         .iter()
@@ -232,11 +250,13 @@ async fn discover(
         }
     }
     tell(Update::Step(Step::Subscribing));
-    for cccd in subscribe {
-        client
-            .write_handle(cccd, &[1, 0])
-            .await
-            .map_err(|_| End::Unsupported)?;
+    for (cccd, handle, id) in subscribe {
+        if client.write_handle(cccd, &[1, 0]).await.is_ok() {
+            layout.reports.push((handle, id));
+        }
+    }
+    if layout.reports.is_empty() {
+        return Err(unsupported(tell, "no report left"));
     }
     Ok(layout)
 }
@@ -274,9 +294,14 @@ async fn reports(
     // Subscribe locally before the first remote write, so the very first
     // press after wake isn't lost between setup and the receive loop.
     let mut notify = client.listen_all().map_err(|_| End::Gone)?;
-    let mut layout = with_timeout(Duration::from_secs(12), discover(client, link, tell))
+    let layout = with_timeout(Duration::from_secs(12), discover(client, link, tell))
         .await
-        .map_err(|_| End::Gone)??;
+        .map_err(|_| End::Gone)?;
+    // A lost link makes every read fail, which says nothing about the device.
+    if layout.is_err() && !link.is_connected() {
+        return Err(End::Gone);
+    }
+    let mut layout = layout?;
     timing.adapt(stack, link, layout.map.kind()).await;
     tell(Update::Ready(bond, layout.map.kind(), layout.initial));
     let mut out = Vec::new();

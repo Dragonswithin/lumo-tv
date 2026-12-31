@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What one new pairing came to. `device::visit` reports where it is and
-//! why the link or the pairing ended. `Service` in `lib.rs` keeps that here,
+//! why the link or the pairing ended or the device is unsupported. `Service`
+//! in `lib.rs` keeps that here,
 //! sends the failure to Base for its log and decides about the one further
 //! try. No name, address or key is in it.
 use super::device::{End, Update};
@@ -13,6 +14,8 @@ pub struct Trial {
     smp: u8,
     /// A person saw digits, or the pairing itself was turned down.
     answered: bool,
+    /// What made the device unsupported.
+    why: String,
 }
 
 impl Trial {
@@ -25,6 +28,7 @@ impl Trial {
                 self.answered = true;
             }
             Update::Display(_) => self.answered = true,
+            Update::Why(ref why) => self.why.clone_from(why),
             _ => {}
         }
     }
@@ -36,6 +40,7 @@ impl Trial {
         Unpaired {
             step: self.step,
             end: match end {
+                End::Unsupported if !self.why.is_empty() => &self.why,
                 End::Gone => "no link",
                 End::LostKey => "lost key",
                 End::Legacy => "old pairing only",

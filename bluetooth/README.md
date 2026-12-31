@@ -131,6 +131,10 @@ connection. The service checks the encrypted link and the HID report map
 before saving a new device. It reads each
 report ID from the corresponding Report Reference and uses the map for
 its fields. Battery information is optional.
+A field or application collection the service doesn't understand only
+loses itself, and so does a report that can't be read or subscribed to.
+A device is refused when the map's bits can't be counted, a limit is
+passed or nothing usable is left. The pairing log line says which.
 
 Each HID connection starts at 15 ms with zero latency and a four-second
 supervision timeout. After reading the report map the TV asks once for
