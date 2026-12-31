@@ -289,6 +289,10 @@ representation. Keep known unsafe VP9 frames and withdrawn player
 packages out of service. Keep the processor at 800 MHz. Follow the
 [board limits](board.md) for every change.
 
+## Large source files
+
+* `base/src/media.rs`, 1,807 lines, about half of them tests: keep in one file. Its code has one job, to decide whose movie has the TV's one decoder and to bring its messages there in order. If it grows again, move the tests into a file of their own first, as with `base/src/media/movie.rs`.
+
 ## Security review at the end
 
 * Desktop browser window: it shows the address and title that the page view reports, checks only that an address begins with http or https, and its website code has had no security review.
