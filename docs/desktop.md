@@ -474,8 +474,10 @@ computer, with certificates of an authority that only this guest knew.
 | Downloads of 5 kB and 20 MB | In Downloads, readable for the desktop. A second file with the same name got a number |
 | Two tabs, one closes | Two networks and two relays, then one of each. The other tab goes on. Nothing left at the end |
 
-**The question about the Internet** and its two switches have only their tests on
-a computer so far. The guest needs an image whose browser can type an address.
+**The question about the Internet** in the same kind of guest: it came after an
+address was typed in the browser, with **Not Now** selected. Until then nothing
+went out, and Not Now refused the page. Its two switches in the menu have only
+their tests on a computer so far.
 
 **Keyboard and mouse** in the same kind of guest, with a virtual USB receiver at
 the TV's own USB driver. For Bluetooth, a small program took the place of
@@ -493,8 +495,21 @@ the TV's own USB driver. For Bluetooth, a small program took the place of
 | **Return to Hub** | The Hub, with nothing left after 1.7 s |
 | Afterwards | The typed test word is neither in the kernel's log nor in the report of the screen |
 
-**The touchpad and the keyboard of a phone** have only their tests on a computer
-so far.
+**The touchpad and the keyboard of a phone** in the same kind of guest, with the
+paired virtual phone over its network. The helper of the image was the present one.
+
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| In the Hub | The touchpad works, typing is refused |
+| Move and tap on **Start**, then arrows and Enter from the phone | The start menu and the terminal open |
+| Letters, é, ß, Cyrillic, Chinese, an emoji, signs | The terminal wrote exactly these into a file. The image has no font for the Chinese sign and the emoji, so it shows boxes |
+| The same batch twice | Typed once |
+| 690 characters in one batch | All there after 0.3 to 1.9 s |
+| Ctrl+C, and Ctrl+Alt with F2, Backspace or Home | Ends a program, and is refused |
+| Right click, then Escape | The menu of the desktop opens and closes |
+| The Start key | Nothing opens. The image has no shortcut for it yet |
+| Menu of the TV over the desktop | The touchpad works the menu, typing is refused |
+| Afterwards | The typed test word is neither in the kernel's log nor in the report of the screen |
 
 One of these guests found a fault. After the Bluetooth program was lost,
 Base let go of a held key only when its clean-up was over, which can take
@@ -523,12 +538,23 @@ about them. Now Base looks again after each visit.
 A guest with a website found another one. After the question about the Internet,
 the Desktop card stood behind Settings, where Left and Right don't lead. The page
 about a missing keyboard did the same. Base now keeps the order of the cards
-while the desktop covers them. The guest hasn't run again since.
+while the desktop covers them. After **Not Now** and the end of the desktop, a
+later guest reached the card again.
 
-**Removing the desktop and turning the TV off with unsaved work** have only their
-tests on a computer so far.
+**Removing the desktop, and turning the TV off with unsaved work** in the same
+kind of guest. The text editor had a text that nobody had saved.
 
-Not tested: a real keyboard, mouse or Bluetooth radio, the browser's tabs from
-the mounted image, sound, a real power cut, the PIN lock and
-standby outside the unit tests, and how fast any of this is on the TV. The
+| In the closed guest, December 30, 2026 | Result |
+| --- | --- |
+| **Remove and Keep Files**, then **Delete Files of Desktop** | First only Home is left, then nothing. The card is gone, and the desktop can be installed again |
+| Power with nothing unsaved | The TV turns off without a question |
+| Power with the unsaved text | The question after 2.5 s, with **Open Desktop** selected. It leads to the editor, which asks about its text itself |
+| Power while HDMI-5 is on | The same question. Back keeps the TV on, with the desktop frozen |
+| Nobody presses a key for ten minutes | The question. Without an answer the screen goes dark, the TV keeps its power and the desktop is frozen |
+| Power afterwards, then the card | The editor with its text |
+| **Close Without Saving** | The TV is off after 2.5 s |
+
+Not tested: a real keyboard, mouse, phone or Bluetooth radio, the browser's tabs
+from the mounted image, sound, a real power cut, the PIN lock outside the unit
+tests, and how fast any of this is on the TV. The
 guest's storage isn't the TV's, so its times say little about it.
