@@ -49,7 +49,11 @@ fn map(device: &File, page: u32, frame: &mut [u8]) -> Result<()> {
     }
     // SAFETY: the range was checked, and the mapping and `frame` are apart.
     unsafe {
-        std::ptr::copy_nonoverlapping(start.cast::<u8>().add(from), frame.as_mut_ptr(), frame.len());
+        std::ptr::copy_nonoverlapping(
+            start.cast::<u8>().add(from),
+            frame.as_mut_ptr(),
+            frame.len(),
+        );
         libc::munmap(start, length);
     }
     Ok(())

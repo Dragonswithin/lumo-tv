@@ -12,16 +12,17 @@
 //! again, and says what each step answers. It reads no identity and nothing protected, and sends
 //! nothing to the signed program. Close the streaming apps first: the chip has one user at a time.
 use crate::cage::{self, check as done, mount};
+use crate::seal::Running;
 use lumo_line::streaming::{self, FOLDER};
-use webcrypto::client::{Client, Connection};
-use webcrypto::wire::{OK, SLOT};
 use std::fs::{self, File};
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
+use webcrypto::client::{Client, Connection};
+use webcrypto::wire::{OK, SLOT};
 
 /// The word that asks for the check.
 pub const CHECK: &str = "webcrypto-check";
@@ -46,8 +47,9 @@ const CHIP: &str = "/system/chip";
 const DEVICES: [&str; 4] = ["armorgate", "hidtvreg", "cpu_comm", "null"];
 
 /// Start the helper in the TV's own view of its files. `connection` is its end of the program's
-/// connection, one that keeps messages apart.
-pub fn start(folder: &str, connection: OwnedFd) -> Result<Child> {
+/// connection, one that keeps messages apart. `others` are the program's files, which the helper
+/// must not have.
+pub fn start(folder: &str, connection: OwnedFd, others: &[libc::c_int]) -> Result<Running> {
     let original = Path::new(streaming::original());
     let mut files: Vec<PathBuf> = LIBRARIES
         .iter()
@@ -70,13 +72,18 @@ pub fn start(folder: &str, connection: OwnedFd) -> Result<Child> {
         .current_dir("/")
         .stdin(Stdio::from(connection))
         .stdout(Stdio::null());
+    let others = others.to_vec();
     let space = move || {
+        for file in &others {
+            // SAFETY: nothing of this process uses these files.
+            unsafe { libc::close(*file) };
+        }
         shut_in(&files)?;
         cage::change_user(USER)
     };
     // SAFETY: this program has one thread, so no lock is taken at the time of the fork.
     unsafe { command.pre_exec(space) };
-    command.spawn()
+    command.spawn().map(Running)
 }
 
 /// Build what the helper sees. It has all rights still.
@@ -123,15 +130,18 @@ pub fn check(folder: Option<&str>) -> Result<()> {
         done(libc::socketpair(libc::AF_UNIX, kind, 0, ends.as_mut_ptr()))?;
         (OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1]))
     };
-    let mut helper = start(folder.unwrap_or(FOLDER), theirs)?;
+    let mut helper = start(folder.unwrap_or(FOLDER), theirs, &[])?;
     let mut client = Client::new(Connection(ours));
     let memory = client.malloc(4096);
-    println!("memory of the chip: {}", if memory.is_some() { "yes" } else { "no" });
+    println!(
+        "memory of the chip: {}",
+        if memory.is_some() { "yes" } else { "no" }
+    );
     let loaded = client.load(SLOT);
     println!("load_xtask answers {loaded}, {OK} is success");
     let unloaded = client.unload(SLOT);
     println!("unload_xtask answers {unloaded}, {OK} is success");
     drop(client);
-    println!("the helper ended: {}", helper.wait()?);
+    println!("the helper ended: {}", helper.0.wait()?);
     Ok(())
 }

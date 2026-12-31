@@ -140,7 +140,9 @@ fn clean(line: &str) -> Option<String> {
     let words = |word: &str| {
         // A short word counts only on its own, or "esn" would be found in "doesn't".
         word.len() > 3 && small.contains(word)
-            || small.split(|c: char| !c.is_ascii_alphabetic()).any(|w| w == word)
+            || small
+                .split(|c: char| !c.is_ascii_alphabetic())
+                .any(|w| w == word)
     };
     if let Some(word) = PRIVATE.iter().find(|word| words(word)) {
         return Some(format!("(a line about {word} is left out)"));

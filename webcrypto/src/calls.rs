@@ -17,7 +17,9 @@ fn client() -> Option<MutexGuard<'static, Client<Connection>>> {
     // SAFETY: the launcher leaves the connection at this number, and nothing else in the program uses it.
     let client = CLIENT.get_or_init(|| {
         unsafe { libc::fcntl(FILE, libc::F_SETFD, libc::FD_CLOEXEC) };
-        Mutex::new(Client::new(Connection(unsafe { OwnedFd::from_raw_fd(FILE) })))
+        Mutex::new(Client::new(Connection(unsafe {
+            OwnedFd::from_raw_fd(FILE)
+        })))
     });
     client.lock().ok()
 }

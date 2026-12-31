@@ -16,7 +16,9 @@
 #[path = "../../cast/src/sealed/filter.rs"]
 mod filter;
 
-use crate::wire::{self, FAILED, MOST_ALL, MOST_ONE, NOT_YET, OK, ORDER, PART, PIECES, REPLIES, SLOT, ask};
+use crate::wire::{
+    self, FAILED, MOST_ALL, MOST_ONE, NOT_YET, OK, ORDER, PART, PIECES, REPLIES, SLOT, ask,
+};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt::Arguments;
 use std::fs;
@@ -32,8 +34,16 @@ const LINES: u32 = 100;
 /// begin, the address, the caches, which processor this is and whether the other is there.
 #[cfg_attr(not(target_arch = "arm"), allow(dead_code))]
 const MEMORY_ORDERS: [u32; 10] = [
-    0xc004_7f10, 0x4004_7f11, 0xc004_7f13, 0xc004_7f14, 0x8004_7f17, 0x8004_7f18, 0x8004_7f34,
-    0xc004_7f21, 0x4004_7f02, 0xc004_7f03,
+    0xc004_7f10,
+    0x4004_7f11,
+    0xc004_7f13,
+    0xc004_7f14,
+    0x8004_7f17,
+    0x8004_7f18,
+    0x8004_7f34,
+    0xc004_7f21,
+    0x4004_7f02,
+    0xc004_7f03,
 ];
 
 fn say(text: Arguments) {
@@ -98,7 +108,10 @@ impl<M: Maker> Helper<M> {
 
     fn malloc(&mut self, length: usize) -> u32 {
         let used: usize = self.pieces.iter().map(|piece| piece.length).sum();
-        if length == 0 || length > MOST_ONE || used + length > MOST_ALL || self.pieces.len() >= PIECES
+        if length == 0
+            || length > MOST_ONE
+            || used + length > MOST_ALL
+            || self.pieces.len() >= PIECES
         {
             return 0;
         }
@@ -117,7 +130,11 @@ impl<M: Maker> Helper<M> {
     }
 
     fn free(&mut self, address: u32) {
-        if let Some(at) = self.pieces.iter().position(|piece| piece.address == address) {
+        if let Some(at) = self
+            .pieces
+            .iter()
+            .position(|piece| piece.address == address)
+        {
             let piece = self.pieces.remove(at);
             self.maker.free(piece.memory);
         }
@@ -175,7 +192,9 @@ impl<M: Maker> Helper<M> {
                 word(OK)
             }
             ask::WRITE => {
-                let place = self.piece(first).and_then(|it| it.place(second, bytes.len()));
+                let place = self
+                    .piece(first)
+                    .and_then(|it| it.place(second, bytes.len()));
                 let Some(place) = place else {
                     return word(FAILED);
                 };
@@ -257,7 +276,9 @@ unsafe extern "C" fn start(count: c_int, words: *const *const c_char) -> c_int {
     // SAFETY: the C library passes `count` texts.
     let word = |i| (count == 4).then(|| unsafe { CStr::from_ptr(*words.add(i)) });
     let (Some(asked), Some(folder), Some(program)) = (word(1), word(2), word(3)) else {
-        say(format_args!("this is a library, and the launcher starts it"));
+        say(format_args!(
+            "this is a library, and the launcher starts it"
+        ));
         return 2;
     };
     if asked != WORD {
@@ -300,7 +321,8 @@ fn run(folder: &CStr, program: &CStr) -> Result<()> {
         };
         let answer = helper.answer(&room[..length.min(wire::LONGEST)]);
         // SAFETY: the kernel only reads so many bytes.
-        let sent = unsafe { libc::send(0, answer.as_ptr().cast(), answer.len(), libc::MSG_NOSIGNAL) };
+        let sent =
+            unsafe { libc::send(0, answer.as_ptr().cast(), answer.len(), libc::MSG_NOSIGNAL) };
         if sent < 0 {
             break;
         }

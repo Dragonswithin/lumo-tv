@@ -25,7 +25,12 @@ impl Link for Connection {
         let mut answer = vec![0; wire::LONGEST];
         // SAFETY: the kernel reads the question and writes within the length of the answer.
         let got = unsafe {
-            let sent = libc::send(file, question.as_ptr().cast(), question.len(), libc::MSG_NOSIGNAL);
+            let sent = libc::send(
+                file,
+                question.as_ptr().cast(),
+                question.len(),
+                libc::MSG_NOSIGNAL,
+            );
             if sent < 0 {
                 return Err(Error::last_os_error());
             }
@@ -87,7 +92,10 @@ impl<L: Link> Client<L> {
     /// The program's copy of new memory of the chip.
     pub fn malloc(&mut self, length: usize) -> Option<*mut u8> {
         let used: usize = self.pieces.iter().map(|piece| piece.length).sum();
-        if length == 0 || length > MOST_ONE || used + length > MOST_ALL || self.pieces.len() >= PIECES
+        if length == 0
+            || length > MOST_ONE
+            || used + length > MOST_ALL
+            || self.pieces.len() >= PIECES
         {
             return None;
         }

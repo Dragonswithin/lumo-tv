@@ -53,7 +53,8 @@ const DEVICES: [&str; 3] = ["armorgate", "hidtvreg", "null"];
 /// It writes the table once more and tells the chip that this was all.
 const LAST_WORDS: Duration = Duration::from_millis(500);
 
-pub struct Running(Child);
+/// A helper for a sealed part, which ends with its connection.
+pub struct Running(pub Child);
 
 /// Start the process in the TV's own view of its files, before the browser's cage hides them.
 /// `questions` is its end of the browser's connection, `opener` that of the base's, and `others`

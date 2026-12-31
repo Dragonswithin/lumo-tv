@@ -88,7 +88,10 @@ fn a_message_goes_to_the_signed_program_and_its_memory_comes_back() {
             std::slice::from_raw_parts_mut(other, 8),
         )
     };
-    bytes.iter_mut().enumerate().for_each(|(i, byte)| *byte = i as u8);
+    bytes
+        .iter_mut()
+        .enumerate()
+        .for_each(|(i, byte)| *byte = i as u8);
     others.copy_from_slice(b"12345678");
     let address = client.address(memory);
     assert_ne!(address, 0);
@@ -137,7 +140,11 @@ fn only_what_the_program_does_gets_to_the_chip() {
 fn questions_that_do_not_fit_get_a_no() {
     let mut helper = Helper::new(StandIn::default(), b"signed".to_vec());
     let no = FAILED.to_le_bytes();
-    let address = u32::from_le_bytes(helper.answer(&wire::message([ask::MALLOC, 16, 0, 0], &[]))[..4].try_into().unwrap());
+    let address = u32::from_le_bytes(
+        helper.answer(&wire::message([ask::MALLOC, 16, 0, 0], &[]))[..4]
+            .try_into()
+            .unwrap(),
+    );
     for question in [
         wire::message([ask::WRITE, address, 9, 0], &[0; 8]),
         wire::message([ask::WRITE, address + 1, 0, 0], &[0; 8]),
