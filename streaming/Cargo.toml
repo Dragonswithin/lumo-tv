@@ -1,0 +1,34 @@
+[package]
+name = "lumo-streaming"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+
+# The optional streaming apps in the TV's own browser. The library is for the
+# browser and its C library (gnueabihf), the program for any system (musleabihf).
+# The media library is its own crate in media/.
+[lib]
+name = "streaming"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+# The shared files have their tests in the Cast receiver's own crate.
+test = false
+
+[[bin]]
+name = "lumo-streaming"
+path = "src/bin/lumo-streaming.rs"
+
+[dependencies]
+libc = "0.2"
+lumo-line = { path = "../line" }
+
+[profile.release]
+panic = "abort"
+strip = true
+
+[workspace]
+exclude = ["media"]
+
+# The screen helper is the Cast receiver's, which has features that this crate does not.
+[lints.rust]
+unexpected_cfgs = { level = "allow", check-cfg = [] }

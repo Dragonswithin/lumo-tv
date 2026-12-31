@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Build the two parts of the streaming apps for the TV into a folder:
+# libstreaming.so for the TV's browser and lumo-streaming, its launcher.
+#
+#   tools/streaming.sh OUT CAST_LIB
+#
+# CAST_LIB is a private copy of the TV's locked /lib, only for the link editor.
+# Run under project_step.py after `make fetch fetch-cast-media`.
+set -euo pipefail
+umask 022
+root=$(cd "$(dirname "$0")/.." && pwd)
+(( $# == 2 )) || { echo 'Usage: tools/streaming.sh OUT CAST_LIB' >&2; exit 2; }
+out=$1
+lib=$(realpath -e -- "$2")
+[[ -n ${TMPDIR:-} && $TMPDIR != /tmp* ]] || { echo 'Run under project_step.py.' >&2; exit 1; }
+work=$(mktemp -d "$TMPDIR/streaming.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+sources=${LUMO_SOURCES:-$root/sources}
+mkdir -p "$work"/{arm,static,link,cargo,target,out}
+printf '[source.crates-io]\nreplace-with="v"\n[source.v]\ndirectory="%s"\n' "$sources/vendor" > "$work/cargo/config.toml"
+for so in c.so.6 c++abi.so.1 dl.so.2 gcc_s.so.1 m.so.6 pthread.so.0 rt.so.1 util.so.1; do
+    ln -s "$lib/lib$so" "$work/link/lib${so%.*}"
+done
+gnu=armv7-unknown-linux-gnueabihf
+musl=armv7-unknown-linux-musleabihf
+bsdtar -xf "$sources"/rust-std-*-$gnu.tar.xz --strip-components=2 -C "$work/arm" --include "*/rust-std-$gnu/lib/*"
+bsdtar -xf "$sources"/rust-std-*-$musl.tar.xz --strip-components=2 -C "$work/static" --include "*/rust-std-$musl/lib/*"
+export CARGO_HOME=$work/cargo CARGO_TARGET_DIR=$work/target
+common="-C linker=ld.lld -C linker-flavor=ld.lld -C link-arg=-zmax-page-size=4096"
+CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="--sysroot $work/arm $common -L native=$work/link -C link-arg=-lc++abi" \
+    cargo build -j8 --offline --locked --release --target $gnu --lib --manifest-path "$root/streaming/Cargo.toml"
+CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="--sysroot $work/static $common -C link-self-contained=yes" \
+    cargo build -j8 --offline --locked --release --target $musl --bin lumo-streaming --manifest-path "$root/streaming/Cargo.toml"
+install -D -m 644 "$work/target/$gnu/release/libstreaming.so" "$out/libstreaming.so"
+install -D -m 755 "$work/target/$musl/release/lumo-streaming" "$out/lumo-streaming"
