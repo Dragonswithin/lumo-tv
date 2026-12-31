@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 use super::*;
-use rustls::{ServerConfig, ServerConnection, pki_types::PrivatePkcs8KeyDer};
+use rustls::{CipherSuite, ServerConfig, ServerConnection, pki_types::PrivatePkcs8KeyDer};
 use std::io::BufRead;
 use std::net::TcpListener;
 use std::thread;
@@ -235,6 +235,9 @@ fn https_requires_the_named_server_and_a_public_root() {
             stream.sock.set_nodelay(true).unwrap();
             for path in ["info", "cover"] {
                 let request = head(&mut stream);
+                // This server takes the first cipher of the client, as most do.
+                let suite = stream.conn.negotiated_cipher_suite().unwrap().suite();
+                assert_eq!(suite, CipherSuite::TLS13_CHACHA20_POLY1305_SHA256);
                 assert!(request.starts_with(&format!("GET /jellyfin/{path} HTTP/1.1")));
                 stream
                     .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ntrue")

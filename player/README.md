@@ -208,6 +208,13 @@ from there one second ahead, as before. If the file has a fault or the
 connection ends, the part before it still plays. A jump begins with an empty
 store. Music stays three packets ahead.
 
+Over HTTPS Player [prefers ChaCha20](src/wire/cipher.rs), because the processor
+of the TV has no instructions for AES. Under QEMU AES-256-GCM took 36 ns for
+each byte and ChaCha20-Poly1305 8.6 ns. The server has the last word. After the
+first 32 MB of a film the log has one line with the cipher and the rate, such as
+`film data: TLS13_CHACHA20_POLY1305_SHA256, 87 Mbit/s`. The time in which the
+reader did not ask for anything is not in that rate.
+
 ## Finding a server
 
 Open **Home → Apps → Lumo Player**, choose **Jellyfin** and press **OK** on **Find Servers**.

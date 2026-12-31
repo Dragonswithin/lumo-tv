@@ -3,12 +3,14 @@
 //! streams, subtitle text, pictures and seekable files. No cookies or redirects.
 //! Jellyfin and Immich want to know in a field of each request who asks. A
 //! music server finds that in the path, so its client has no such field.
+mod cipher;
 mod endpoint;
 mod http;
 mod pool;
 #[cfg(test)]
 mod tests;
 use crate::library::PATIENCE;
+use cipher::{Speed, provider};
 pub(crate) use endpoint::{Origin, neighbor, quote};
 pub(crate) use http::Denial;
 use http::{Body, response};
@@ -41,6 +43,8 @@ fn remaining(until: Instant) -> Result<Duration> {
 struct Socket {
     net: TcpStream,
     until: Instant,
+    /// Only for a film, and only until its line is in the log.
+    speed: Option<Speed>,
 }
 impl Read for Socket {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
@@ -78,13 +82,33 @@ impl Channel {
         write.write_all(body)?;
         write.flush()
     }
+    /// What both sides have agreed on.
+    fn suite(&self) -> String {
+        match self {
+            Self::Tls(s) => s
+                .conn
+                .negotiated_cipher_suite()
+                .map_or_else(String::new, |suite| format!("{:?}", suite.suite())),
+            Self::Home(_) => "no encryption".into(),
+        }
+    }
 }
 impl Read for Channel {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
-        match self {
+        let start = Instant::now();
+        let count = match self {
             Self::Home(s) => s.read(buf),
             Self::Tls(s) => s.read(buf),
+        }?;
+        let speed = &mut self.socket().speed;
+        if let Some(rate) = speed
+            .as_mut()
+            .and_then(|speed| speed.count(count, start.elapsed()))
+        {
+            *speed = None;
+            eprintln!("film data: {}, {rate} Mbit/s", self.suite());
         }
+        Ok(count)
     }
 }
 
@@ -103,6 +127,12 @@ impl std::error::Error for StreamLost {}
 /// Each film read gets a fresh deadline. Reading through buffered
 /// bytes needs no timeout on the socket.
 pub struct Stream(Body<BufReader<Channel>>);
+impl Stream {
+    fn new(mut body: Body<BufReader<Channel>>) -> Self {
+        body.reader.get_mut().socket().speed = Some(Speed::default());
+        Self(body)
+    }
+}
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         self.0.reader.get_mut().socket().until = Instant::now() + PATIENCE;
@@ -128,18 +158,11 @@ pub struct Client {
     auth: Option<String>,
 }
 
-// Same ARMv7 provider as the existing phone service.
 /// What a request does at its path.
 enum Ask<'a> {
     Get,
     Post(&'a Value),
     Delete,
-}
-
-fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    #[expect(deprecated, reason = "ring is the provider available on this TV")]
-    let selected = rustls::crypto::ring::default_provider();
-    Arc::new(selected)
 }
 
 fn safe(value: &str) -> bool {
@@ -265,7 +288,11 @@ impl Client {
     fn connect(&self, until: Instant) -> Result<Channel> {
         remaining(until)?;
         let net = self.origin.connect(until)?;
-        let socket = Socket { net, until };
+        let socket = Socket {
+            net,
+            until,
+            speed: None,
+        };
         Ok(if let Some(config) = &self.tls {
             let name = ServerName::try_from(self.origin.host.clone()).map_err(|_| bad())?;
             let tls = ClientConnection::new(config.clone(), name).map_err(|_| bad())?;
@@ -351,7 +378,7 @@ impl Client {
     }
 
     pub fn stream(&self, path: &str, until: Instant) -> Result<Stream> {
-        self.request(path, Ask::Get, None, until).map(Stream)
+        self.request(path, Ask::Get, None, until).map(Stream::new)
     }
 
     pub fn file(&self, path: &str, until: Instant) -> Result<File> {
@@ -364,7 +391,7 @@ impl Client {
             length,
             at: 0,
             tag,
-            stream: Some(Stream(first)),
+            stream: Some(Stream::new(first)),
             reading_index: std::sync::Weak::new(),
         })
     }
@@ -422,7 +449,7 @@ impl Read for File {
                 if next.total != Some(self.length) || next.tag != self.tag {
                     return Err(bad());
                 }
-                self.stream = Some(Stream(next));
+                self.stream = Some(Stream::new(next));
             }
             let stream = self.stream.as_mut().ok_or_else(bad)?;
             stream.0.reader.get_mut().socket().until = until;
