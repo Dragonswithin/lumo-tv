@@ -25,6 +25,8 @@ pub enum Word {
     Piece,
     /// The address for one number.
     Answer,
+    /// The address for one byte, which the older of the two HDCP questions has.
+    Byte,
     /// The address for bytes, or nothing. The next word is the address of their number: before the call
     /// how many fit, and after it how many there are or how many would be.
     Room,
@@ -45,7 +47,7 @@ const NOTHING: u32 = u32::MAX;
 /// The words that a list of kinds stands for.
 fn width(kinds: &[Word]) -> usize {
     let one = |kind: &Word| match kind {
-        Word::Number | Word::Inside(_) | Word::Answer => 1,
+        Word::Number | Word::Inside(_) | Word::Answer | Word::Byte => 1,
         _ => 2,
     };
     kinds.iter().map(one).sum()
@@ -129,7 +131,7 @@ unsafe fn write(
                 out.word(place(word, length, *message)?);
                 out.word(length as u32);
             }
-            Word::Answer => out.word(if word == 0 { NOTHING } else { 0 }),
+            Word::Answer | Word::Byte => out.word(if word == 0 { NOTHING } else { 0 }),
             Word::Room => {
                 let length = words.next()? as *const u32;
                 out.word(if word == 0 { NOTHING } else { 0 });
@@ -178,6 +180,7 @@ fn place(word: usize, length: usize, message: Option<[usize; 2]>) -> Option<u32>
 /// What a call writes to, in memory that nobody else has. These have fixed addresses.
 enum Output {
     Answer(Box<u32>),
+    Byte(Box<u8>),
     Room {
         bytes: Option<Box<[u8]>>,
         /// How many fit. The function finds this number in `length` and changes it.
@@ -234,7 +237,12 @@ impl<'a> Call<'a> {
                     let length = self.rest.word()? as usize;
                     words.extend([find(word, length, *message)?, length]);
                 }
-                Word::Answer if word == NOTHING => words.push(0),
+                Word::Answer | Word::Byte if word == NOTHING => words.push(0),
+                Word::Byte => {
+                    let mut byte = Box::new(0);
+                    words.push(&raw mut *byte as usize);
+                    self.outputs.push(Output::Byte(byte));
+                }
                 Word::Answer => {
                     let mut answer = Box::new(0);
                     words.push(&raw mut *answer as usize);
@@ -289,6 +297,7 @@ impl<'a> Call<'a> {
         for output in self.outputs {
             match output {
                 Output::Answer(answer) => out.word(*answer),
+                Output::Byte(byte) => out.word((*byte).into()),
                 Output::Room {
                     bytes,
                     room,
@@ -333,7 +342,14 @@ pub unsafe fn give(answer: &[u8], kinds: &[Word], words: &[usize]) -> Option<u32
         match kind {
             Word::Number | Word::Inside(_) => {}
             Word::Bytes | Word::Message | Word::Piece | Word::Keys(_) => drop(words.next()?),
-            Word::Answer if word == 0 => {}
+            Word::Answer | Word::Byte if word == 0 => {}
+            Word::Byte => {
+                let value = answer.word()?;
+                if result == 0 {
+                    // SAFETY: there is room for one byte.
+                    unsafe { (word as *mut u8).write(value as u8) };
+                }
+            }
             Word::Answer => {
                 let value = answer.word()?;
                 if result == 0 {
@@ -598,5 +614,24 @@ mod tests {
             // SAFETY: there is room for the number.
             assert_eq!(unsafe { give(bytes, &[Word::Answer], &words) }, None);
         }
+    }
+
+    #[test]
+    fn a_byte_comes_back_as_one_byte() {
+        let mut bytes = [7u8; 4];
+        let words = [&raw mut bytes[0] as usize, &raw mut bytes[2] as usize];
+        let there = |words: &[usize]| {
+            // SAFETY: each word is the address of one byte of this call's own.
+            unsafe {
+                (words[0] as *mut u8).write(255);
+                (words[1] as *mut u8).write(1);
+            }
+            0
+        };
+        assert_eq!(pass(&[Word::Byte, Word::Byte], &words, there), Some(0));
+        assert_eq!(bytes, [255, 7, 1, 7]);
+        // Nothing is written for a failure.
+        assert_eq!(pass(&[Word::Byte, Word::Byte], &words, |_| 28), Some(28));
+        assert_eq!(bytes, [255, 7, 1, 7]);
     }
 }

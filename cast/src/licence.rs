@@ -17,7 +17,7 @@
 //! ask for it either.
 pub mod form;
 
-use form::Word::{self, Answer, Bytes, Fill, Inside, Keys, Message, Number, Piece, Room};
+use form::Word::{self, Answer, Byte, Bytes, Fill, Inside, Keys, Message, Number, Piece, Room};
 use lumo_line::cast::seal::{SOCKET, is_connection};
 use std::ffi::{CString, c_char};
 use std::sync::{Mutex, OnceLock};
@@ -47,7 +47,7 @@ const KEY: &[Word] = &[Piece, Inside(16), Piece, Inside(16), Inside(16)];
 const TIME: &[Word] = &[Piece, Inside(16), Inside(16)];
 
 /// Every function that the receiver may use. Most begin with the number of a session.
-const KNOWN: [(u32, &[Word]); 30] = [
+const KNOWN: [(u32, &[Word]); 31] = [
     // Begin and end.
     (1, &[]),
     (2, &[]),
@@ -91,6 +91,8 @@ const KNOWN: [(u32, &[Word]); 30] = [
     // The version of the interface, the level of security and what the screen's cable can do.
     (22, &[]),
     (LEVEL, &[]),
+    // The same for a program that was built with an older form of the question, as the TV's browser.
+    (28, &[Byte, Byte]),
     (44, &[Answer, Answer]),
     // The table of licences that count how often or how long somebody has watched.
     (29, &[]),
@@ -156,6 +158,7 @@ functions! {
     _oecc21(a b c d e f g);
     _oecc22();
     _oecc23();
+    _oecc28(a b);
     _oecc29();
     _oecc30();
     _oecc31(a b);
@@ -274,7 +277,7 @@ mod tests {
 
     fn words(kinds: &[Word]) -> usize {
         let one = |kind: &Word| match kind {
-            Number | Inside(_) | Answer => 1,
+            Number | Inside(_) | Answer | Byte => 1,
             Bytes | Message | Piece | Room | Fill | Keys(_) => 2,
         };
         kinds.iter().map(one).sum()
@@ -293,7 +296,7 @@ mod tests {
                 None => assert!([11, 24, 25, 26, 27, 40].contains(&number), "{name}"),
             }
         }
-        assert_eq!((asked, FUNCTIONS.len()), (KNOWN.len(), 36));
+        assert_eq!((asked, FUNCTIONS.len()), (KNOWN.len(), 37));
         // Another number twice in the table would never be found.
         for (i, (number, _)) in KNOWN.iter().enumerate() {
             assert!(KNOWN[..i].iter().all(|(other, _)| other != number));

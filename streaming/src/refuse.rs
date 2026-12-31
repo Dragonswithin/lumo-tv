@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Stands in for the three libraries that this browser links and that Lumo gives it nothing of:
 //! FairPlay, PlayReady and the maker's messages between programs. Widevine's is `licence`, which
-//! leaves out one function that this browser asks for. Every call that can
-//! say so fails. A service then finds no protected playback, never a half working one.
+//! passes on all that this browser asks of it. Every call here that can say so fails. A service then finds no protected playback, never a half working one.
 //!
 //! The names are those that the browser asks for. A constructor or destructor of C++ returns its
 //! object on this processor, so those give their argument back.
@@ -88,11 +87,6 @@ refuse! { DRM_FAILED;
     refused_38 = "Drm_TurnSecureStop";
     refused_39 = "Drm_Uninitialize";
     refused_41 = "Oem_MemFree";
-}
-
-// Widevine.
-refuse! { 1;
-    refused_64 = "_oecc28";
 }
 
 // Ipc.
