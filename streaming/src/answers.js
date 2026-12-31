@@ -1,48 +1,122 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The script that a service's page for this TV loads before it starts, served by `answers.rs` in
-// place of the maker's. It is Lumo's own, written from the names of the calls that pages use. It has
-// the few that a streaming app needs, and each says only what is true: what Lumo does not know or
-// does not have stays away. A page that asks for another name gets `undefined`, and the name alone
-// goes to the TV's log.
+// place of the maker's. It is Lumo's own. The names of the calls and the shape of each answer are
+// those that the pages use. It says only what is true: what Lumo does not have is a no or empty.
+//
+// Empty on purpose, because it would tell one TV from all others: the serial number and every other
+// number of this device, the addresses and the name of its network, and the number for
+// advertisements, with the wish not to be tracked.
+//
+// A page that asks for another name gets `undefined`, and the name alone goes to the TV's log.
 (function () {
   'use strict';
   var TV = __TV__;
   var STORE = 'lumo-store.';
+  // The maker's script first asked the TV a few questions. Some pages begin to listen for its end
+  // only once the script itself is there, so ours does not end at once either.
+  var PATIENCE = 100;
 
+  function nothing() {}
   function answer(value) {
     return function (done) {
       if (typeof done === 'function') done(value);
     };
   }
+  function promise(value) {
+    return function () { return Promise.resolve(value); };
+  }
   // A page's own values, kept by the browser for that service alone.
   function read(key) {
     try { return JSON.parse(localStorage.getItem(STORE + key)); } catch (e) { return null; }
   }
+  function language(done) {
+    var code = navigator.language.slice(0, 2);
+    // No browser of the TV has to know the names of languages, and pages go by the code.
+    answer({ code: code, name: code === 'en' ? 'English' : code })(done);
+  }
+  function timezone(done) {
+    var hours = -new Date().getTimezoneOffset() / 60;
+    answer('UTC (' + (hours > 0 ? '+' : '') + hours + ')')(done);
+  }
+
+  var system = {
+    MODEL_NAME: TV.model,
+    // 0 stands for 1280x720, 1 for 1920x1080 and 2 for 3840x2160.
+    MODEL_RESOLUTION: 2,
+    SERIAL_NUMBER: '',
+    TVAD_ID: { IFA: '', IFA_TYPE: '', LMT: 1 },
+    VERSION: TV.firmware
+  };
+  var device = {
+    MODEL_NAME: TV.model,
+    SYSTEM_INFO: system,
+    CAPABILITIES: {},
+    firmwareVersion: TV.firmware,
+    modelName: TV.model,
+    modelResolution: system.MODEL_RESOLUTION,
+    serialNumber: ''
+  };
 
   var calls = {
     get isLibraryLoaded() { return loaded; },
-    init: function () {},
+    isSmartCastDevice: true,
+    init: nothing,
+
     deviceModel: TV.model,
-    getModelYear: answer(TV.year),
+    deviceInfo: device,
+    _deviceInfoStore: device,
+    getDeviceInformation: promise(device),
+    getSystemInformation: promise(system),
+    getDeviceName: answer(TV.model),
+    getModelYear: answer(String(TV.year)),
     getFirmwareVersion: answer(TV.firmware),
-    // The serial number is empty: no service has needed it yet.
     getDeviceId: answer(''),
-    // What the browser plays through Lumo today.
+    dsn: answer(''),
+    esn: answer(''),
+    getMACAddress: promise(''),
+    getWifiSSID: promise(''),
+    getNetworkInformation: promise({
+      result: 'SUCCESS',
+      value: [{ CNAME: 'ip_address', VALUE: '' }]
+    }),
+    connectionType: promise(TV.network),
+    setAdvertiserIDListener: answer(system.TVAD_ID),
+    connectionStatus: function (done) { answer(navigator.onLine)(done); },
+
+    // The screen has 3840x2160 pixels. What the browser plays through Lumo today has no HDR.
+    getDevicePlaybackQualities: answer(['UHD', 'FHD', 'HD', 'SD']),
     getDeviceHDRCapabilities: answer(['SDR']),
-    language: function (done) { answer(navigator.language.slice(0, 2))(done); },
+
+    language: language,
+    setDeviceLanguageHandler: language,
+    getDeviceTimezone: timezone,
+
     // Lumo has neither captions of its own for apps nor a voice that reads the screen.
+    _closedCaptionEnabled: false,
     setClosedCaptionHandler: answer(false),
+    getClosedCaptionStyles: answer({}),
+    setClosedCaptionStyleChangeHandler: answer({}),
+    _ttsEnabled: false,
     setTTSStatusListener: answer(false),
+    getDeviceManifest: promise({ tts_enabled: false }),
+    Chromevox: { play: nothing, cancel: nothing },
+
+    // The maker's account and its shop are not on this TV any more.
+    Account: { getLinkStatus: promise(false), isSVODEnabled: function () { return false; } },
+
     setStoreProperty: function (key, value, done) {
       try { localStorage.setItem(STORE + key, JSON.stringify(value)); } catch (e) {}
       answer(true)(done);
     },
     getStoreProperty: function (key, done) { answer(read(key))(done); },
+
     setVisibilityChangeListener: function (heard) {
       document.addEventListener('visibilitychange', function () {
         answer(!document.hidden)(heard);
       });
     },
+    // Lumo opens an app at its first page and never sends it to another one later.
+    setContentChangeHandler: nothing,
     exitApplication: function () { window.close(); }
   };
 
@@ -50,7 +124,8 @@
   var told = {};
   window.VIZIO = new Proxy(calls, {
     get: function (target, name) {
-      if (typeof name === 'string' && !(name in target) && !told[name]) {
+      // `then` is what every browser asks of a value that a promise returns.
+      if (typeof name === 'string' && !(name in target) && name !== 'then' && !told[name]) {
         told[name] = true;
         new Image().src = 'http://127.0.0.1:12345/missing/' + encodeURIComponent(name);
       }
@@ -60,5 +135,5 @@
   setTimeout(function () {
     loaded = true;
     document.dispatchEvent(new CustomEvent('VIZIO_LIBRARY_DID_LOAD'));
-  }, 0);
+  }, PATIENCE);
 }());

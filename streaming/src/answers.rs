@@ -9,9 +9,8 @@
 //! - Nothing else. What was asked for is logged by its path alone, without what came after it, so
 //!   that a missing answer is noticed.
 //!
-//! The serial number is not among the facts. A service gets it only when it does not work without,
-//! and none has needed it. The pages are old and may be anybody's by now, so this reads no file for
-//! a request and never turns a path into one.
+//! The serial number is not among the facts, nor is any address of the TV. The pages are old and may
+//! be anybody's by now, so this reads no file for a request and never turns a path into one.
 use std::fs;
 use std::io::{Read, Result, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
@@ -76,10 +75,28 @@ fn version(text: &str, name: &str) -> String {
     value.unwrap_or_default().into()
 }
 
+/// How the TV is connected, in the words that the pages look for, or empty. `routes` is the kernel's
+/// table, where the way out has only zeros for its destination.
+fn network(routes: &str) -> &'static str {
+    let mut out = routes.lines().filter_map(|line| {
+        let mut fields = line.split_ascii_whitespace();
+        let name = fields.next()?;
+        (fields.next()? == "00000000").then_some(name)
+    });
+    match out.next() {
+        Some(name) if name.starts_with("eth") => "Wired",
+        Some(_) => "Wireless",
+        None => "",
+    }
+}
+
 /// `lumo-streaming answers FIRMWARE`: answer on the loopback until somebody ends this process. It is
 /// one of its own, because the launcher cannot start threads once the browser's namespace is there.
 pub fn run(firmware: &str) -> Result<()> {
-    let tv = format!(r#"{{"model": "{MODEL}", "year": {YEAR}, "firmware": "{firmware}"}}"#);
+    let network = network(&fs::read_to_string("/proc/net/route").unwrap_or_default());
+    let tv = format!(
+        r#"{{"model": "{MODEL}", "year": {YEAR}, "firmware": "{firmware}", "network": "{network}"}}"#
+    );
     let script = include_str!("answers.js").replace("__TV__", &tv);
     let mut servers = Vec::new();
     for port in PORTS {
@@ -138,8 +155,9 @@ fn serve(mut asked: TcpStream, port: u16, script: &str) -> Result<()> {
     };
     write!(
         asked,
+        // Some pages only take a script that says who may read it. This one tells nothing secret.
         "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: {}\r\n\
-         Cache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
+         Access-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
 }
@@ -173,6 +191,17 @@ mod tests {
         assert_eq!(version(text, "APP_VER"), "SX7A-4.6.419.12");
         assert_eq!(version("APP_VER=\"};alert(1)", "APP_VER"), "");
         assert_eq!(version("", "APP_VER"), "");
+    }
+
+    #[test]
+    fn the_kind_of_network_is_that_of_the_way_out() {
+        let head = "Iface\tDestination\tGateway\n";
+        let near = "eth0\t0001A8C0\t00000000\n";
+        assert_eq!(network(head), "");
+        assert_eq!(network(&format!("{head}{near}")), "");
+        let out = |name| format!("{head}{near}{name}\t00000000\t0101A8C0\n");
+        assert_eq!(network(&out("mlan0")), "Wireless");
+        assert_eq!(network(&out("eth0")), "Wired");
     }
 
     #[test]
