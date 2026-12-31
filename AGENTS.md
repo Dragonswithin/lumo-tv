@@ -130,9 +130,11 @@ reviewer have to.
   ambiguity or loss of Wi-Fi or radio service. Remove only the test bond,
   leave Bluetooth off and keep all other pairing and passkeys with Ken.
   Keep Bluetooth phone pairing exclusive to Lumo TV's virtual setup, with
-  one exception that Ken allowed on December 30, 2026: the first pairing
-  with the code on the real TV, after every step has passed in the virtual
-  setup, and only with Ken there. Ken scans the code and chooses Allow.
+  one exception: **Add a Phone** on Ken's TV. After the first pairing there
+  on December 30, 2026 Ken allowed the page to stay in the builds for his
+  TV. Only a person at the TV uses it, scans the code and chooses Allow. No
+  session or helper starts a pairing there. Public releases leave the page
+  out until Ken says otherwise.
   Do not resume stock proximity tests or change the stock radio. In
   that virtual setup the TV advertises the Lumo service and the virtual
   phone connects. Retain Wi-Fi and Bluetooth on the first screen, rear

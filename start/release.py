@@ -51,6 +51,9 @@ UNRELEASED = (b"EXPERIMENTAL lumo setup", b"Bluetooth setup")
 PAIRING_BUILD = frozenset({
     "856e0b7030071bc1adb73adcee799719f660edcb9ca9eb3baaa005945fe99a12",
     "2a4aad5f7fec0a6025c5bbed08483bc0eb19dc07efb8fe685a56bfbe0cf41470",
+    # def49b8095b7, the update after it.
+    "8b2dcc42db2ce4f334093b0bf4dfcbbe4255e5cefbb42cd7e95e20d3508bcc37",
+    "fabbb7adb9bb6edb22d0a3edb155f1874bb1fa72a113c329a41c4a92dc190a56",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record
