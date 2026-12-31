@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The memory in which a program leaves the packets of a film for the decoder.
 //!
-//! On the TV that is a part of the main memory, and the program opens `/dev/hidtvmem` to reach it. It
-//! asks for an address, maps that place of the device and writes there. Here a nameless file in
-//! `/dev/shm` takes the place of the device, and an address is a place in this file. So the program
-//! writes as it always does, but only into memory that it shares with this library and nobody else.
+//! On the TV that is a part of the main memory, and a program opens a device to reach it: Cobalt
+//! `/dev/hidtvmem`, and Netflix's `/dev/hidtvreg`. It asks for an address, maps that place of the device
+//! and writes there. Here a nameless file in `/dev/shm` takes the place of both devices, and an address
+//! is a place in this file. So the program writes as it always does, but only into memory that it
+//! shares with this library and nobody else.
 //!
 //! `open` stands here because the program is linked with these libraries before the C library. It knows
-//! this one device and leaves every other file to the kernel.
+//! these two devices and leaves every other file to the kernel. Netflix's program calls `__open_2`, which
+//! `directfb` of the receiver has, and which comes here with every file that is not its own.
 //!
 //! Each track has a `Ring` and in front of it five words that both sides know: the first byte of the
 //! ring, its last one, where the next packet begins, up to where all has been read, and one that
@@ -20,7 +22,7 @@ use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-const DEVICE: &CStr = c"/dev/hidtvmem";
+const DEVICES: [&CStr; 2] = [c"/dev/hidtvmem", c"/dev/hidtvreg"];
 
 /// Where things are in the file. Nothing is at 0, because the programs take that for no address.
 const SOUND: Area = Area {
@@ -100,7 +102,7 @@ impl Memory {
 unsafe extern "C" fn open(path: *const c_char, flags: c_int, mode: libc::mode_t) -> c_int {
     // SAFETY: the caller passes a path that ends with a 0, and answers for the rest.
     unsafe {
-        if CStr::from_ptr(path) == DEVICE
+        if DEVICES.contains(&CStr::from_ptr(path))
             && let Some(memory) = Memory::get()
         {
             return libc::fcntl(memory.file, libc::F_DUPFD_CLOEXEC, 0);
@@ -239,11 +241,20 @@ pub mod tests {
         ONE.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    unsafe extern "C" {
+        /// The one of `directfb`.
+        fn __open_2(path: *const c_char, flags: c_int) -> c_int;
+    }
+
     /// What a program maps of the device.
     pub fn map(address: u32, length: usize) -> *mut u8 {
         // SAFETY: a new mapping of the file that the device has become.
         unsafe {
-            let file = open(DEVICE.as_ptr(), libc::O_RDWR, 0);
+            // Each program's own way for each page in turn, because both have to reach the same memory.
+            let file = match address / 4096 % 2 {
+                0 => open(DEVICES[0].as_ptr(), libc::O_RDWR, 0),
+                _ => __open_2(DEVICES[1].as_ptr(), libc::O_RDWR),
+            };
             assert!(file >= 0);
             let both = libc::PROT_READ | libc::PROT_WRITE;
             let shared = libc::MAP_SHARED;

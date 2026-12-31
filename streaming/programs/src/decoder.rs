@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The decoder as a program sees it, `libtplfTdpClient.so` and the few functions beside it: for the
-//! clock, for the place of the picture and for preparing packets.
+//! The decoder as a program sees it, `libtplfTdpClient.so` and the few functions beside it for the
+//! clock and for preparing packets. Where the picture is on the screen is in `place`.
 //!
 //! A program opens a track with `Config` and gets a number for it. It learns where the ring of the
-//! track is (`memory`), writes a packet there and says its length and its time with `Push`. What
-//! happens to the packets is in `film`. The first argument of most functions is the program's name for
-//! itself, which nobody needs.
+//! track is (`memory`), writes a packet there and says its length and its time with `Push`. Netflix's
+//! program does so for pictures only, and leaves the packets of its sound in memory from
+//! `Data_Allocate`. What happens to the packets is in `film`. The first argument of most functions is
+//! the program's name for itself, which nobody needs.
 //!
-//! Lumo's base plays H.264, HEVC, VP8 and VP9, and AAC. A track of any other kind does not open. A
-//! film has one speed. `SetRate` can only let it stand still.
+//! Lumo's base plays H.264, HEVC, VP8 and VP9, AAC and Dolby Digital Plus. A track of any other kind
+//! does not open, and no second sound beside the film's: Netflix's program would play the clicks of its
+//! menus with one. A film has one speed, and its sound the volume of the TV. `SetRate` can only let it
+//! stand still.
 //!
 //! A program that opens a track also leaves functions to be called: `CALLS` of them, and behind these
 //! one word for each, which the function gets back.
-use crate::film::{self, Event, Film, Form, PACKETS, State, with};
+use crate::film::{self, Event, Film, Form, PACKETS, Source, State, with};
 use crate::memory::{self, Ring};
-use crate::sound::Aac;
-use crate::{DONE, FAILED, say};
-use lumo_line::cast::video::Code;
+use crate::sound::{Aac, Sound};
+use crate::{DONE, FAILED, answer, say};
+use lumo_line::cast::{sound, video::Code};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -26,6 +29,8 @@ const SOUND: i32 = 0;
 const PICTURES: i32 = 1;
 /// The kinds of sound and pictures, each with numbers of its own.
 const AAC: i32 = 2;
+/// Netflix's program asks for it with this number, for stereo as for more channels.
+const DOLBY_DIGITAL_PLUS: i32 = 7;
 const CODES: [(i32, Code); 4] = [
     (0, Code::H264),
     (0xa, Code::Vp8),
@@ -35,8 +40,10 @@ const CODES: [(i32, Code); 4] = [
 /// In front of each packet of sound there is room for a head that only the maker's decoder needs.
 const HEAD: u32 = 20;
 
-/// What a packet is, by its bits. Without any of these its bytes would come outside of the ring, which
-/// no program does as long as there is a ring.
+/// The full volume of a track.
+const LOUDEST: u32 = 0x1_0000;
+
+/// What a packet is, by its bits. Without any of these its bytes are where `data` says.
 const IS_END: u32 = 2;
 const IS_IN_RING: u32 = 0x10;
 
@@ -48,7 +55,7 @@ static LISTENERS: Mutex<Option<HashMap<u32, Calls>>> = Mutex::new(None);
 /// A packet as the program describes it. It is the program's memory, and this library frees it.
 #[repr(C)]
 pub struct Described {
-    _data: *const u8,
+    data: *const u8,
     length: u32,
     _nothing: u32,
     bits: u32,
@@ -92,14 +99,15 @@ fn tell(id: u32, event: Event) {
     unsafe { std::mem::transmute::<usize, Function>(function)(bit, about.as_ptr(), word) };
 }
 
-fn answer(is_done: bool) -> i32 {
-    if is_done { DONE } else { FAILED }
-}
-
 /// Which track a program wants, or nothing if Lumo has no decoder for it.
 fn form(kind: i32, code: i32, description: &[u8]) -> Option<Form> {
     match (kind, code) {
-        (SOUND, AAC) => Aac::read(description).map(Form::Sound),
+        (SOUND, AAC) if description.is_empty() => Some(Form::Sound(Sound::Whole(sound::Code::Aac))),
+        (SOUND, AAC) => Aac::read(description).map(|aac| Form::Sound(Sound::Bare(aac))),
+        (SOUND, DOLBY_DIGITAL_PLUS) => {
+            let code = sound::Code::DolbyDigitalPlus;
+            Some(Form::Sound(Sound::Whole(code)))
+        }
         (PICTURES, _) => {
             let known = CODES.iter().find(|(number, _)| *number == code);
             known.map(|&(_, code)| Form::Pictures(code))
@@ -207,7 +215,7 @@ extern "C" fn Tplf_TDP_FreePhyMem(_: u32, address: u32) -> i32 {
     DONE
 }
 
-/// Memory for bytes outside of the ring. Cobalt asks for some even if it never uses it.
+/// Memory for packets outside of the ring. Cobalt asks for some even if it never uses it.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn Tplf_TDP_Data_Allocate(
     _: u32,
@@ -237,14 +245,18 @@ unsafe extern "C" fn Tplf_TDP_Push(_: u32, id: u32, packet: *mut Described) -> i
         libc::free(packet.cast());
         copy
     };
-    let length = match packet.bits {
-        bits if bits & IS_END != 0 => None,
-        bits if bits & IS_IN_RING != 0 => Some(packet.length),
-        _ => return FAILED,
+    let source = match packet.bits {
+        bits if bits & IS_END != 0 => Source::End,
+        bits if bits & IS_IN_RING != 0 => Source::Ring(packet.length),
+        _ if packet.data.is_null() || packet.length as usize > sound::LONGEST => return FAILED,
+        // SAFETY: the bytes are the program's until it hears that they are not needed anymore.
+        _ => Source::Memory(unsafe {
+            std::slice::from_raw_parts(packet.data, packet.length as usize)
+        }),
     };
     let [low, high] = packet.time;
     let time = (i64::from(high) << 32 | i64::from(low)) / 1000;
-    answer(with(|film| film.push(id, packet.number, time, length)))
+    answer(with(|film| film.push(id, packet.number, time, source)))
 }
 
 #[unsafe(no_mangle)]
@@ -336,43 +348,13 @@ unsafe extern "C" fn Tplf_TDP_RenderingDelay(_: u32, _id: u32, delay: *mut u32) 
     DONE
 }
 
-/// The picture fills the screen, or the program has a place for it.
-const WHOLE: i32 = 10;
-const IN_PLACE: i32 = 0x7e;
-/// Of the words that come with a place: the size of the program's screen, and the edges of the picture
-/// on it from the left and from the top. All of them are `float`.
-const SIZE: [usize; 2] = [11, 13];
-const EDGES: [[usize; 2]; 2] = [[14, 15], [16, 17]];
-const SCREEN: [f32; 2] = [1920.0, 1080.0];
-
-/// The left, the top, the width and the height on the base's screen.
-fn area(words: &[f32; 18]) -> Option<[i16; 4]> {
-    let mut area = [0; 4];
-    for side in 0..2 {
-        let scale = SCREEN[side] / words[SIZE[side]];
-        let [begin, end] = EDGES[side].map(|word| (words[word] * scale).round());
-        let is_possible = scale.is_finite() && end > begin && begin.abs().max(end.abs()) < 16_384.0;
-        if !is_possible {
-            return None;
-        }
-        area[side] = begin as i16;
-        area[side + 2] = (end - begin) as i16;
-    }
-    Some(area)
-}
-
 #[unsafe(no_mangle)]
-unsafe extern "C" fn Tplf_VCTRL_SetAR(_: u32, _: u32, way: i32, place: *const [f32; 18]) -> i32 {
-    let area = match way {
-        WHOLE => Some([0, 0, SCREEN[0] as i16, SCREEN[1] as i16]),
-        // SAFETY: this way comes with a place.
-        IN_PLACE if !place.is_null() => area(unsafe { &*place }),
-        _ => None,
-    };
-    if let Some(area) = area {
-        with(|film| film.move_to(area));
+unsafe extern "C" fn Tplf_TDP_GetCurrentVolume(_: u32, id: u32, volume: *mut u32) -> i32 {
+    if with(|film| film.side(id).is_none()) {
+        return FAILED;
     }
-    answer(area.is_some())
+    unsafe { *volume = LOUDEST };
+    DONE
 }
 
 /// The base prepares the packets, so there is no converter and none has to do anything.
@@ -425,7 +407,7 @@ mod tests {
                 Tplf_TDP_Config(1, id, 0, kind, code, 0, none, none.cast(), 0, &calls)
             };
             assert_eq!(config(&mut id, 1, 1), FAILED, "VC-1");
-            assert_eq!(config(&mut id, 0, AAC), FAILED, "no description");
+            assert_eq!(config(&mut id, 0, 5), FAILED, "a second sound");
             assert_eq!(config(&mut id, 1, 0xf), DONE);
             assert_eq!(config(&mut other, 1, 0xf), FAILED, "one at a time");
             assert_eq!(Tplf_TDP_GetFreeNrBuf(1, id, &mut count), DONE);
@@ -444,7 +426,7 @@ mod tests {
             assert_eq!(Tplf_TDP_SetTime(1, id, 10_000, 0), DONE);
             let packet = libc::malloc(0x40).cast::<Described>();
             packet.write(Described {
-                _data: std::ptr::null(),
+                data: std::ptr::null(),
                 length: 5000,
                 _nothing: 0,
                 bits: IS_IN_RING,
@@ -476,15 +458,17 @@ mod tests {
             assert_eq!(Tplf_TDP_GetState(1, id, &mut state), FAILED);
         }
     }
-
     #[test]
-    fn a_picture_has_a_place_on_the_base_s_screen() {
-        let mut words = [0.0; 18];
-        (words[11], words[13]) = (3840.0, 2160.0);
-        (words[14], words[15], words[16], words[17]) = (200.0, 1160.0, 100.0, 640.0);
-        assert_eq!(area(&words), Some([100, 50, 480, 270]));
-        words[15] = 200.0;
-        assert_eq!(area(&words), None);
-        assert_eq!(area(&[0.0; 18]), None);
+    fn sound_is_bare_with_a_description_and_whole_without() {
+        let sound = |code, description: &[u8]| match form(SOUND, code, description) {
+            Some(Form::Sound(sound)) => Some(sound),
+            _ => None,
+        };
+        let aac = Aac::read(&[0x11, 0x90]).unwrap();
+        assert_eq!(sound(AAC, &[0x11, 0x90]), Some(Sound::Bare(aac)));
+        assert_eq!(sound(AAC, &[0xff]), None);
+        assert_eq!(sound(AAC, &[]), Some(Sound::Whole(sound::Code::Aac)));
+        let dolby = Sound::Whole(sound::Code::DolbyDigitalPlus);
+        assert_eq!(sound(DOLBY_DIGITAL_PLUS, &[]), Some(dolby));
     }
 }

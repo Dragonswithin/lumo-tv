@@ -7,16 +7,20 @@
 //! is halfway out. The program hears of everything later, from the same thread and without the lock.
 //!
 //! A packet stays in its ring until it has played, because the program judges by the ring how much
-//! waits. Its number goes back to the program at once. The numbers are few, and the program brings both
+//! waits. Its number goes back to the program at once. The numbers are few, and Cobalt brings both
 //! tracks in one row, so the first picture can be behind more sound than there are numbers.
+//!
+//! Netflix's program has the packets of its sound in memory of its own, and only their numbers tell it
+//! how much waits. So such a number goes back when the base has taken the packet, and the base takes
+//! no more than it needs.
 //!
 //! All times are those of the program, in microseconds. The base starts at `origin`, which the program
 //! sets, and shows nothing of the packets before that.
 use crate::memory::{Place, Ring};
 use crate::say;
 use crate::shared::media::direct::{self, Direct, News, Track};
-use crate::sound::Aac;
-use lumo_line::cast::{sound, video::Code};
+use crate::sound::Sound;
+use lumo_line::cast::video::Code;
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, Once};
 use std::time::Duration;
@@ -28,7 +32,7 @@ pub enum Event {
     Runs,
     Stopped,
     Paused,
-    /// The packet of this number is in its ring, and the number can be used again.
+    /// Nobody needs the memory of this packet anymore, and its number can be used again.
     Taken(u32),
     /// Nothing from before a jump is there anymore.
     Emptied,
@@ -46,7 +50,7 @@ pub enum State {
 /// What a track is made of.
 #[derive(Clone, Copy)]
 pub enum Form {
-    Sound(Aac),
+    Sound(Sound),
     Pictures(Code),
 }
 
@@ -59,14 +63,30 @@ impl Form {
     }
 }
 
+/// Where the program has left a packet.
+pub enum Source<'a> {
+    /// Nowhere: the track ends here.
+    End,
+    /// Next in the ring, with this length.
+    Ring(u32),
+    Memory(&'a [u8]),
+}
+
+enum Packet {
+    End,
+    InRing(Place),
+    /// A copy, and the number that goes back with it.
+    Copy(Vec<u8>, u32),
+}
+
 pub struct Side {
     pub id: u32,
     pub state: State,
     pub ring: Ring,
     form: Form,
-    /// The time and the place of each packet. Without a place there is none behind it.
-    waiting: VecDeque<(i64, Option<Place>)>,
-    /// The base has these, but they have not played yet.
+    /// Each packet with its time.
+    waiting: VecDeque<(i64, Packet)>,
+    /// The base has these out of the ring, but they have not played yet.
     given: VecDeque<(i64, Place)>,
     /// The base takes no other packet before it is done with the last one.
     is_held: bool,
@@ -158,17 +178,24 @@ impl Film {
         true
     }
 
-    /// The program has written another packet of this length, or there is none anymore.
-    pub fn push(&mut self, id: u32, number: u32, time: i64, length: Option<u32>) -> bool {
+    /// The program has another packet, or there is none anymore.
+    pub fn push(&mut self, id: u32, number: u32, time: i64, source: Source) -> bool {
         let Some(side) = self.side(id) else {
             return false;
         };
-        let place = length.map(|length| side.ring.next(length));
-        if place == Some(None) {
+        let packet = match source {
+            Source::End => Some(Packet::End),
+            Source::Ring(length) => side.ring.next(length).map(Packet::InRing),
+            Source::Memory(bytes) => Some(Packet::Copy(bytes.to_vec(), number)),
+        };
+        let Some(packet) = packet else {
             return false;
+        };
+        let is_done = !matches!(packet, Packet::Copy(..));
+        side.waiting.push_back((time, packet));
+        if is_done {
+            self.news.push((id, Event::Taken(number)));
         }
-        side.waiting.push_back((time, place.flatten()));
-        self.news.push((id, Event::Taken(number)));
         true
     }
 
@@ -296,18 +323,26 @@ impl Player {
             for side in film.sides.iter_mut().flatten() {
                 let track = side.form.track();
                 while !side.is_held
-                    && let Some((time, place)) = side.waiting.pop_front()
+                    && let Some((time, packet)) = side.waiting.pop_front()
                 {
                     self.packet.clear();
-                    let mut is_good = true;
-                    if let Some(place) = place {
-                        side.ring.read(place, &mut self.packet);
-                        if let Form::Sound(aac) = side.form {
-                            is_good = aac.complete(&mut self.packet);
+                    let is_end = matches!(packet, Packet::End);
+                    match packet {
+                        Packet::End => {}
+                        Packet::InRing(place) => {
+                            side.ring.read(place, &mut self.packet);
+                            side.given.push_back((time, place));
                         }
-                        side.given.push_back((time, place));
+                        Packet::Copy(bytes, number) => {
+                            self.packet.extend_from_slice(&bytes);
+                            film.news.push((side.id, Event::Taken(number)));
+                        }
                     }
-                    let content = place.map(|_| (time, &self.packet[..]));
+                    let is_good = match side.form {
+                        Form::Sound(sound) if !is_end => sound.complete(&mut self.packet),
+                        _ => true,
+                    };
+                    let content = (!is_end).then_some((time, &self.packet[..]));
                     match is_good.then(|| way.push(track, content)).flatten() {
                         Some(can_follow) => side.is_held = !can_follow,
                         None => {
@@ -359,13 +394,15 @@ impl Player {
 
     fn start(&mut self, film: &mut Film) {
         let forms = || film.sides.iter().flatten().map(|side| side.form);
-        let sound = forms().any(|form| matches!(form, Form::Sound(_)));
+        let sound = forms().find_map(|form| match form {
+            Form::Sound(sound) => Some(sound.code()),
+            Form::Pictures(_) => None,
+        });
         let pictures = forms().find_map(|form| match form {
             Form::Pictures(code) => Some(code),
             Form::Sound(_) => None,
         });
         let way = self.way.get_or_insert_with(Direct::new);
-        let sound = sound.then_some(sound::Code::Aac);
         self.plays = way.start(film.origin, sound, pictures);
         self.is_paused = false;
         film.has_failed = !self.plays;
@@ -376,164 +413,4 @@ impl Player {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::memory::tests::{alone, map};
-    use lumo_line::cast::media::{Kind, Link, Message};
-    use std::os::unix::net::UnixStream;
-
-    const START: i64 = 10_000_000;
-
-    fn received(base: &mut Link) -> Vec<Message> {
-        std::iter::from_fn(|| base.take().unwrap()).collect()
-    }
-    fn kinds(messages: &[Message]) -> Vec<Kind> {
-        messages.iter().map(|message| message.kind).collect()
-    }
-
-    /// Two tracks as Cobalt opens them, and the base at the other end.
-    fn film() -> (Player, Film, Link, [u32; 2]) {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let player = Player {
-            way: Some(Direct::over(Link::new(ours).unwrap())),
-            ..Player::default()
-        };
-        let mut film = Film::default();
-        let aac = Aac::read(&[0x11, 0x90]).unwrap();
-        let pictures = Form::Pictures(Code::H264);
-        let ids = [
-            film.open(Form::Sound(aac), Ring::of_sound(20).unwrap()),
-            film.open(pictures, Ring::of_pictures().unwrap()),
-        ]
-        .map(Option::unwrap);
-        assert!(film.open(pictures, Ring::of_pictures().unwrap()).is_none());
-        film.begin_at(START);
-        for id in ids {
-            assert!(film.change(id, State::Runs) && film.change(id, State::Paused));
-        }
-        film.news.clear();
-        (player, film, Link::new(theirs).unwrap(), ids)
-    }
-
-    /// The program writes a packet into its ring and says so.
-    fn put(film: &mut Film, id: u32, bytes: &[u8], time: i64, number: u32) {
-        let side = film.side(id).unwrap();
-        let (gap, size) = match side.form {
-            Form::Sound(_) => (20, 0x4_0000),
-            Form::Pictures(_) => (0, 0x80_0000),
-        };
-        // SAFETY: the words and the ring are mapped with their size, and `next` goes on from here.
-        unsafe {
-            let words = map(side.ring.address() & !4095, 4096);
-            let words = words.add(side.ring.address() as usize & 4095).cast::<u32>();
-            let (first, begin) = (*words, *words.add(2));
-            let to = map(first, size).add((begin - first) as usize + gap);
-            to.copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
-        }
-        assert!(film.push(id, number, time, Some(bytes.len() as u32)));
-    }
-    /// How much the program thinks still waits.
-    fn waits(film: &mut Film, id: u32) -> u32 {
-        let address = film.side(id).unwrap().ring.address();
-        // SAFETY: the five words are inside of this page.
-        let words = unsafe {
-            let page = map(address & !4095, 4096);
-            page.add(address as usize & 4095)
-                .cast::<[u32; 5]>()
-                .read_volatile()
-        };
-        words[2] - words[3]
-    }
-
-    const PICTURE: &[u8] = &[0, 0, 0, 1, 0x65, 0x88, 0x84, 1, 2, 3];
-
-    #[test]
-    fn a_film_waits_for_the_program_then_plays_and_jumps() {
-        let _alone = alone();
-        let (mut player, mut film, mut base, [sound, picture]) = film();
-        assert!(player.step(&mut film).is_none(), "nothing to do yet");
-        assert_eq!(film.now(), START);
-        put(&mut film, sound, &[0x21; 200], START, 7);
-        assert!(player.step(&mut film).is_none(), "no picture yet");
-        put(&mut film, picture, PICTURE, START, 3);
-        let taken = [(sound, Event::Taken(7)), (picture, Event::Taken(3))];
-        assert_eq!(film.news, taken);
-        assert!(player.step(&mut film).is_some());
-        let messages = received(&mut base);
-        assert_eq!(messages[0].kind, Kind::Start);
-        assert_eq!(messages[0].pts, START);
-        let kinds = kinds(&messages);
-        for kind in [Kind::Pause, Kind::Frame, Kind::Picture] {
-            assert_eq!(kinds.iter().filter(|&&one| one == kind).count(), 1);
-        }
-        let frame = messages.iter().find(|m| m.kind == Kind::Frame).unwrap();
-        assert_eq!((frame.pts, frame.data.len()), (START, 207));
-        // It is with the base, but it has not played.
-        assert_eq!(waits(&mut film, sound), 220);
-        assert_eq!(waits(&mut film, picture), PICTURE.len() as u32);
-
-        film.news.clear();
-        for id in [sound, picture] {
-            film.change(id, State::Runs);
-        }
-        player.step(&mut film);
-        assert_eq!(received(&mut base).last().unwrap().kind, Kind::Resume);
-        let number = messages[0].number;
-        base.send(&Message::new(number, Kind::Clock, START + 5))
-            .unwrap();
-        player.step(&mut film);
-        assert_eq!(film.now(), START + 5);
-        assert_eq!([sound, picture].map(|id| waits(&mut film, id)), [0; 2]);
-
-        // A jump: nothing from before counts, and the base gets a stream of its own.
-        put(&mut film, picture, PICTURE, START + 40_000, 4);
-        for id in [sound, picture] {
-            film.cut(id);
-        }
-        film.begin_at(START * 2);
-        assert_eq!(film.now(), START * 2);
-        assert!(player.step(&mut film).is_none());
-        put(&mut film, picture, PICTURE, START * 2, 5);
-        assert!(player.step(&mut film).is_none(), "a jump needs both tracks");
-        put(&mut film, sound, &[0x21; 200], START * 2, 6);
-        player.step(&mut film);
-        let messages = received(&mut base);
-        let start = messages.iter().find(|m| m.kind == Kind::Start).unwrap();
-        assert!(start.number != number && start.pts == START * 2);
-        let pictures = messages.iter().filter(|m| m.kind == Kind::Picture);
-        assert_eq!(pictures.map(|m| m.pts).collect::<Vec<_>>(), [START * 2]);
-
-        for id in [sound, picture] {
-            film.close(id);
-        }
-        assert!(player.step(&mut film).is_none() && player.way.is_none());
-    }
-
-    #[test]
-    fn both_tracks_end_and_a_broken_one_stops_the_film_until_the_next_jump() {
-        let _alone = alone();
-        let (mut player, mut film, mut base, [sound, picture]) = film();
-        for (id, number) in [(sound, 0), (picture, 1)] {
-            film.change(id, State::Runs);
-            assert!(film.push(id, number, 0, None));
-        }
-        film.news.clear();
-        player.step(&mut film);
-        for id in [sound, picture] {
-            assert!(film.news.contains(&(id, Event::Ended)));
-        }
-        film.cut(picture);
-        film.cut(sound);
-        player.step(&mut film);
-        received(&mut base);
-        film.close(sound);
-        // A length that is none, without a start code.
-        put(&mut film, picture, &[0xff; 12], START, 2);
-        assert!(player.step(&mut film).is_none() && film.has_failed);
-        put(&mut film, picture, PICTURE, START, 3);
-        assert!(player.step(&mut film).is_none());
-        film.cut(picture);
-        put(&mut film, picture, PICTURE, START, 4);
-        assert!(player.step(&mut film).is_some() && !film.has_failed);
-    }
-}
+mod tests;

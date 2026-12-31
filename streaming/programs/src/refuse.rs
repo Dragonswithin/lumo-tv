@@ -5,7 +5,8 @@
 //! that it was asked for.
 //!
 //! The names are those that the two programs ask for. Most of the maker's functions answer 0 for
-//! "done", so this gives `FAILED`. Those that would give memory give none.
+//! "done", so this gives `FAILED`. Those that would give an address give none, because a program takes
+//! any other number for one.
 use crate::{FAILED, say};
 use std::ffi::c_void;
 use std::sync::Once;
@@ -28,14 +29,13 @@ refuse! {
 
 // Facts about the TV, only for Netflix.
 refuse! {
-    Dsl_SYS_ByPassMEMC Dsl_SYS_GetFriendlyName Dsl_SYS_GetSysVersion
-    Dsl_SYS_GetWindows_W_H_ByModelName Dsl_SYS_UpdateAppStatus Dsl_SYS_ZOOM_SetAvailableSectors
-    Dsl_ULI_GenNFCredential
+    Dsl_SYS_ByPassMEMC Dsl_SYS_GetFriendlyName Dsl_SYS_UpdateAppStatus
+    Dsl_SYS_ZOOM_SetAvailableSectors Dsl_ULI_GenNFCredential
 }
 
 // The decoder: a second sound beside the film's, and numbers for the maker's own tests.
 refuse! {
-    Tplf_TDP_AudioES_Remained Tplf_TDP_Buffer_Remained Tplf_TDP_Exit Tplf_TDP_GetCurrentVolume
+    Tplf_TDP_AudioES_Remained Tplf_TDP_Buffer_Remained Tplf_TDP_Exit
     Tplf_TDP_GetDecoderStatistics Tplf_TDP_GetFreeAudioClipCh Tplf_TDP_Init Tplf_TDP_SetAudio
     Tplf_TDP_SetVolume
 }
@@ -49,8 +49,7 @@ refuse! {
 // The picture and the sound.
 refuse! {
     Tplf_ACTRL_Exit Tplf_ACTRL_Init Tplf_VCTRL_EnableSeamless Tplf_VCTRL_Exit
-    Tplf_VCTRL_GetDTVMode Tplf_VCTRL_GetMPWinPosition Tplf_VCTRL_Init
-    Tplf_VCTRL_InstallCallback Tplf_VCTRL_SetMPWinPosition Tplf_VCTRL_SetOSDFreeRun
+    Tplf_VCTRL_GetDTVMode Tplf_VCTRL_Init Tplf_VCTRL_InstallCallback Tplf_VCTRL_SetOSDFreeRun
 }
 
 // The clock of a film. `decoder` answers what it says.
@@ -60,7 +59,7 @@ refuse! {
 
 // The network.
 refuse! {
-    Tplf_NET_GetIfaceMacAddress Tplf_NET_IsConnected
+    Tplf_NET_GetIfaceMacAddress
 }
 
 // The keys, only for Netflix.
@@ -82,12 +81,6 @@ refuse! {
 // Only used with a converter, and there is none.
 refuse! {
     Trid_CodecUtil_ConvPushBuffer
-}
-
-// Settings, only for Netflix.
-refuse! {
-    Trid_Util_XmlParser_Create Trid_Util_XmlParser_FreeStringArray Trid_Util_XmlParser_GetNode
-    Trid_Util_XmlParser_GetString Trid_Util_XmlParser_Release
 }
 
 // Only for Netflix.
@@ -136,16 +129,22 @@ refuse! {
     _oecc26 _oecc27 _oecc28 _oecc29 _oecc30 _oecc31 _oecc32 _oecc33 _oecc34 _oecc35 _oecc36
 }
 
-macro_rules! no_memory {
+macro_rules! nothing {
     ($($name:ident)*) => {$(
         #[unsafe(no_mangle)]
-        extern "C" fn $name(_size: usize) -> *mut c_void {
+        extern "C" fn $name(_: usize) -> *mut c_void {
             std::ptr::null_mut()
         }
     )*};
 }
-no_memory! {
+// Memory.
+nothing! {
     Oem_MemAlloc Trid_Util_CPUComm_Malloc
+}
+// Settings of the original in a file, only for Netflix. 0 is the no of all five.
+nothing! {
+    Trid_Util_XmlParser_Create Trid_Util_XmlParser_FreeStringArray Trid_Util_XmlParser_GetNode
+    Trid_Util_XmlParser_GetString Trid_Util_XmlParser_Release
 }
 
 /// Two texts of PlayReady: where its store is, and what it calls itself. There is no store.

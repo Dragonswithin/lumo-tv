@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The head that a frame of AAC needs for the TV's decoder.
+//! The sound of a film as the TV's decoder wants it: each frame says itself what it is.
 //!
-//! In a film a frame stands alone, and one description for all of them says what they are
+//! In a film a frame of AAC stands alone, and one description for all of them says what they are
 //! (`AudioSpecificConfig`, ISO/IEC 14496-3, 1.6.2.1). The decoder wants the same in front of each frame
 //! (ADTS, 1.A.2). Only the plain kind of AAC has that form. HE-AAC is plain AAC of half the rate with
 //! additions inside the frames, and its head describes the plain part.
-use lumo_line::cast::sound::Frame;
+//!
+//! Cobalt gives the description and bare frames. Netflix's program puts the head there itself, and
+//! frames of Dolby's always have one.
+use lumo_line::cast::sound::{Code, Frame};
 
 const PLAIN: u32 = 2;
 /// The two kinds of HE-AAC.
@@ -27,6 +30,31 @@ impl Bits<'_> {
         }
         self.at += count;
         Some(value)
+    }
+}
+
+/// How the frames of a track come from the program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sound {
+    /// AAC that needs a head.
+    Bare(Aac),
+    Whole(Code),
+}
+
+impl Sound {
+    pub fn code(self) -> Code {
+        match self {
+            Self::Bare(_) => Code::Aac,
+            Self::Whole(code) => code,
+        }
+    }
+
+    /// Make a frame ready for the decoder. False if it is none.
+    pub fn complete(self, frame: &mut Vec<u8>) -> bool {
+        match self {
+            Self::Bare(aac) => aac.complete(frame),
+            Self::Whole(_) => Frame::read(frame).is_some(),
+        }
     }
 }
 

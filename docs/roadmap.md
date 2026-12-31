@@ -459,6 +459,13 @@ the chip through a [process of its own](../streaming/src/nfseal.rs). In a closed
 chip. Then it ended, because only a real identity takes it further. So its sign-in page can only be
 tried on the TV, and it has not run there yet.
 
+Its films, as far as they are not protected, use the same library as Cobalt's. A stand-in of ours,
+linked and calling the decoder as that program does, played H.264 in 720p in a closed guest on
+December 31, 2026, with AAC and with Dolby Digital Plus: in a part of the screen, then after a jump
+on all of it, and to the end of both tracks. No picture was left out. The clicks of its menus stay
+silent, because Base plays one sound at a time. Netflix's program itself has not played a film with
+Lumo.
+
 **Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
 Tubi falls under it, because 15 of 18 films from its front page needed a license. Its live TV and
 open films also played in the Web Engine's version on a computer, but opening the page would take

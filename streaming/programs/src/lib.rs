@@ -11,8 +11,9 @@
 //! - `window` gives it its window, and `keys` the keys of the remote through that window.
 //! - `graphics` and `directfb` are those of the Cast receiver, `cast/src`. They bring the pictures of
 //!   the graphics chip to the screen helper. `old_libc` gives Rust what the TV's glibc lacks.
-//! - `decoder` is the decoder for films, as the programs call it. `memory` is where they leave the
-//!   packets, `sound` prepares AAC, and `film` feeds the base through the `media` of the receiver.
+//! - `decoder` is the decoder for films, as the programs call it, and `place` where the picture goes.
+//!   `memory` is where they leave the packets, `sound` prepares AAC, and `film` feeds the base through
+//!   the `media` of the receiver.
 //! - `about` answers what the TV is, and `utility` has a queue, a decoder for base64 and a log.
 //! - `refuse` answers no to everything else, above all to copy protection.
 //!
@@ -54,6 +55,7 @@ mod film;
 mod keys;
 mod manager;
 mod memory;
+mod place;
 mod refuse;
 mod sound;
 mod utility;
@@ -64,6 +66,9 @@ use window::WINDOW_MORE;
 /// What the libraries answer for "done" and for "did not work".
 const DONE: i32 = 0;
 const FAILED: i32 = -1;
+fn answer(is_done: bool) -> i32 {
+    if is_done { DONE } else { FAILED }
+}
 
 /// What the shared `media` asks other parts of the receiver.
 mod av_settings {
