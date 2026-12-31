@@ -60,8 +60,8 @@ unsafe extern "C" fn create_backend(params: This) -> This {
 }
 /// An optional function of the receiver. See `media::decryptor` for why this library has it.
 #[unsafe(export_name = "_ZN10chromecast5media20MediaPipelineBackend20CreateAudioDecryptorENS0_16EncryptionSchemeEPNS_10TaskRunnerE")]
-extern "C" fn create_audio_decryptor(scheme: i32, runner: This) -> This {
-    media::decryptor::create(scheme, runner)
+extern "C" fn create_audio_decryptor(scheme: i32, _: This) -> This {
+    media::decryptor::create(scheme)
 }
 // The chip's clock has steps of 0.1 percent, too coarse to follow another device, and they do not
 // reach the sound. So the receiver has to live with the plain rate.

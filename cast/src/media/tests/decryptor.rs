@@ -26,7 +26,7 @@ struct Trick {
 
 impl Trick {
     fn new(scheme: i32) -> Self {
-        let object = decryptor::create(scheme, null_mut());
+        let object = decryptor::create(scheme);
         let mut listener = Box::new(Listener {
             calls: &HEARS,
             data: Vec::new(),

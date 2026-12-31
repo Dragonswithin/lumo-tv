@@ -6,9 +6,9 @@ mod codes;
 mod decryptor;
 mod frames;
 #[cfg(chrome_72)]
-mod held;
-#[cfg(chrome_72)]
 mod older;
+#[cfg(chrome_72)]
+mod threads;
 #[cfg(not(chrome_72))]
 mod protected;
 

@@ -11,7 +11,6 @@ mod audio;
 pub(crate) mod decryptor;
 #[cfg(no_chromium)]
 pub(crate) mod direct;
-mod held;
 mod lead;
 mod output;
 mod peaks;

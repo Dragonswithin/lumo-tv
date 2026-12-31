@@ -17,15 +17,21 @@
 //! play the encrypted bytes, and loudly. Then `take` answers `Passed::Lost` for whatever comes instead,
 //! which ends the film. So no such noise gets out.
 //!
-//! All of this happens on the browser's media thread. With the receiver only one packet may be between
-//! the two calls; the older browser has several there, see `waiting`, and is held back, see `held`.
+//! The receiver does all of this on one thread, and only one packet may be between the two calls. The
+//! older browser calls the decryptor on one thread and the decoder on another, so there the queue of
+//! waiting packets is one for all threads, see `queue`. A queue of each thread's own would stay full
+//! on the one side and always empty on the other, and the seals would never reach the decoder.
 pub(super) use super::waiting::Passed;
-use super::waiting::{ENOUGH, MOST, Packet, Waiting, full};
-use super::{Buffer, FAILED, PENDING, Runner, SUCCESS, held, protected};
+use super::waiting::{MOST, Packet, Waiting, full};
+use super::{Buffer, FAILED, SUCCESS, protected};
 use crate::cxx::{Table, This, end, free, make};
 use crate::say;
-use std::cell::{Cell, RefCell};
+#[cfg(not(chrome_72))]
+use std::cell::RefCell;
 use std::ptr::null_mut;
+#[cfg(chrome_72)]
+use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// `MediaPipelineBackend::AudioDecryptor`.
 #[repr(C)]
@@ -39,34 +45,41 @@ pub(super) struct Decryptor {
 /// Its Delegate.
 #[repr(C)]
 pub(super) struct Delegate {
-    /// Only after a push that had to wait, see `held`.
+    /// Only after a push that had to wait. None has to here.
     pub can_go_on: unsafe extern "C" fn(This, i32),
     /// Once for every packet, also for a clear one and for the end.
     pub is_done: unsafe extern "C" fn(This, bool),
 }
 
-thread_local! {
-    static WAITING: RefCell<Waiting> = const { RefCell::new(Waiting::new()) };
-    static OBJECTS: Cell<u32> = const { Cell::new(0) };
+static OBJECTS: AtomicU32 = AtomicU32::new(0);
+
+/// The packets that wait, for the receiver's one thread.
+#[cfg(not(chrome_72))]
+fn queue<R>(with: impl FnOnce(&mut Waiting) -> R) -> R {
+    thread_local! {
+        static WAITING: RefCell<Waiting> = const { RefCell::new(Waiting::new()) };
+    }
+    WAITING.with_borrow_mut(with)
+}
+
+/// The same for all threads of Chrome 72.
+#[cfg(chrome_72)]
+fn queue<R>(with: impl FnOnce(&mut Waiting) -> R) -> R {
+    static WAITING: Mutex<Waiting> = Mutex::new(Waiting::new());
+    with(&mut WAITING.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 pub(super) fn waiting() -> bool {
-    WAITING.with_borrow(|waiting| !waiting.is_empty())
+    queue(|waiting| !waiting.is_empty())
 }
 
 pub(super) fn take(packet: Packet) -> Passed {
-    let (passed, left) = WAITING.with_borrow_mut(|waiting| (waiting.take(packet), waiting.len()));
-    held::room(left);
-    passed
+    queue(|waiting| waiting.take(packet))
 }
 
 struct Own {
     number: u32,
     delegate: This,
-    /// The browser's task runner for this object, or null.
-    runner: *const Runner,
-    /// The messages have said once that the browser is held back.
-    has_told: bool,
     /// Whether the chip has a way for this kind of encryption.
     is_possible: bool,
 }
@@ -74,12 +87,7 @@ struct Own {
 impl Drop for Own {
     fn drop(&mut self) {
         // After a seek nobody wants what was on its way.
-        held::forget(self.number);
-        let left = WAITING.with_borrow_mut(|waiting| {
-            waiting.forget(self.number);
-            waiting.len()
-        });
-        held::room(left);
+        queue(|waiting| waiting.forget(self.number));
     }
 }
 
@@ -95,14 +103,11 @@ static CALLS: Table<Decryptor> = Table {
 };
 
 /// The receiver needs an object in any case. For another scheme it gets one that refuses.
-pub(crate) fn create(scheme: i32, runner: This) -> This {
-    let number = OBJECTS.get().wrapping_add(1);
-    OBJECTS.set(number);
+pub(crate) fn create(scheme: i32) -> This {
+    let number = OBJECTS.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
     let own = Own {
         number,
         delegate: null_mut(),
-        runner: runner.cast_const().cast(),
-        has_told: false,
         is_possible: protected::licensed(scheme),
     };
     let can = if own.is_possible { "can" } else { "cannot" };
@@ -125,17 +130,12 @@ unsafe extern "C" fn set_delegate(this: This, delegate: This) {
 /// The place for clear bytes, the last word, stays as it is: that is where the packet is already.
 unsafe extern "C" fn push(this: This, buffer: This, _: *mut u8) -> i32 {
     // SAFETY: a live object, and a buffer that stays for this call. The end has no other valid fields.
-    let (own, is_taken, is_end) = unsafe {
+    let (own, is_taken) = unsafe {
         let own = own(this);
         if own.delegate.is_null() || buffer.is_null() {
             say("sound not opened: there is nobody to tell, or no packet");
             return FAILED;
         }
-        if held::is_held(own.number) {
-            say("the browser brings sound although it was asked to wait");
-        }
-        let calls = &**buffer.cast::<*const Buffer>();
-        let is_end = (calls.eos)(buffer);
         let is_taken = match own.accept(buffer) {
             Ok(()) => true,
             Err(why) => {
@@ -143,34 +143,16 @@ unsafe extern "C" fn push(this: This, buffer: This, _: *mut u8) -> i32 {
                 false
             }
         };
-        (own, is_taken, is_end)
+        (own, is_taken)
     };
     let delegate = own.delegate;
-    let waits = WAITING.with_borrow(Waiting::len);
-    // The receiver is never held back, and the end needs no room.
-    let is_held =
-        cfg!(chrome_72) && is_taken && !is_end && waits >= ENOUGH && !own.runner.is_null();
-    if is_held {
-        if !own.has_told {
-            own.has_told = true;
-            say(&format!(
-                "{waits} packets of sound wait, so the browser is held back"
-            ));
-        }
-        // Before the browser hears anything: if it frees this object in there, it leaves the list.
-        held::hold(own.number, delegate, own.runner);
-    }
     // SAFETY: the receiver has given its delegate before the first packet. At the end it goes on at
     // once from in here, so nothing of this object is used after that.
     unsafe {
         let calls = &**delegate.cast::<*const Delegate>();
         (calls.is_done)(delegate, is_taken);
     }
-    match (is_taken, is_held) {
-        (false, _) => FAILED,
-        (true, true) => PENDING,
-        (true, false) => SUCCESS,
-    }
+    if is_taken { SUCCESS } else { FAILED }
 }
 
 impl Own {
@@ -211,7 +193,7 @@ impl Own {
                 return Err("it has no bytes".into());
             }
             let packet = (data as usize, size, (calls.time)(buffer));
-            WAITING.with_borrow_mut(|waiting| waiting.add(MOST, self.number, packet, seal))
+            queue(|waiting| waiting.add(MOST, self.number, packet, seal))
         }
     }
 }
