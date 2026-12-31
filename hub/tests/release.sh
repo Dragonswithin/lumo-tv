@@ -23,14 +23,16 @@ python3 -BI - "$bin/lumo-web" "$WEB_NEW_FOLDER" <<'PY'
 from hashlib import sha256
 import json, sys
 from pathlib import Path
-sys.path.insert(0, "start")
-import release
+sys.path[:0] = ["start", "web"]
+import baseline, release
 program, folder = map(Path, sys.argv[1:])
 data = b"test engine"
 digest = sha256(data).hexdigest()
 raw = json.dumps(dict(format=1, engine="2.54.6", viewer=3, sha256=digest,
                       files=[["launch", len(data), True, digest]])).encode()
-program.write_bytes(b"web" + release.MARK + len(raw).to_bytes(4, "little") + raw)
+# As in web/build.rs. On a first installation the engine is also the fixed one to return to.
+program.write_bytes(b"web" + b"".join(mark + len(raw).to_bytes(4, "little") + raw
+                                      for mark in (release.MARK, baseline.RETURN)))
 (folder / "engine.json").write_bytes(raw)
 (folder / "engine.bin").write_bytes(data)
 PY
@@ -415,6 +417,12 @@ drive() { bash start/alone.sh demo drive "$work/usb" "$1"; }
 refuse drive "$ready"
 grep -qF 'The key that signs is missing' "$work/refusal"
 openssl genpkey -algorithm ed25519 -out "$OWNER/owner.pem"
+# start/restore.py checks the drive against the reader on the TV: an ARM program, its format, this
+# owner's key. start/tests/drive.sh does the same with the real program.
+{
+    printf '\177ELF\1\1%012d\50\0Lumo restore inventory 1\nLumo owner key\n\0' 0
+    openssl pkey -in "$OWNER/owner.pem" -pubout -outform DER | tail -c 32
+} > "$OWNER/lumo-first"
 refuse drive "$work/repeat"
 refuse drive "$work/retired"
 [[ -z $(ls -A "$work/usb") ]]
