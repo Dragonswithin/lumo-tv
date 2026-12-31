@@ -32,6 +32,10 @@ musl=armv7-unknown-linux-musleabihf
 bsdtar -xf "$sources"/rust-std-*-$gnu.tar.xz --strip-components=2 -C "$work/arm" --include "*/rust-std-$gnu/lib/*"
 bsdtar -xf "$sources"/rust-std-*-$musl.tar.xz --strip-components=2 -C "$work/static" --include "*/rust-std-$musl/lib/*"
 export CARGO_HOME=$work/cargo CARGO_TARGET_DIR=$work/target
+# The crate ring, for the one TLS connection of libprograms.so, brings some C. It needs no C library, and
+# knows that by itself only for musl.
+export CC_armv7_unknown_linux_gnueabihf=clang AR_armv7_unknown_linux_gnueabihf=llvm-ar
+export CFLAGS_armv7_unknown_linux_gnueabihf="-ffreestanding -nostdlibinc -DRING_CORE_NOSTDLIBINC=1"
 common="-C linker=ld.lld -C linker-flavor=ld.lld -C link-arg=-zmax-page-size=4096"
 CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="--sysroot $work/arm $common -L native=$work/link -C link-arg=-lc++abi" \
     cargo build -j8 --offline --locked --release --target $gnu --lib --manifest-path "$root/streaming/Cargo.toml"

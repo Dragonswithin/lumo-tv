@@ -10,8 +10,13 @@ name = "programs"
 crate-type = ["cdylib"]
 
 [dependencies]
+httparse = "1"
 libc = "0.2"
 lumo-line = { path = "../../line" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+
+[dev-dependencies]
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 
 [profile.release]
 panic = "abort"

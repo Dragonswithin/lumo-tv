@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! One HTTP/1 response. Only a fully framed reply can release its socket for reuse.
+//! `streaming/programs/src/certificate.rs` reads its one answer with this file too.
 use super::bad;
 use std::io::{BufRead, ErrorKind, Read, Result};
 

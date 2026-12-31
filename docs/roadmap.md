@@ -451,6 +451,15 @@ whole screen. Pause, a jump and the change to another film worked with the keys 
 each of them the time on the page and the picture agreed, and no picture was left out. Cobalt asks for
 no HDR, no HEVC and no Opus. Its films in 4K are not tried.
 
+**Protected films** wait for a try on the TV. Cobalt has its own Widevine part. Its questions go to the
+process that Cast and the browser already use for the sealed part of the chip, and Base has each
+picture [opened there](../streaming/programs/src/orders.rs). Once per TV that part needs a certificate
+from Google, which Lumo's library [fetches for it](../streaming/programs/src/certificate.rs). No guest
+can open a protected picture. In one on December 31, 2026 an encrypted film stayed black, the clear
+ones after it played, and the unchanged Cobalt got as far as the first question for the chip. Only
+H.264 and HEVC can be protected. A protected film in VP9 stops, because the chip would need changes
+inside of its encrypted packets.
+
 On December 31, 2026 YouTube's own pages opened in it on the TV, as a guest and without films, which
 that build did not have yet. So YouTube accepts a program that calls itself Cobalt 9.
 

@@ -16,6 +16,7 @@
 //!   the `media` of the receiver.
 //! - `licence` of the receiver passes on what Cobalt's Widevine part asks about keys, to a process
 //!   that has the sealed part of the chip. `orders` reads which packets Cobalt wants to have opened.
+//! - `certificate` fetches what that part needs once per TV, in place of the `curl` it would start.
 //! - `about` answers what the TV is, and `utility` has a queue, a decoder for base64 and a log.
 //! - `refuse` answers no to everything else, above all to PlayReady.
 //! - `crash` writes into the log where a program stopped, and leaves the rest to the program.
@@ -54,6 +55,7 @@ mod shared {
 use shared::{cxx, directfb, frames, graphics, licence, straight};
 
 mod about;
+mod certificate;
 mod crash;
 mod decoder;
 mod film;
