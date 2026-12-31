@@ -618,6 +618,39 @@ decoded samples, with no measure of playback speed or the panel.
 Check actual colors, timing and server capacity before recommending
 this path. It needs permission to transcode and gives up 4K and HDR.
 
+## A film whose dots are not square
+
+On December 30, 2026 the TV refused an episode four times with
+"incoming 1922 x 804, H264". Its pictures are 1920x804 with dots of
+804:803. Player says the shape for the screen with square dots,
+1922x804, and Base had compared that with the 1920 columns of the
+decoder. Jellyfin's copies had the same dots, so they could not help.
+
+Base now reads the size from the headers in front of each picture:
+
+| What | Goes by |
+| --- | --- |
+| Whether the picture fits into the decoder | the coded size, with the borders of its last blocks |
+| How many pictures per second it manages | the visible part of that |
+| The rectangle on the screen | the shape with square dots, fitted into 1920x1080 |
+
+This works in both directions and for all four codes. HEVC of 4096x2160
+that looks like 3840x2160 is refused, and so is H.264 of 2224x1088,
+whatever its dots are. Cast and web apps send the same message, so they
+get the same rule. Player's and the Web Engine's own checks before a
+film already used the coded size. The [tests](../../base/src/media/movie/tests.rs)
+use headers that x264 and x265 made.
+
+In one closed guest, Player opened a made-up film of 1920x804 with the
+same dots from a USB drive. It stood in rows 138 to 941 of the screen
+with black above and below. Pause, a jump and the end worked, and 619
+of 621 pictures after the jump were shown. The TV has not played the
+episode with this build yet.
+
+If the TV refuses the server's copy as well, Player now says that it
+cannot show the picture and that another try will not help. Before, it
+said "Try playing it again."
+
 ## A video the server could not prepare
 
 The profile 5 experiment also exposed a misleading connection message.

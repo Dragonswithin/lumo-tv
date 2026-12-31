@@ -157,7 +157,7 @@ impl Turn {
 /// What the TV's decoder has to do for a movie.
 pub(crate) struct Work {
     pub code: Code,
-    /// The width and height, if the sender has said them.
+    /// The visible width and height in the decoder, if they are known.
     pub size: Option<[u16; 2]>,
     /// The most pictures per second until now.
     pub rate: u32,
@@ -839,7 +839,7 @@ impl Player {
                     movie.check_turned(m)?;
                 }
                 // The line is ready if the decoder is.
-                if movie.announce() && !self.decoder.is_open() {
+                if movie.announce(&m.data) && !self.decoder.is_open() {
                     return Ok(false);
                 }
                 return movie.put(m, &mut self.decoder, sound, turn);
@@ -929,7 +929,7 @@ mod tests {
         let (mut player, sender) = connect(Some(Input::CAST));
         let mut movie = Movie::new(1, 0, false);
         movie.announce_shape([1920, 1080]);
-        assert!(movie.announce());
+        assert!(movie.announce(&[]));
         player.movie = Some(movie);
         player.finish(None);
         assert!(player.last.is_some());

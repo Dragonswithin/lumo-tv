@@ -61,6 +61,11 @@ pub(super) fn nature(data: &[u8]) -> Option<[bool; 2]> {
     Some([picture.size.is_some(), picture.is_shown])
 }
 
+/// The width and height that a picture names, if it stands for itself.
+pub(super) fn size(data: &[u8]) -> Option<[u16; 2]> {
+    Picture::read(data).ok()?.size
+}
+
 /// A head with its start code: the kind, the length of everything behind that, and the size. The
 /// other bytes never change. One of them names the code.
 fn head(kind: u8, [width, height]: [u16; 2], content: usize) -> [u8; 16] {

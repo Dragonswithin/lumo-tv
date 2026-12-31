@@ -4,6 +4,7 @@
 use super::super::sound_queue::SoundQueue;
 use super::super::unheard::tests::{dolby, plain};
 use super::*;
+use lumo_line::cast::video::vp9::samples::key;
 use std::os::unix::net::UnixStream;
 
 #[test]
@@ -713,10 +714,70 @@ fn an_unsupported_shape_change_stops_before_the_first_new_packet() {
 }
 
 #[test]
+fn the_size_in_the_headers_decides_and_not_the_shape_on_the_screen() {
+    // Sequence headers that x264 and x265 made for a gray picture, with the shape of the dots.
+    const SILO: &[u8] = &[
+        0, 0, 1, 103, 66, 192, 40, 218, 1, 224, 25, 254, 127, 252, 12, 144, 12, 140, 64, 0, 0, 3,
+        0, 64, 0, 0, 12, 3, 198, 12, 168,
+    ];
+    const CAMERA: &[u8] = &[
+        0, 0, 1, 103, 66, 192, 40, 218, 1, 104, 8, 159, 151, 14, 16, 0, 0, 3, 0, 16, 0, 0, 3, 3, 0,
+        241, 131, 42,
+    ];
+    const LARGE: &[u8] = &[
+        0, 0, 1, 103, 66, 192, 50, 218, 0, 139, 2, 38, 192, 68, 0, 0, 3, 0, 4, 0, 0, 3, 0, 192, 60,
+        96, 202, 128,
+    ];
+    const NARROW: &[u8] = &[
+        0, 0, 1, 103, 66, 192, 50, 218, 0, 139, 2, 38, 255, 192, 0, 64, 0, 132, 0, 0, 3, 0, 4, 0,
+        0, 3, 0, 192, 60, 96, 202, 128,
+    ];
+    const WIDE_HEVC: &[u8] = &[
+        0, 0, 1, 66, 1, 1, 1, 96, 0, 0, 3, 0, 144, 0, 0, 3, 0, 0, 3, 0, 150, 160, 1, 224, 32, 6,
+        65, 101, 149, 149, 41, 48, 188, 57, 160, 32, 0, 0, 3, 0, 32, 0, 0, 3, 3, 1,
+    ];
+    const NARROW_HEVC: &[u8] = &[
+        0, 0, 1, 66, 1, 1, 1, 96, 0, 0, 3, 0, 144, 0, 0, 3, 0, 0, 3, 0, 150, 160, 0, 128, 8, 0,
+        135, 22, 89, 89, 82, 147, 11, 255, 192, 3, 192, 4, 26, 2, 0, 0, 3, 0, 2, 0, 0, 3, 0, 48,
+        16,
+    ];
+    let [vp9, large_vp9] = [[1920, 1080], [3840, 2400]].map(key);
+    // A key picture in VP8 of 1920x1080. The page wants it wider.
+    let vp8 = [0x10, 0, 0, 0x9d, 0x01, 0x2a, 0x80, 0x07, 0x38, 0x04];
+    for (code, head, shape, visible, fits) in [
+        (Code::H264, SILO, [1922, 804], [1920, 804], true),
+        (Code::H264, CAMERA, [1920, 1080], [1440, 1080], true),
+        (Code::H264, LARGE, [2224, 1088], [2224, 1088], false),
+        // Too wide for the decoder, though it would look narrow.
+        (Code::H264, NARROW, [1112, 1088], [2224, 1088], false),
+        (Code::Hevc, WIDE_HEVC, [4096, 1280], [3840, 1600], true),
+        (Code::Hevc, NARROW_HEVC, [3840, 2160], [4096, 2160], false),
+        (Code::Vp9, &vp9, [4096, 1080], [1920, 1080], true),
+        (Code::Vp9, &large_vp9, [1920, 1080], [3840, 2400], false),
+        (Code::Vp8, &vp8, [2560, 1080], [1920, 1080], true),
+    ] {
+        let what = format!("{code:?} {visible:?} as {shape:?}");
+        let mut movie = Movie::new(1, 0, false);
+        movie.expect_pictures(code, None, &mut Decoder::new(None));
+        movie.announce_shape(shape);
+        // The display hears about it before the decoder, from the same headers.
+        assert_eq!(movie.announce(head), fits, "{what}");
+        assert_eq!(movie.check_incoming_size(head).is_ok(), fits, "{what}");
+        assert_eq!(movie.shapes.size_at(0), Some(visible), "{what}");
+        assert_eq!(movie.shapes.at(0), shape, "{what}");
+        assert_eq!(movie.check_limits().is_ok(), fits, "{what}");
+        // The same without any word about the shape.
+        let mut silent = Movie::new(1, 0, false);
+        silent.expect_pictures(code, None, &mut Decoder::new(None));
+        assert_eq!(silent.check_incoming_size(head).is_ok(), fits, "{what}");
+    }
+}
+
+#[test]
 fn the_last_announcement_applies_without_borrowing_the_previous_rate() {
     let mut movie = Movie::new(1, 0, false);
     movie.expect_pictures(Code::Vp9, None, &mut Decoder::new(None));
-    assert!(movie.check_incoming_size().is_ok());
+    assert!(movie.check_incoming_size(&[]).is_ok());
     movie.announce_shape([1920, 1080]);
     movie.shapes.note(0);
     for i in 0..8 {
@@ -724,10 +785,10 @@ fn the_last_announcement_applies_without_borrowing_the_previous_rate() {
     }
     assert_eq!(movie.pace.rate(), Some(60));
     movie.announce_shape([4096, 3840]);
-    assert!(movie.check_incoming_size().is_err());
+    assert!(movie.check_incoming_size(&[]).is_err());
     // Replace an announcement that never supplied a picture.
     movie.announce_shape([3840, 2160]);
-    assert!(movie.check_incoming_size().is_ok());
+    assert!(movie.check_incoming_size(&[]).is_ok());
     assert_eq!(movie.shapes.at(0), [1920, 1080]);
     movie.shapes.note(8_000_000);
     assert_eq!(movie.shapes.pending(), None);

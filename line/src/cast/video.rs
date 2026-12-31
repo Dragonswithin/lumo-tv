@@ -136,6 +136,14 @@ impl Code {
         }
     }
 
+    /// Whether a picture that takes this much room fits into the decoder at all. This is about the
+    /// coded size, with everything that is cut off later. `rate` and `attempt` are about the visible
+    /// part. The shape of the dots belongs to neither, it only counts on the screen.
+    pub fn holds(self, [width, height]: [u16; 2]) -> bool {
+        let (least, [columns, rows]) = self.sides();
+        width <= columns && height <= rows && !(1..least).contains(&width.min(height))
+    }
+
     /// The rate offered for this size. An upright picture which fits takes as much work as
     /// the same one on its side. Zero means the sender did not supply that dimension.
     pub fn rate(self, size: [u16; 2]) -> Option<u16> {
@@ -149,11 +157,10 @@ impl Code {
     }
 
     fn most(self, [width, height]: [u16; 2], number: fn(&Limit) -> u16) -> Option<u16> {
-        let [long, short] = [width.max(height), width.min(height)];
-        let (least, [columns, rows]) = self.sides();
-        if width > columns || height > rows || (1..least).contains(&short) {
+        if !self.holds([width, height]) {
             return None;
         }
+        let [long, short] = [width.max(height), width.min(height)];
         let fits = |limit: &&Limit| long <= limit.size[0] && short <= limit.size[1];
         self.limits().iter().filter(fits).map(number).max()
     }

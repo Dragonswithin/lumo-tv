@@ -235,6 +235,14 @@ impl<'a> Picture<'a> {
         Ok(self.head()?.needs == Needs::Nothing)
     }
 
+    /// Its width and height in the decoder, unless they are those of an earlier picture.
+    pub fn size(self) -> Option<[u16; 2]> {
+        match self.head().ok()?.size {
+            Size::Own(size) => Some(size),
+            Size::Same(_) => None,
+        }
+    }
+
     /// What it says before its compressed bytes. One that only shows an earlier picture has no head.
     fn head(self) -> Result<Head> {
         if self.repeats().is_some() {

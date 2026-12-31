@@ -265,6 +265,7 @@ and the earlier manager comparison have different scope.
 | Netflix TV app | No qualified publisher release on Lumo | An authorized removable app and the full subscriber test |
 | Disney+ TV app | No qualified publisher release on Lumo | An authorized removable app and the full subscriber test |
 | Home videos in H.264 above 1920×1088 | Of 30 checked clips, 12 are wider and 2 are taller, and Player says so. [Their sizes](changes/player-install.md#checking-thirty-home-videos) are 2224×1088 eight times, 3840×2160 four times, 720×1280 and 1920×1440. The chip's H.264 part ends at 1920×1088. | Open, for another time. The owner does not want copies made by Immich for now. The next step would be to measure how fast Cast's own decoder is at 2224×1088 with 15 pictures per second. |
+| Home videos whose dots are not square | Player refuses such a file from a USB drive or Immich if its container says so (`pasp` in MP4, another display width in Matroska), as with 1440×1080 from older cameras. From Jellyfin, the server repacks an MP4 like that first. [The TV itself has the right shape](changes/player-install.md#a-film-whose-dots-are-not-square) from the film's own header. | Accept the file if its container and its header name the same dots. |
 
 The optional [Cast video path](../cast/src/media/protected.rs)
 uses the TV's own licensed facilities for eligible video.

@@ -379,6 +379,11 @@ fn a_seek_on_a_running_stream_and_a_refusal_each_reopen_once() {
     ));
     c.packet(Message::new(9, Kind::Start, 16_000_000));
     c.hear(&Message::new(9, Kind::VideoRefused, 0), now);
+    let why = c.events.iter().rev().find_map(|event| match event {
+        Event::Tell(News::Nothing(why)) => why.as_deref(),
+        _ => None,
+    });
+    assert_eq!(why, Some(REFUSED));
     assert!(matches!(
         c.events.back(),
         Some(Event::Over {

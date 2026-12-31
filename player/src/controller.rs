@@ -25,6 +25,8 @@ const RENEW_AFTER: Duration = Duration::from_secs(60);
 // steady stream of Held messages must not hide an abandoned film.
 const STUCK: Duration = Duration::from_secs(30);
 const FAILED: &str = "The film stopped. Try playing it again.";
+/// The TV's decoder has refused the original and what the server made of it.
+const REFUSED: &str = "This TV cannot show the picture of this film. Another try will not help.";
 const SHORT: &str = "The film ended early. Try playing it again.";
 const TIMEOUT: &str = "The film stopped responding. Check the server and try again.";
 
@@ -682,7 +684,8 @@ impl Playback for Controller {
             Kind::VideoRefused if !self.stream.ready && !self.stream.converted => {
                 self.jump(self.stream.from, true, true, now);
             }
-            Kind::Failed | Kind::VideoRefused => self.fail(FAILED),
+            Kind::VideoRefused => self.fail(REFUSED),
+            Kind::Failed => self.fail(FAILED),
             Kind::Held | Kind::Clock if msg.pts != i64::MIN => {
                 self.clock(instant(msg.pts), msg.kind == Kind::Held, now);
             }

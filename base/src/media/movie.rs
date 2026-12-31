@@ -37,7 +37,7 @@ use super::pace::{Avc, Pace};
 use super::pictures::STEP;
 use super::place::Place;
 use super::sealed::Due;
-use super::shapes::Shapes;
+use super::shapes::{Shapes, Size};
 use super::sound_queue::Lead;
 use super::supply::Supply;
 use super::unheard::{Piece, Unheard};
@@ -478,7 +478,7 @@ impl Movie {
         self.video.as_ref()?;
         Some(Work {
             code: self.code,
-            size: self.shapes.known(self.position),
+            size: self.shapes.size_at(self.position),
             rate: self.pace.highest()?,
         })
     }
@@ -490,8 +490,11 @@ impl Movie {
 
     /// Whether the first picture has to wait for the next look. The line to the panel needs more
     /// time for a movie than the decoder, so the display hears about it first. It hears nothing about
-    /// one that the decoder cannot take.
-    pub fn announce(&mut self) -> bool {
+    /// one that the decoder cannot take. The headers in front of that picture say how large it is.
+    pub fn announce(&mut self, first: &[u8]) -> bool {
+        if !self.is_announced {
+            self.read_sizes(first);
+        }
         !self.refused
             && self.check_limits().is_ok()
             && !std::mem::replace(&mut self.is_announced, true)
@@ -522,7 +525,7 @@ impl Movie {
                 self.presentations.look(&video, Instant::now());
                 self.presentations.report();
             }
-            let size = self.shapes.known(self.position);
+            let size = self.shapes.size_at(self.position);
             decoder.keep(video, size, Some(self.first));
         } else {
             // With audio alone or pictures decoded in Cast, no video
@@ -606,15 +609,31 @@ impl Movie {
 
     /// Check the incoming part independently of the display clock.
     /// Its first frame can arrive while the old part is still playing.
-    /// The rate measured so far belongs to that old part.
-    fn check_incoming_size(&self) -> Result<()> {
-        if let Some(size @ [width, height]) = self.shapes.pending()
-            && self.code.rate(size).is_none()
-        {
+    /// The rate measured so far belongs to that old part. The size is the one in the headers: the
+    /// shape of the dots can make a picture look wider or narrower than it is in the decoder.
+    fn check_incoming_size(&mut self, head: &[u8]) -> Result<()> {
+        let sizes = self.read_sizes(head);
+        let mut all = sizes.into_iter().chain(self.shapes.pending());
+        if let Some(size) = all.find(|size| !size.fits(self.code)) {
+            let [width, height] = size.coded;
             let why = format!("incoming {width} x {height}, {:?}", self.code);
             return Err(Error::new(ErrorKind::Unsupported, why));
         }
         Ok(())
+    }
+
+    /// Remember how large the picture behind these headers is in the decoder. The answer has all of
+    /// them.
+    fn read_sizes(&mut self, head: &[u8]) -> Vec<Size> {
+        // The rest of a picture that is partly in the queue has nothing new to say.
+        if self.refused || self.is_writing() {
+            return Vec::new();
+        }
+        let sizes = Size::all(self.code, head);
+        if let Some(&size) = sizes.first() {
+            self.shapes.measure(size);
+        }
+        sizes
     }
 
     pub fn put(
@@ -635,7 +654,7 @@ impl Movie {
         // bytes below. Reject impossible dimensions before either one.
         if m.kind == Kind::Picture
             && !self.refused
-            && let Err(error) = self.check_incoming_size()
+            && let Err(error) = self.check_incoming_size(head)
         {
             if self.is_ready {
                 return Err(error);
@@ -832,7 +851,7 @@ impl Movie {
                     self.stage,
                     Stage::Playing { .. } | Stage::Short(_) | Stage::Opening(_)
                 )
-                && let Some(size) = self.shapes.incoming()
+                && let Some(size) = self.shapes.incoming_size()
                 && let Err(error) = video.raise((size, rate), turn)
             {
                 turn.check()?;
@@ -968,7 +987,7 @@ impl Movie {
         if self.video.as_ref().is_some_and(Video::is_described) {
             description::check_rate(self.pace.rate())?;
         }
-        let Some([width, height]) = self.shapes.known(self.position) else {
+        let Some([width, height]) = self.shapes.size_at(self.position) else {
             return Ok(());
         };
         let most = self.code.attempt([width, height]).unwrap_or(0);
@@ -1606,7 +1625,7 @@ impl Movie {
         match self.stage {
             Stage::Filling(at) if now >= at && !self.away => {
                 let waits = self.track == VideoTrack::Expected && now < at + PATIENCE;
-                let size = self.shapes.known(self.position);
+                let size = self.shapes.size_at(self.position);
                 let nature = size.zip(self.pace.rate()).map(|(size, measured)| {
                     let rate = match self.code {
                         Code::H264 => self.avc.opening(measured, self.code.rate(size)),
