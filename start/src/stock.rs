@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The files of the original that `clean` keeps for two extras: Streaming Apps, which is the TV's
-//! own browser, and Google's Cast receiver. Protected films need the sealed part of the chip, and
+//! own browser and Cobalt for YouTube, and Google's Cast receiver. Protected films need the sealed part of the chip, and
 //! only these programs reach it. Nobody could bring them back to a TV that deleted them.
 //!
 //! These are names only. None of the files is in Lumo or its downloads. `clean::system` and
@@ -67,5 +67,10 @@ pub const SYSTEM: &[&str] = &[
     "lib/libwpa_client.so",
 ];
 
-/// On the data partition: the browser, one image with its version beside it.
-pub const DATA: &[&str] = &["Demo/apps/conjure.sx7.img", "Demo/apps/conjure.sx7.img.ver"];
+/// On the data partition: the browser and Cobalt, each one image with its version beside it.
+pub const DATA: &[&str] = &[
+    "Demo/apps/conjure.sx7.img",
+    "Demo/apps/conjure.sx7.img.ver",
+    "apps/cobalt/cobalt.63bebd137ba35cb6ee80fbae39fee9d4bc29e218.img",
+    "apps/cobalt/cobalt.63bebd137ba35cb6ee80fbae39fee9d4bc29e218.ver",
+];

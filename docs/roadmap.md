@@ -441,8 +441,10 @@ the decoder, the sound and the network: 42 functions, of 53 and 61. So Lumo writ
 of those once for both, YouTube first. Amazon's player asks for other things.
 They are in [`streaming/programs`](../streaming/programs/src/lib.rs). On December 31, 2026 the
 unchanged Cobalt showed a page of Lumo's own with it in a closed guest, drawn by the TV's graphics
-library at 58 pictures per second, took the keys of the remote and ended when asked. It cannot play a
-film yet, and it has not run on the TV or with YouTube's pages.
+library at 58 pictures per second, took the keys of the remote and ended when asked. The [launcher of
+the streaming apps](../streaming/src/program.rs) starts it from its image on the TV, shut in as a
+user of its own, and the Hub has both apps if the TV has the image. It cannot play a film yet, and it
+has not run on the TV or with YouTube's pages.
 
 **Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
 Tubi falls under it, because 15 of 18 films from its front page needed a license. Its live TV and

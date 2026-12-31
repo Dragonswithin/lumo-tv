@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What Base and `lumo-streaming` agree on. That program shows one app at a time in the browser
-//! that the TV was made with, for films that need the TV's licensed path. It is an optional extra.
-//! Without its program or its list, nothing of it shows on the TV, and without the files of the browser
-//! that an app needs, that app does not.
+//! What Base and `lumo-streaming` agree on. That program shows one app at a time in a program that
+//! the TV was made with, for films that need the TV's licensed path: the TV's browser, or Cobalt for
+//! YouTube. It is an optional extra. Without its program, its list or the files of the original that an
+//! app needs, nothing of that app shows on the TV.
 //!
 //! The list is Lumo's own and comes with the extra: a file with one flat JSON object per line, such
 //! as `{"id":"test","name":"Test","start":"https://a.example/tv","hosts":"a.example b.example"}`.
@@ -10,6 +10,7 @@
 //! hosts. What its pages load after that is free, because a service has its parts in many places. A
 //! line that isn't valid counts as absent. Two more fields may be there:
 //!
+//! - `"browser":"cobalt"` for YouTube's pages, in the TV's own program for them.
 //! - `"browser":"lumo"` for a service that needs no licensed path and opens in Lumo's own Web
 //!   Engine, through `lumo-web open ID`, see `web/src/service.rs`. Its address follows the rules of
 //!   `web::service_host`, and may have a `?` and a `#`. `"original"`, the TV's own browser, is the
@@ -52,8 +53,12 @@ pub const OPENER: &str = "LUMO_STREAMING_OPENER";
 /// bytes on. It stays where the original has it: `clean` keeps it, `lumo-start parts` puts it back.
 pub const IMAGE: &str = "/data/Demo/apps/conjure.sx7.img";
 pub const IMAGE_AT: u64 = 4096;
+/// The same for Cobalt, the TV's program for YouTube and YouTube TV. The long name is its version's.
+pub const COBALT: &str = "/data/apps/cobalt/cobalt.63bebd137ba35cb6ee80fbae39fee9d4bc29e218.img";
+/// Lumo's library for Cobalt, in `FOLDER`. The folder has it under each name that Cobalt asks for.
+pub const COBALT_LIBRARY: &str = "programs/libprograms.so";
 /// The libraries of the original that the browser needs too, its graphics and NSS, in `original()`'s
-/// `lib`.
+/// `lib`. Cobalt needs the graphics.
 pub const LIBRARIES: [&str; 20] = [
     "libMali.so",
     "libEGL.so",
@@ -97,6 +102,8 @@ pub enum Browser {
     /// The one that the TV was made with, through `PROGRAM`.
     #[default]
     Original,
+    /// The TV's program for YouTube, through `PROGRAM` as well.
+    Cobalt,
     /// Lumo's Web Engine.
     Lumo,
 }
@@ -127,10 +134,21 @@ pub fn original() -> &'static str {
     }
 }
 
-/// Whether everything of the original that the browser needs is on this TV.
-fn is_complete() -> bool {
+/// Whether the libraries of the original are on this TV.
+fn has_libraries() -> bool {
     let library = |name: &&str| Path::new(original()).join("lib").join(name).is_file();
-    Path::new(IMAGE).is_file() && LIBRARIES.iter().all(library)
+    LIBRARIES.iter().all(library)
+}
+
+/// Whether everything of the original that its browser needs is on this TV.
+fn has_browser() -> bool {
+    Path::new(IMAGE).is_file() && has_libraries()
+}
+
+/// The same for Cobalt, and Lumo's library for it.
+fn has_cobalt() -> bool {
+    let library = Path::new(FOLDER).join(COBALT_LIBRARY);
+    Path::new(COBALT).is_file() && library.is_file() && has_libraries()
 }
 
 /// Whether the Web Engine is on this TV and can open a page of this list.
@@ -147,14 +165,22 @@ pub fn installed() -> Vec<App> {
     if !Path::new(PROGRAM).is_file() {
         return Vec::new();
     }
-    can_open(apps(Path::new(FOLDER)), is_complete, has_engine)
+    let ways: [Way; 3] = [
+        (Browser::Original, has_browser),
+        (Browser::Cobalt, has_cobalt),
+        (Browser::Lumo, has_engine),
+    ];
+    can_open(apps(Path::new(FOLDER)), &ways)
 }
 
+/// What opens an app, and whether it is on this TV.
+type Way = (Browser, fn() -> bool);
+
 /// Each browser is only looked for if an app needs it.
-fn can_open(mut apps: Vec<App>, original: fn() -> bool, lumo: fn() -> bool) -> Vec<App> {
-    for (browser, is_there) in [(Browser::Original, original), (Browser::Lumo, lumo)] {
-        if apps.iter().any(|app| app.browser == browser) && !is_there() {
-            apps.retain(|app| app.browser != browser);
+fn can_open(mut apps: Vec<App>, ways: &[Way]) -> Vec<App> {
+    for (browser, is_there) in ways {
+        if apps.iter().any(|app| app.browser == *browser) && !is_there() {
+            apps.retain(|app| app.browser != *browser);
         }
     }
     apps
@@ -208,6 +234,7 @@ impl App {
         // Whoever writes the list hears of a wrong word: the app is missing.
         let browser = match take("browser").as_deref() {
             None | Some("original") => Browser::Original,
+            Some("cobalt") => Browser::Cobalt,
             Some("lumo") => Browser::Lumo,
             Some(_) => return None,
         };
@@ -242,7 +269,7 @@ impl App {
             && port.parse().is_ok_and(|port: u16| port != 0)
             && self.hosts.iter().all(|host| is_host(host))
             && self.hosts.iter().any(|other| other == host)
-            && (self.browser == Browser::Original || fits_lumo(start))
+            && (self.browser != Browser::Lumo || fits_lumo(start))
     }
 }
 
@@ -320,6 +347,10 @@ mod tests {
             (app.browser, app.size.pixels()),
             (Browser::Lumo, (1920, 1080))
         );
+        assert_eq!(
+            with(r#","browser":"cobalt""#).unwrap().browser,
+            Browser::Cobalt
+        );
         for wrong in [r#","browser":"chrome""#, r#","size":"1080p""#] {
             assert_eq!(with(wrong), None, "{wrong}");
         }
@@ -349,7 +380,8 @@ mod tests {
             ..test.clone()
         };
         let open = |original, engine| -> Vec<String> {
-            let apps = can_open(vec![test.clone(), lumo.clone()], original, engine);
+            let ways: [Way; 2] = [(Browser::Original, original), (Browser::Lumo, engine)];
+            let apps = can_open(vec![test.clone(), lumo.clone()], &ways);
             apps.into_iter().map(|app| app.id).collect()
         };
         assert_eq!(open(|| true, || true), ["test", "lumo"]);
@@ -357,7 +389,12 @@ mod tests {
         assert_eq!(open(|| false, || true), ["lumo"]);
         assert!(open(|| false, || false).is_empty());
         // Nobody reads the files of a browser that no app needs.
-        let alone = can_open(vec![test.clone()], || true, || panic!("no app needs it"));
+        let ways: [Way; 3] = [
+            (Browser::Original, || true),
+            (Browser::Cobalt, || panic!("no app needs it")),
+            (Browser::Lumo, || panic!("no app needs it")),
+        ];
+        let alone = can_open(vec![test.clone()], &ways);
         assert_eq!(alone, [test]);
     }
 

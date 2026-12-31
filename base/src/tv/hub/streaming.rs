@@ -15,7 +15,7 @@ use lumo_line::streaming::{App, Browser};
 
 pub(super) const KIND: &str = "Streaming app";
 const HELP: &str =
-    "Runs in the browser that came with this TV. Back works inside the app. Exit opens Lumo Hub.";
+    "Runs in software that came with this TV. Back works inside the app. Exit opens Lumo Hub.";
 const HELP_LUMO: &str = "Runs in Lumo Web Engine. Back works inside the app. Exit opens Lumo Hub.";
 /// Also for an app that did not open in time.
 pub(super) const CLOSED: &str = "The app closed. Try opening it again.";
@@ -34,7 +34,7 @@ impl super::Visit {
                 summary: "Online".into(),
             };
             let help = match app.browser {
-                Browser::Original => HELP,
+                Browser::Original | Browser::Cobalt => HELP,
                 Browser::Lumo => HELP_LUMO,
             };
             self.page
@@ -56,10 +56,11 @@ impl Tv {
         self.streaming.iter().find(|app| app.id == web.id())
     }
 
-    /// Whether the TV's own browser is open and needs the layer below.
+    /// Whether a program of the original is open, the TV's own browser or Cobalt, and needs the layer
+    /// below. `lumo-streaming` runs both.
     pub fn streaming_open(&self) -> bool {
         let app = self.service_open();
-        !self.asleep && app.is_some_and(|app| app.browser == Browser::Original)
+        !self.asleep && app.is_some_and(|app| app.browser != Browser::Lumo)
     }
 
     /// Whether an app of the list is open. It may close itself.
@@ -241,6 +242,10 @@ pub(super) mod tests {
     fn an_app_in_the_web_engine_leaves_the_layer_below_to_the_receiver() {
         let now = Instant::now();
         let (mut tv, ticket) = open(now);
+        for original in [Browser::Original, Browser::Cobalt] {
+            tv.streaming[0].browser = original;
+            assert!(tv.streaming_open());
+        }
         tv.streaming[0].browser = Browser::Lumo;
         assert!(!tv.streaming_open() && tv.may_close_itself());
         // It closes itself without a word, and a failure has the same sentence as in the other browser.

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Build the parts of the streaming apps for the TV into a folder: libstreaming.so and
-# libstreaming_media.so for the TV's browser, lumo-streaming, its launcher, and libprograms.so for
-# the TV's YouTube and Netflix programs. OUT/folder is what goes to /data/lumo-extras/streaming,
-# links and all. libprograms.so is not in it yet.
+# libstreaming_media.so for the TV's browser, libprograms.so for the TV's YouTube and Netflix programs,
+# and lumo-streaming, their launcher. OUT/folder is what goes to /data/lumo-extras/streaming, links and
+# all.
 #
 #   tools/streaming.sh OUT CAST_LIB
 #
@@ -54,6 +54,16 @@ for name in chromium_graphics_1.0.so chromium_platform_1.0.so chromium_sys_info_
     chromium_avsettings_1.0.so fairplay_cdm_base.so playready2tee.so oemcrypto_libtee.so ipc.so \
     directfb-1.4.so.0 direct-1.4.so.0 fusion-1.4.so.0; do
     ln -sfn libstreaming.so "$folder/oem/lib$name"
+done
+# For Cobalt, which shows YouTube and YouTube TV: one library under every name that it and the TV's
+# graphics library ask for.
+mkdir -p "$folder/programs"
+install -m 644 "$out/libprograms.so" "$folder/programs/libprograms.so"
+for name in am.so DslSysClient.so tplfTdpClient.so tplfconmgrClient.so tplfavctrlClient.so tplfavClient.so \
+    tplfnetClient.so tplfTtsClient.so Utility.so CodecUtil.so TridCrypto.so playready2tee.so armorgate.so \
+    armorutil.so rmchannel.so llad.so gbus.so oemcrypto_libtee.so directfb-1.4.so.0 direct-1.4.so.0 \
+    fusion-1.4.so.0 fusiondale-0.1.so.2; do
+    ln -sfn libprograms.so "$folder/programs/lib$name"
 done
 bsdtar -xOf "$sources"/fonts-dejavu-core_*.deb data.tar.xz | bsdtar -xf - -C "$work/out" \
     --include '*/DejaVuSans.ttf' --include '*/DejaVuSans-Bold.ttf' --include '*/fonts-dejavu-core/copyright'

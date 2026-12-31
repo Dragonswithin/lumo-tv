@@ -14,7 +14,7 @@ use std::os::fd::FromRawFd;
 use std::sync::Once;
 
 /// Where the launcher puts the pipe, the same number as for the TV's browser (`streaming/src/keys.rs`).
-pub const FILE: i32 = 7;
+pub const FILE: i32 = 8;
 const END: u8 = b'X';
 
 /// `DFBWindowEvent`, 80 bytes. Every event of DirectFB has this size.

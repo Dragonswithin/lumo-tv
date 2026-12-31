@@ -1,3 +1,5 @@
+{"id":"youtube","name":"YouTube","start":"https://www.youtube.com/tv?launch=menu","hosts":"www.youtube.com","browser":"cobalt"}
+{"id":"youtube-tv","name":"YouTube TV","start":"https://www.youtube.com/tv/upg?launch=menu","hosts":"www.youtube.com","browser":"cobalt"}
 {"id":"prime-video","name":"Prime Video","start":"https://atv-ext.amazon.com/blast-app-hosting/html5/index.html?deviceTypeID=A3OI4IHTNZQWDD","hosts":"atv-ext.amazon.com"}
 {"id":"tubi","name":"Tubi","start":"https://ott-vizio.tubitv.com","hosts":"ott-vizio.tubitv.com"}
 {"id":"pluto-tv","name":"Pluto TV","start":"https://pluto.example/","hosts":"pluto.example"}

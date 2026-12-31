@@ -1,33 +1,36 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Runs the TV's own browser, shut in.
+//! Runs a program of the original, shut in: the TV's own browser, or Cobalt for YouTube.
 //!
 //! - `lumo-streaming open ID [ADDRESS]` is how `lumo-base` starts it, see `lumo_line::streaming`: one
 //!   app of the list in the extra's folder, at its own start page or at ADDRESS on one of its hosts.
-//! - `lumo-streaming FOLDER SECONDS ADDRESS [OPTION...]` is a trial at the login, which ends after
-//!   the seconds.
+//! - `lumo-streaming [cobalt] FOLDER SECONDS ADDRESS [OPTION...]` is a trial at the login, which
+//!   ends after the seconds.
 //!
 //! Each of the letters `UDLROB` on standard input is one press of an arrow, OK or Back, which the page
-//! receives through `keys` in the library. `watch` passes them on and ends the visit. The browser
-//! itself and the libraries of the original are those of the TV, see `cage`. FOLDER, or the extra's
-//! folder, has what Lumo brings:
+//! receives through `keys` in the library. `watch` passes them on and ends the visit. The program
+//! itself and the libraries of the original are those of the TV, see `program` and `cage`. FOLDER, or the
+//! extra's folder, has what Lumo brings:
 //!
-//! - `oem` has Lumo's library under the names of the maker's ones.
+//! - `oem` has Lumo's library for the browser under the names of the maker's ones, and `programs` the
+//!   one for Cobalt.
 //! - `fonts` and `etc/fonts.conf` are what it writes with.
-//! - `home` is made here and stays: what a service keeps in the browser, such as who is signed in.
+//! - `home` and `home-cobalt` are made here and stay: what a service keeps in the program, such as
+//!   who is signed in.
 //! - `look`, if root has put it there, asks for a view of the page, see `look`.
 //!
 //! Protected films, with Widevine, go the way of the Cast receiver's: the browser asks a process of
-//! its own for every step with a key, see `seal`, and the base has the pictures opened.
+//! its own for every step with a key, see `seal`, and the base has the pictures opened. Cobalt has no
+//! such process yet, so it plays no protected films.
 //!
-//! The browser is from 2019 and opens pages of others. So, like Google's receiver in `cast/src`, it
-//! runs as a user without rights in mounts of its own, see `cage`. Its own sandbox is off, as the
-//! original started it. `answers` gives its pages what they ask about the TV.
+//! The browser is from 2019, Cobalt is still older, and both open pages of others. So, like Google's
+//! receiver in `cast/src`, each runs as a user without rights in mounts of its own, see `cage`. The
+//! browser's own sandbox is off, as the original started it. `answers` gives the browser's pages what
+//! they ask about the TV.
 //!
-//! Five processes, the one of `seal` among them: this one mounts and watches, a helper shows the finished pictures on the screen
-//! layer, with the only other device, see `cast/src/screen.rs`, one answers the pages, see `answers`, and
-//! the first process in a namespace
-//! of its own starts the browser and waits for it. When that one ends, the kernel ends every process
-//! of the browser.
+//! Up to five processes: this one mounts and watches, a helper shows the finished pictures on the
+//! screen layer, with the only other device, see `cast/src/screen.rs`, and the first process in a
+//! namespace of its own starts the program and waits for it. The browser has two more, those of `seal`
+//! and `answers`. When the first process ends, the kernel ends every process of the program.
 /// The parts of the Cast receiver's program that this one shares. They are declared inside one
 /// module so that `screen` finds its own parts, and are named at the root as they expect.
 #[path = "../answers.rs"]
@@ -36,6 +39,8 @@ mod answers;
 mod cage;
 #[path = "../look.rs"]
 mod look;
+#[path = "../program.rs"]
+mod program;
 #[path = "../seal.rs"]
 mod seal;
 #[path = "../watch.rs"]
@@ -49,10 +54,11 @@ mod shared {
     pub mod screen;
 }
 
-use cage::{BROWSER, HERE, HOME, SCREEN_DEVICE, STOCK, check, mount};
+use cage::{SCREEN_DEVICE, check, mount};
 use lumo_line::cast::seal::{SOCKET as LICENCE, adopt};
 use lumo_line::marks::Versions;
-use lumo_line::streaming::{self, ANSWERS, Browser, FOLDER, OPEN, OPENER};
+use lumo_line::streaming::{self, ANSWERS, FOLDER, OPEN, OPENER};
+use program::Program;
 use shared::names::Names;
 use shared::{frames, screen};
 use std::fs::{self, File};
@@ -61,7 +67,7 @@ use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 /// The files that the browser's libraries find at these numbers. The media library has the base's
@@ -88,27 +94,6 @@ const HANDED: [(&str, libc::c_int); 2] = [
 /// The argument that makes this program the first process of the browser's namespace.
 const FIRST: &str = "first";
 const MYSELF: &str = "/proc/self/exe";
-/// Without the first, the browser drops every key. The second keeps the server for developer tools shut,
-/// which would answer the whole network: only root may open port 1, and the browser is not root. (0 does
-/// not mean none, but any free port.) The third keeps reports of crashes on the TV.
-const CLOSED: [&str; 5] = [
-    "--enable-input=true",
-    "--remote-debugging-port=1",
-    "--disable-crash-reporter",
-    // The packet filter lets no other traffic of this kind out than a name search.
-    "--disable-quic",
-    // What it keeps of the pages has a place on the TV, so it gets a limit.
-    "--disk-cache-size=33554432",
-];
-/// Draw with the graphics chip, in the size of the frames in `frames`.
-const PICTURE: [&str; 6] = [
-    "--in-process-gpu",
-    "--ozone-platform=cast",
-    "--cast-graphics-width=1920",
-    "--cast-graphics-height=1080",
-    "--cast-initial-screen-width=1920",
-    "--cast-initial-screen-height=1080",
-];
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -122,16 +107,16 @@ fn main() -> ExitCode {
         _ => match args.as_slice() {
             [word, id] if word == OPEN => open(id, None),
             [word, id, address] if word == OPEN => open(id, Some(address)),
-            [folder, seconds, address, options @ ..] => match seconds.parse() {
-                Ok(seconds) => {
-                    let time = Duration::from_secs(seconds);
-                    show(folder, Some(time), address, options)
-                }
-                Err(_) => return usage(),
-            },
-            _ => return usage(),
+            [word, rest @ ..] if word == Program::Cobalt.word() => {
+                return trial(Program::Cobalt, rest);
+            }
+            rest => return trial(Program::Browser, rest),
         },
     };
+    told(end)
+}
+
+fn told(end: Result<()>) -> ExitCode {
     match end {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -141,25 +126,35 @@ fn main() -> ExitCode {
     }
 }
 
+fn trial(program: Program, args: &[String]) -> ExitCode {
+    let [folder, seconds, address, options @ ..] = args else {
+        return usage();
+    };
+    let Ok(seconds) = seconds.parse() else {
+        return usage();
+    };
+    let time = Duration::from_secs(seconds);
+    told(show(program, folder, Some(time), address, options))
+}
+
 fn usage() -> ExitCode {
-    eprintln!("lumo-streaming open ID [ADDRESS] | FOLDER SECONDS ADDRESS [OPTION...]");
+    eprintln!("lumo-streaming open ID [ADDRESS] | [cobalt] FOLDER SECONDS ADDRESS [OPTION...]");
     ExitCode::from(2)
 }
 
 /// A visit of the base to one app of the list.
 fn open(id: &str, address: Option<&str>) -> Result<()> {
     let listed = streaming::apps(Path::new(FOLDER));
-    let app = listed
-        .into_iter()
-        .find(|app| app.id == id && app.browser == Browser::Original);
+    let app = listed.into_iter().find(|app| app.id == id);
     let app = app.ok_or(ErrorKind::NotFound)?;
+    let program = Program::of(&app).ok_or(ErrorKind::NotFound)?;
     let app = match address {
         Some(address) => app.at(address).ok_or(ErrorKind::PermissionDenied)?,
         None => app,
     };
     // A start page without TLS is one of Lumo's own, for tests. The browser then asks there whether
     // it is connected, so that such a test needs no Internet.
-    let own = app.start.starts_with("http://");
+    let own = program == Program::Browser && app.start.starts_with("http://");
     let asked = own.then(|| format!("--connectivity-check-url={}", app.start));
     // The base throws the standard error away. What this program and `answers` have to say, names
     // of missing calls among it, goes into the kernel's log. The browser's own lines, which have
@@ -167,11 +162,17 @@ fn open(id: &str, address: Option<&str>) -> Result<()> {
     let log = fs::OpenOptions::new().write(true).open("/dev/kmsg")?;
     // SAFETY: the call makes standard error another name for the log.
     cage::check(unsafe { libc::dup2(log.as_raw_fd(), 2) })?;
-    show(FOLDER, None, &app.start, asked.as_slice())
+    show(program, FOLDER, None, &app.start, asked.as_slice())
 }
 
-/// Run the browser on `address` until the visit ends, after `time` if it is a trial.
-fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String]) -> Result<()> {
+/// Run the program on `address` until the visit ends, after `time` if it is a trial.
+fn show(
+    program: Program,
+    folder: &str,
+    time: Option<Duration>,
+    address: &str,
+    options: &[String],
+) -> Result<()> {
     watch::watch_for_the_end();
     // SAFETY: the call changes one number of this process.
     unsafe { libc::umask(0o022) };
@@ -206,16 +207,16 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     // here, while the TV's own files can still be seen.
     let mut licence = None;
     let seal = match opener {
-        Some(opener) => {
+        Some(opener) if program == Program::Browser => {
             let (questions, browsers) = pair()?;
             let others = [MEDIA, PICTURES, LICENCE, KEYS];
             let seal = seal::start(folder, questions, opener, others);
             licence = seal.is_some().then_some(browsers);
             seal
         }
-        None => None,
+        _ => None,
     };
-    cage::shut_in(folder)?;
+    cage::shut_in(folder, program)?;
     names.follow()?;
 
     let (helper_end, browser_end) = pair()?;
@@ -229,7 +230,13 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
         .stdout(Stdio::from(for_screen));
     // SAFETY: only system calls in the child, and this program has one thread.
     unsafe {
-        helper.pre_exec(move || cage::screen_space(screen_number, [MEDIA, PICTURES, LICENCE, KEYS]))
+        helper.pre_exec(move || {
+            cage::screen_space(
+                screen_number,
+                program.user(),
+                [MEDIA, PICTURES, LICENCE, KEYS],
+            )
+        })
     };
     if let Some(look) = &look {
         helper.arg(screen::LOOK);
@@ -256,18 +263,19 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
         writer = Some(command.spawn()?);
         to_writer = Some(to);
     }
-    let mut answering = Command::new(MYSELF)
-        .arg(ANSWERS)
-        .arg(&versions.firmware)
-        .env_clear()
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .spawn()?;
+    // Only the pages in the browser ask.
+    let mut answering = match program {
+        Program::Browser => Some(answer(&versions.firmware)?),
+        Program::Cobalt => None,
+    };
     // From here on, the next process is the first one in a namespace of its own.
     // SAFETY: as above.
     check(unsafe { libc::unshare(libc::CLONE_NEWPID) })?;
     let mut command = Command::new(MYSELF);
-    let name = versions.user_agent().map(|words| {
+    let agent = versions
+        .user_agent()
+        .filter(|_| program == Program::Browser);
+    let name = agent.map(|words| {
         [
             format!("--user-agent={words}"),
             "--user-agent-append-or-replace=append".into(),
@@ -275,7 +283,7 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     });
     command
         .arg(FIRST)
-        .arg(address)
+        .args([program.word(), &versions.firmware, address])
         .args(name.iter().flatten())
         .args(options)
         .env_clear()
@@ -314,6 +322,7 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     words.write_all(&[1])?;
     let visit = watch::Visit {
         keys,
+        ends_by_key: program.ends_by_key(),
         screen: words.try_clone()?,
         look: look.take(),
         until: time.map(|time| Instant::now() + time),
@@ -321,8 +330,10 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     let end = watch::run(visit, &mut first);
     first.kill()?;
     first.wait()?;
-    answering.kill()?;
-    answering.wait()?;
+    if let Some(mut answering) = answering.take() {
+        answering.kill()?;
+        answering.wait()?;
+    }
     drop(words);
     helper.wait()?;
     if let Some(seal) = seal {
@@ -359,6 +370,16 @@ fn above(from: libc::c_int) -> Result<OwnedFd> {
     }
 }
 
+/// The process that answers the pages, see `answers`.
+fn answer(firmware: &str) -> Result<Child> {
+    Command::new(MYSELF)
+        .args([ANSWERS, firmware])
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+}
+
 /// What goes to `MEDIA` and `PICTURES`, as copies above all the numbers that are used here, because
 /// the base's files can have any number now. A missing one is a connection whose other end is closed:
 /// nothing can be sent into it, and it is no memory.
@@ -385,7 +406,11 @@ fn key_pipe() -> Result<File> {
     // The writing end must not be in the way of `KEYS`, where a plain copy would go.
     // SAFETY: the call makes one more number for the same pipe, which nobody else has.
     let write = unsafe {
-        let number = libc::fcntl(write.as_raw_fd(), libc::F_DUPFD_CLOEXEC, screen::PICTURE_FILE + 1);
+        let number = libc::fcntl(
+            write.as_raw_fd(),
+            libc::F_DUPFD_CLOEXEC,
+            screen::PICTURE_FILE + 1,
+        );
         check(number)?;
         OwnedFd::from_raw_fd(number)
     };
@@ -394,10 +419,13 @@ fn key_pipe() -> Result<File> {
     Ok(File::from(write))
 }
 
-/// The first process of the browser's namespace. It must have one thread only: Linux 3.10 did not get
+/// The first process of the program's namespace. It must have one thread only: Linux 3.10 did not get
 /// to the end of a namespace whose first process had many, see `cast/src/main.rs`.
 fn first(args: &[String]) -> Result<()> {
-    let (address, options) = args.split_first().ok_or(ErrorKind::InvalidInput)?;
+    let [word, firmware, address, options @ ..] = args else {
+        return Err(ErrorKind::InvalidInput.into());
+    };
+    let program = Program::named(word).ok_or(ErrorKind::InvalidInput)?;
     // SAFETY: standard input is the connection to the helper, and nothing else uses number 4.
     check(unsafe { libc::dup2(0, frames::SCREEN) })?;
     let flags = libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC;
@@ -405,35 +433,21 @@ fn first(args: &[String]) -> Result<()> {
     check(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
     mount("proc", "/proc", "proc", flags, "")?;
     cage::cover_the_rest()?;
-    let mut browser = Command::new(format!("{BROWSER}/conjure"));
+    let mut browser = program.command(address, firmware, options);
     browser
-        .args(["--no-sandbox", "--no-zygote"])
-        .args(["--enable-logging=stderr", "--v=-1"])
-        .args(PICTURE)
-        .args(CLOSED)
-        .args(options)
-        .arg(address)
-        .env_clear()
-        .env("HOME", HOME)
-        // Lumo's library comes before the maker's ones of the same name in the browser's folder.
-        .env(
-            "LD_LIBRARY_PATH",
-            format!("{HERE}/oem:{BROWSER}:{STOCK}:/lib"),
-        )
-        .env("FONTCONFIG_FILE", format!("{HERE}/etc/fonts.conf"))
-        .current_dir(HOME)
+        .current_dir(program.home())
         .stdin(Stdio::null())
         .stdout(std::io::stderr());
     // The second one has to come last, because the kernel forgets it with a change of the user.
     // SAFETY: both make system calls and take no lock.
     unsafe {
         browser
-            .pre_exec(cage::give_up_rights)
+            .pre_exec(move || cage::give_up_rights(program.user()))
             .pre_exec(cage::end_with_parent)
     };
     let browser = browser.spawn()?.id();
     watch::pass_the_end_to(browser);
-    cage::drop_rights()?;
+    cage::change_user(program.user())?;
     // Again, because the change of the user forgot it.
     cage::end_with_parent()?;
     loop {
@@ -441,7 +455,10 @@ fn first(args: &[String]) -> Result<()> {
         // SAFETY: the kernel writes one number to `status`.
         let ended = unsafe { libc::wait(&raw mut status) };
         if ended < 0 || ended as u32 == browser {
-            eprintln!("lumo-streaming: the browser ended with status {status}");
+            eprintln!(
+                "lumo-streaming: {} ended with status {status}",
+                program.word()
+            );
             // `watch` takes the end of this process for the browser's.
             return match status {
                 0 => Ok(()),

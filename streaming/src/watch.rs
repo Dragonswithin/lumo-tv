@@ -3,7 +3,8 @@
 //! first picture is on the screen, and ends the visit.
 //!
 //! A visit of `lumo_line::streaming` ends politely when standard input ends or SIGTERM comes. The
-//! browser then gets SIGTERM and a moment to write what a service keeps in it. A browser that has
+//! browser then gets SIGTERM, or Cobalt the letter X, and a moment to write what a service keeps in it.
+//! A browser that has
 //! crashed, or that leaves a key unread for `STUCK`, ends the visit with an error. A trial from the
 //! login ends after its time only, whether or not there is more input.
 use crate::look::Look;
@@ -57,6 +58,8 @@ pub fn pass_the_end_to(browser: u32) {
 pub struct Visit {
     /// The writing end of the pipe for keys.
     pub keys: File,
+    /// Whether the letter X among the keys asks the program to end. Otherwise SIGTERM does.
+    pub ends_by_key: bool,
     /// The connection to the screen helper, which sends a byte with the first picture.
     pub screen: File,
     /// What somebody who cannot see the TV has asked for.
@@ -100,8 +103,12 @@ pub fn run(mut visit: Visit, browser: &mut Child) -> Result<()> {
             return Err(std::io::Error::other("the browser does not read its keys"));
         }
     }
-    // SAFETY: the child has not been waited for, so its number is its own.
-    unsafe { libc::kill(browser.id() as i32, libc::SIGTERM) };
+    // The pipe can be full or gone, and then the signal has to do.
+    let is_asked = visit.ends_by_key && visit.keys.write_all(b"X\x01").is_ok();
+    if !is_asked {
+        // SAFETY: the child has not been waited for, so its number is its own.
+        unsafe { libc::kill(browser.id() as i32, libc::SIGTERM) };
+    }
     let late = Instant::now() + PATIENCE;
     while browser.try_wait()?.is_none() && Instant::now() < late {
         sleep(MOMENT);

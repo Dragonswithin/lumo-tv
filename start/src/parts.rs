@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! `lumo-start parts FILE`: put the TV's browser and its way to protected films back on a TV that no longer has it, such as one
-//! that was cleaned before `clean` kept it.
+//! `lumo-start parts FILE`: put the TV's browser, its way to protected films and Cobalt back on a TV
+//! that no longer has them, such as one that was cleaned before `clean` kept them.
 //!
 //! FILE is made on a PC from the owner's own saved copy of this TV, see `tools/streaming_parts.py`.
 //! It is never part of Git, a release or a download. Only names, sizes and SHA-256 sums are here,
@@ -155,6 +155,16 @@ pub const FILES: &[Part] = &[
         path: "data/Demo/apps/conjure.sx7.img.ver",
         size: 4096,
         sha256: "1f0f6a3086d8481a2dcc98b8475c7d55f2fe0c7d8ecef90922b1957a8659e1de",
+    },
+    Part {
+        path: "data/apps/cobalt/cobalt.63bebd137ba35cb6ee80fbae39fee9d4bc29e218.img",
+        size: 13869056,
+        sha256: "fcf6b9e2e4216d2d083b82809e5bb5abf19467fa30f342dd3ff8805cee866be3",
+    },
+    Part {
+        path: "data/apps/cobalt/cobalt.63bebd137ba35cb6ee80fbae39fee9d4bc29e218.ver",
+        size: 4096,
+        sha256: "a690912b107db8285904e4cd2d9fed12b8affd8e3d98ece8fab78fe2b709c1f6",
     },
 ];
 
