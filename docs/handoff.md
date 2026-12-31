@@ -1,9 +1,9 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Installed and kept** `def49b8095b7` with Web Engine `6e339987bf8d`, December 30, 2026, 17:03 PST. Built from `b8cf0ad7`.
+**Installed and kept** `def49b8095b7` with Web Engine `6e339987bf8d`, December 30, 2026, 17:03 PST. Built from `42f6eda0`.
 The release before it is `2bed783b341e`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.0 s after the start.
-Only for the reference TV: the owner allows Add a Phone in its builds (`dce53468`).
+Only for the reference TV: the owner allows Add a Phone in its builds (`897e67fc`).
 **Not seen on the TV yet:** whether HDMI-5 answers a computer that starts beside another input (`051b`), the owner's Bluetooth keyboard,
 and an upright film on the real graphics chip. New since `2bed783b341e`:
 
