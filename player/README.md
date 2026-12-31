@@ -612,6 +612,16 @@ one converted stream. A conversion requested at the start counts
 toward that limit, including after seeking. A container change alone
 leaves the option to convert the picture if needed.
 
+A film above 1080p comes as [HEVC up to 3840 × 2160](src/jellyfin/profile.rs),
+because the decoder takes H.264 only up to 1920 × 1088. Jellyfin 12.4 applies the
+smallest bounds of all codecs in a profile, so Player names one codec at a time.
+It asks for 1080p in H.264 instead if the server offers no such stream, answers
+with an error or has not begun after five seconds. While the film plays,
+[Pace](src/pace.rs) compares what has come with what has been used up. When the
+film is four seconds late, Player ends that encoder and opens the film in 1080p
+at the same place. That film stays in 1080p until somebody opens another one.
+Not every sort of delay is the server's, and a poor network has the same result.
+
 For each of H.264 and HEVC, the silent message checks compared
 all 240 decoded frame hashes with FFmpeg's direct decode of the
 source. The opening 96 matched individually. After a jump to 8.3 s
@@ -628,6 +638,10 @@ The isolated Jellyfin 12.4 test generated a silent 1920 × 1080
 AVC source. FFmpeg confirmed 13 references in the source header.
 Player requested conversion and received four. All 48 pictures
 decoded, followed by all 240 from an unchanged second title.
+On December 30 the same test also had H.264 in 3840 × 2160. All 48 pictures
+came as HEVC in that size, and in 1920 × 1080 after the server had been called
+too slow. Its option to allow HEVC was off, as in every new Jellyfin, and it
+made HEVC all the same. HEVC and AV1 with HDR10 came as SDR in BT.709.
 These are host results. The TV still needs a panel check.
 
 ### When the picture changes during a film

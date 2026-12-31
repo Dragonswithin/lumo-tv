@@ -2,6 +2,7 @@
 //! What Player keeps of a login to Jellyfin, in a file of `logins`. No pending codes on disk.
 use super::{Active, Client, Jellyfin, RootCertStore, Session, id, text};
 use crate::logins::{Place, denied, random_id};
+use crate::pace::Latest;
 use serde::{Deserialize, Serialize};
 use std::io::Result;
 use std::sync::Arc;
@@ -59,6 +60,7 @@ impl Saved {
             played_edition: None,
             progress_on_listing: false,
             playing: None,
+            pace: Latest::default(),
         })
     }
 }

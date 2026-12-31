@@ -10,6 +10,7 @@ mod discovery;
 mod letters;
 mod listing;
 mod music;
+mod profile;
 mod skips;
 mod sorting;
 mod storage;
@@ -17,6 +18,7 @@ use crate::failure::{ADDRESS, BAD, EXPIRED, GONE, SAVE, availability, error};
 use crate::library::sort::Sort;
 use crate::library::*;
 use crate::logins::{Place, random_id};
+use crate::pace::Latest;
 use crate::wire::{Client, Denial, quote};
 use crate::words;
 use rustls::RootCertStore;
@@ -122,6 +124,8 @@ struct Active {
     played_edition: Option<Arc<Edition>>,
     progress_on_listing: bool,
     playing: Option<Box<delivery::Playing>>,
+    /// Whether the server can make this film in 4K while it plays.
+    pace: Latest,
 }
 
 impl Active {
@@ -195,6 +199,7 @@ impl Jellyfin {
                 played_edition: s.played_edition.clone(),
                 progress_on_listing: s.progress_on_listing,
                 playing: None,
+                pace: Latest::default(),
             });
         }
         reader
@@ -272,6 +277,7 @@ impl Jellyfin {
             played_edition: None,
             progress_on_listing: p.progress_on_listing,
             playing: None,
+            pace: Latest::default(),
         };
         if let Some(storage) = &self.storage {
             let saved = storage::Saved {
@@ -616,6 +622,7 @@ mod checks {
             edition: None,
             played_edition: None,
             progress_on_listing: progress_on_listing(&json!({"Version":version})),
+            pace: Latest::default(),
         }
     }
 

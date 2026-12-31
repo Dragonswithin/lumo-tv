@@ -6,7 +6,7 @@
 //! The generations are counted here. The number of a stream would not
 //! do, because songs that follow each other are one stream. The end of
 //! the one before must not end the next.
-use crate::feed::{DecoderLimit, Feed, song::Song};
+use crate::feed::{self, DecoderLimit, Feed, song::Song};
 use crate::work;
 use lumo_line::{
     cast::media::Message,
@@ -109,6 +109,10 @@ fn run(jobs: work::Receiver<Work>, mut output: Slot<Answer>, wanted: Arc<AtomicU
         } else if turn == playing && !done {
             let result = feed.message();
             done = !matches!(result, Ok(Some(_)));
+            if result.as_ref().is_err_and(feed::lost) {
+                // The server stops working on it once the connection is gone.
+                source = None;
+            }
             if turn == wanted.load(Ordering::Acquire) {
                 output.put(Answer::Data(turn, result));
             }
@@ -218,10 +222,7 @@ impl Reader {
                     {
                         return Ok(Some(Refusal::Video(self.number, *limit)));
                     }
-                    if error
-                        .get_ref()
-                        .is_some_and(|e| e.is::<crate::wire::StreamLost>())
-                    {
+                    if feed::lost(&error) {
                         return Ok(Some(Refusal::Interrupted(self.number)));
                     }
                     return Err(error);

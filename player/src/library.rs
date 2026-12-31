@@ -22,6 +22,7 @@ pub mod search;
 pub mod skips;
 pub mod sort;
 
+use crate::pace::Pace;
 use lumo_line::player::{art::Art, day::Day, skip::Skip};
 use std::io::{Read, Seek};
 use std::sync::Arc;
@@ -314,10 +315,19 @@ pub enum Data {
         video_converted: bool,
         /// The place in the film where the time of the stream is zero.
         zero: Duration,
+        /// Set for a new picture in 4K. The server may be too slow for that one.
+        pace: Option<Pace>,
     },
 }
 
 impl Data {
+    pub(crate) fn pace(&self) -> Option<Pace> {
+        match self {
+            Self::Stream { pace, .. } => pace.clone(),
+            _ => None,
+        }
+    }
+
     pub(crate) fn video_converted(&self) -> bool {
         matches!(
             self,

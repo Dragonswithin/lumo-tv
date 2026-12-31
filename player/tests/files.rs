@@ -224,6 +224,7 @@ fn file_test(name: &str, codec: &str) {
         stream: Box::new(Cursor::new(stream.stdout)),
         video_converted: false,
         zero: Duration::ZERO,
+        pace: None,
     })
     .unwrap();
     let expected = reference(&running);
@@ -356,6 +357,7 @@ fn a_server_stream_with_a_duration_is_still_allowed_to_change_speed() {
             stream,
             video_converted: true,
             zero: Duration::ZERO,
+            pace: None,
         },
         Duration::ZERO,
         3,
@@ -368,6 +370,57 @@ fn a_server_stream_with_a_duration_is_still_allowed_to_change_speed() {
     let size = feed.message().unwrap().unwrap();
     assert_eq!(size.shape(), Some([320, 180]));
     assert!(lumo_line::player::FilmRate::read(&size).is_none());
+}
+
+/// A server that falls silent for longer than a film can wait.
+struct Silent {
+    file: fs::File,
+    left: usize,
+    pause: Duration,
+}
+
+impl std::io::Read for Silent {
+    fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+        if self.left == 0 {
+            std::thread::sleep(std::mem::take(&mut self.pause));
+            return self.file.read(out);
+        }
+        let most = out.len().min(self.left);
+        let n = self.file.read(&mut out[..most])?;
+        self.left -= n;
+        Ok(n)
+    }
+}
+
+#[test]
+#[ignore = "requires ffmpeg"]
+fn only_a_late_picture_in_4k_gives_up() {
+    use lumo_player::{feed::Feed, pace::Pace};
+    let (_room, path) = generate("late", "libx265");
+    let half = fs::metadata(&path).unwrap().len() as usize / 2;
+    let read = |pace: Option<Pace>| {
+        let stream = Box::new(Silent {
+            file: fs::File::open(&path).unwrap(),
+            left: half,
+            pause: Duration::from_secs(12),
+        });
+        let data = Data::Stream {
+            stream,
+            video_converted: true,
+            zero: Duration::ZERO,
+            pace,
+        };
+        let mut feed = Feed::new(data, Duration::ZERO, 3).unwrap();
+        let mut count = 0;
+        while feed.message()?.is_some() {
+            count += 1;
+        }
+        std::io::Result::Ok(count)
+    };
+    let pace = Pace::default();
+    // The first half is five seconds, and nobody has used them up yet.
+    assert!(read(Some(pace.clone())).is_err() && !pace.keeps_up());
+    assert_eq!(read(None).unwrap(), 244);
 }
 
 #[test]
@@ -715,6 +768,7 @@ mod transport {
                                 stream: Box::new(fs::File::open(&source).unwrap()),
                                 video_converted: true,
                                 zero: to,
+                                pace: None,
                             };
                             t.loaded(number, Ok(Feed::new(data, to, number).unwrap()));
                         }

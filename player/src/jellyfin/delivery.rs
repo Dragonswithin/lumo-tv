@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Keep the selected item, source and play session together until stop.
 //! A film or song can be the original file or a stream that the server makes.
+//! A new picture of a film in 4K stays that large if the server can do it and is
+//! fast enough, see `Pace`. `profile` has the requests, with the bounds for each kind.
 //! A film on its side is never a mere copy in another container, which would
 //! lose the note about that.
+use super::profile::{LIMIT, Made};
 use super::*;
 use crate::audio::Music;
+use crate::library::Picture;
 
 const UNAVAILABLE: &str = "The server cannot send this film in a supported format.";
 const NO_SONG: &str = "The server cannot send this song in a supported format.";
@@ -13,10 +17,8 @@ const FILM: [&str; 2] = ["/videos/", "/stream.mkv"];
 const SONG: [&str; 2] = ["/audio/", "/stream.aac"];
 /// Jellyfin 12.4 begins no later than this before the end, whatever place somebody asks for.
 const TAIL: Duration = Duration::from_secs(5);
-const LIMIT: u32 = 100_000_000;
-// Ask for 1080 visible lines. AVC rounds to 1088 coded lines,
-// the last size the TV accepts at 60 frames per second.
-const CONVERSION: [(&str, u32); 3] = [("Width", 1920), ("Height", 1080), ("VideoFramerate", 60)];
+/// So long may a server take to begin in 4K. Then there is time left to ask for 1080p.
+const BEGIN: Duration = Duration::from_secs(5);
 
 pub(super) struct Playing {
     item: String,
@@ -24,40 +26,8 @@ pub(super) struct Playing {
     session: String,
     sound: Option<u32>,
     method: &'static str,
-}
-
-fn profile(copy: bool, direct: Option<&str>, vp9: bool) -> Value {
-    let original = if vp9 { "vp9" } else { "h264,hevc" };
-    let offered = match (copy, vp9) {
-        (false, _) => "h264",
-        (true, true) => "h264,vp9",
-        (true, false) => original,
-    };
-    let mut result = json!({
-        "Name":"Lumo Player", "MaxStaticBitrate":LIMIT, "MaxStreamingBitrate":LIMIT,
-        "SubtitleProfiles":[{"Format":"srt","Method":"External"}],
-        "DirectPlayProfiles":[],
-        "TranscodingProfiles":[{
-            "Type":"Video","Context":"Streaming","Container":"mkv","Protocol":"http",
-            "AudioCodec":"ac3,aac,eac3","VideoCodec":offered,
-            "MaxAudioChannels":"6","CopyTimestamps":true
-        }]
-    });
-    if !copy {
-        // Jellyfin 12.4 uses codec conditions to constrain the actual
-        // stream URL. PlaybackInfo's MaxHeight alone left 1280 rows.
-        let limits = CONVERSION.map(|(name, bound)| {
-            json!({
-                "Condition":"LessThanEqual", "Property":name,
-                "Value":bound.to_string(), "IsRequired":true
-            })
-        });
-        result["CodecProfiles"] = json!([{"Type":"Video","Codec":"h264","Conditions":limits}]);
-    }
-    if let Some(container) = direct {
-        result["DirectPlayProfiles"] = json!([{"Type":"Video","Container":container,"VideoCodec":original,"AudioCodec":"aac,ac3,eac3"}]);
-    }
-    result
+    /// Where to end the encoder of a picture in 4K.
+    encoder: Option<String>,
 }
 
 /// At this rate nobody hears a difference, also not to a file in AAC, which the server converts too.
@@ -65,33 +35,6 @@ const MUSIC: u32 = 320_000;
 /// The server keeps all of a file while it makes it. For a book of twenty hours that is a gigabyte at
 /// this rate, which is plenty for a voice.
 const SPEECH: u32 = 128_000;
-
-/// For unsupported formats and books, keep requesting a stereo AAC stream.
-fn songs(rate: u32, direct: bool) -> Value {
-    let mut profile = json!({
-        "Name":"Lumo Player", "MaxStaticBitrate":LIMIT, "MaxStreamingBitrate":LIMIT,
-        "MusicStreamingTranscodingBitrate":rate,
-        "SubtitleProfiles":[], "DirectPlayProfiles":[],
-        "TranscodingProfiles":[{
-            "Type":"Audio","Context":"Streaming","Container":"aac","Protocol":"http",
-            "AudioCodec":"aac","MaxAudioChannels":"2"
-        }],
-        // A record in 96 kHz would keep its rate. The outputs of the TV have 48.
-        "CodecProfiles":[{"Type":"Audio","Conditions":[{
-            "Condition":"LessThanEqual","Property":"AudioSampleRate","Value":"48000","IsRequired":true
-        }]}]
-    });
-    if direct {
-        profile["DirectPlayProfiles"] = json!([
-            {"Type":"Audio", "Container":"mp3", "AudioCodec":"mp3"},
-            {"Type":"Audio", "Container":"flac", "AudioCodec":"flac"},
-            {"Type":"Audio", "Container":"opus,ogg,oga", "AudioCodec":"opus"},
-            {"Type":"Audio", "Container":"aac,adts,m4a,mp4", "AudioCodec":"aac"},
-        ]);
-        profile["CodecProfiles"][0]["Conditions"][0]["Value"] = "96000".into();
-    }
-    profile
-}
 
 fn music_file(source: &Value) -> Option<Music> {
     let mut tracks = source["MediaStreams"]
@@ -123,7 +66,7 @@ fn music_file(source: &Value) -> Option<Music> {
 /// is already in the header. Never forward a second key or an absolute
 /// URL. Keep a film's source timestamps even when the first keyframe is
 /// early.
-fn made(url: &str, item: &str, from: Duration, form: [&str; 2]) -> Result<String> {
+fn address(url: &str, item: &str, from: Duration, form: [&str; 2]) -> Result<String> {
     let (path, fields) = url.split_once('?').ok_or(BAD)?;
     let [folder, file] = form;
     // This API writes the same item as compact hex in its lists
@@ -171,6 +114,18 @@ fn made(url: &str, item: &str, from: Duration, form: [&str; 2]) -> Result<String
     Ok(path)
 }
 
+/// Where the server ends what it makes for this session. The device is the one in its own address.
+fn encoder(path: &str, session: &str) -> Option<String> {
+    let (_, fields) = path.split_once('?')?;
+    let device = fields.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        name.eq_ignore_ascii_case("deviceid").then_some(value)
+    })?;
+    Some(format!(
+        "/Videos/ActiveEncodings?deviceId={device}&playSessionId={session}"
+    ))
+}
+
 fn chosen(title: &Title, want: Option<u32>) -> Result<Option<&Track>> {
     let sounds = || title.tracks.iter().filter(|t| t.medium == Medium::Sound);
     if let Some(index) = want {
@@ -180,6 +135,12 @@ fn chosen(title: &Title, want: Option<u32>) -> Result<Option<&Track>> {
             .ok_or("Choose an available sound track.");
     }
     Ok(sounds().find(|t| t.is_usual).or_else(|| sounds().next()))
+}
+
+/// Whether 1080p would take something away from it.
+fn is_large(picture: &Picture) -> bool {
+    let [width, height, _] = Made::Full.bounds();
+    picture.width > width || picture.height > height
 }
 
 impl Active {
@@ -214,6 +175,17 @@ impl Active {
         Ok(Some(opened))
     }
 
+    /// An encoder for 4K takes all of a slow server. Left alone it runs on for ten seconds after
+    /// nobody listens any more, and the next one has to begin beside it.
+    fn end_encoder(&mut self, until: Instant) {
+        let until = until.min(Instant::now() + Duration::from_secs(1));
+        for playing in [&mut self.opened, &mut self.playing].into_iter().flatten() {
+            if let Some(path) = playing.encoder.take() {
+                let _ = self.client.delete(&path, until);
+            }
+        }
+    }
+
     fn deliver(
         &mut self,
         wish: &Wish,
@@ -223,6 +195,10 @@ impl Active {
         title: Title,
     ) -> Result<Data> {
         let item = id(&wish.id)?;
+        let pace = self.pace.of(item);
+        if !pace.keeps_up() {
+            self.end_encoder(until);
+        }
         let sid = identifier(&source["Id"])?;
         let sound = chosen(&title, wish.sound)?;
         if wish.drawn != title.drawn(wish.drawn) {
@@ -249,12 +225,21 @@ impl Active {
             copy = false;
         }
         let mut direct = container.filter(|_| copy && copy_sound);
-        let (session, data, method) = loop {
+        let (session, encoder, data, method) = loop {
+            // Each `continue` after a failure in 4K has set the mark, so it comes here only once.
+            let made = (!copy).then(|| {
+                if pace.keeps_up() && is_large(&title.picture) {
+                    Made::Large
+                } else {
+                    Made::Full
+                }
+            });
             let mut request = json!({
                 "UserId":self.user_id,"MediaSourceId":sid,"StartTimeTicks":ticks(wish.from),
-                "MaxStreamingBitrate":LIMIT,"EnableDirectPlay":direct.is_some(),"EnableDirectStream":direct.is_some(),
+                "MaxStreamingBitrate":made.map_or(LIMIT, Made::limit),
+                "EnableDirectPlay":direct.is_some(),"EnableDirectStream":direct.is_some(),
                 "EnableTranscoding":true,"AllowVideoStreamCopy":copy,"AllowAudioStreamCopy":copy_sound,
-                "DeviceProfile":profile(copy,direct,vp9),
+                "DeviceProfile":profile::film(made,direct,vp9),
                 // Mostly none, because the player shows text itself. If this is missing, the server
                 // takes the usual ones and draws those of a disc into the picture.
                 "SubtitleStreamIndex":wish.drawn.map_or(-1, i64::from)
@@ -262,13 +247,10 @@ impl Active {
             if let Some(sound) = sound {
                 request["AudioStreamIndex"] = sound.number.into();
             }
-            if !copy {
-                for ((_, value), name) in
-                    CONVERSION
-                        .into_iter()
-                        .zip(["MaxWidth", "MaxHeight", "MaxFramerate"])
-                {
-                    request[name] = value.into();
+            if let Some(made) = made {
+                let names = ["MaxWidth", "MaxHeight", "MaxFramerate"];
+                for (name, bound) in names.into_iter().zip(made.bounds()) {
+                    request[name] = bound.into();
                 }
             }
             let path = format!("/Items/{item}/PlaybackInfo?userId={}", self.user_id);
@@ -334,33 +316,60 @@ impl Active {
                         sound,
                     }
                 };
-                break (session, data, "DirectPlay");
+                break (session, None, data, "DirectPlay");
             }
             if turned && direct.is_some() {
                 direct = None;
                 copy = false;
                 continue;
             }
-            if selected["SupportsTranscoding"] != true
-                || selected["TranscodingContainer"] != "mkv"
-                || selected["TranscodingSubProtocol"] != "http"
-            {
-                return Err(UNAVAILABLE);
-            }
-            let url = selected["TranscodingUrl"].as_str().ok_or(UNAVAILABLE)?;
-            let path = made(url, item, wish.from, FILM)?;
-            let stream = self.client.stream(&path, until).map_err(|e| {
-                if Denial::of(&e) == Some(Denial::Server) {
-                    "Jellyfin could not prepare this video. Check playback on the server."
-                } else {
-                    error(e)
+            let is_offered = selected["SupportsTranscoding"] == true
+                && selected["TranscodingContainer"] == "mkv"
+                && selected["TranscodingSubProtocol"] == "http";
+            let url = selected["TranscodingUrl"].as_str().filter(|_| is_offered);
+            let large = made == Some(Made::Large);
+            let Some(url) = url else {
+                if large {
+                    pace.give_up();
+                    continue;
                 }
-            })?;
+                return Err(UNAVAILABLE);
+            };
+            let path = address(url, item, wish.from, FILM)?;
+            let encoder = large.then(|| encoder(&path, &session)).flatten();
+            let begin = if large {
+                until.min(Instant::now() + BEGIN)
+            } else {
+                until
+            };
+            let stream = match self.client.stream(&path, begin) {
+                Ok(stream) => stream,
+                // No encoder for HEVC, or one that is much too slow. A lost sign-in stays one.
+                Err(e)
+                    if large
+                        && (Denial::of(&e) == Some(Denial::Server)
+                            || e.kind() == io::ErrorKind::TimedOut) =>
+                {
+                    pace.give_up();
+                    if let Some(path) = encoder {
+                        let _ = self.client.delete(&path, until.min(Instant::now() + BEGIN));
+                    }
+                    continue;
+                }
+                Err(e) if Denial::of(&e) == Some(Denial::Server) => {
+                    return Err(
+                        "Jellyfin could not prepare this video. Check playback on the server.",
+                    );
+                }
+                Err(e) => return Err(error(e)),
+            };
             break (
                 session,
+                encoder,
                 Data::Stream {
                     stream: Box::new(stream),
                     video_converted: !copy,
+                    pace: large.then(|| pace.clone()),
                     zero: Duration::ZERO,
                 },
                 if copy && copy_sound {
@@ -376,6 +385,7 @@ impl Active {
             session,
             sound: sound.map(|s| s.number),
             method,
+            encoder,
         }));
         Ok(data)
     }
@@ -390,7 +400,7 @@ impl Active {
             let mut request = json!({
                 "UserId":self.user_id,"StartTimeTicks":ticks(from),"MaxStreamingBitrate":LIMIT,
                 "EnableDirectPlay":direct,"EnableDirectStream":false,"EnableTranscoding":true,
-                "DeviceProfile":songs(rate, direct),
+                "DeviceProfile":profile::song(rate, direct),
             });
             if let Some(source) = &selected {
                 request["MediaSourceId"] = Value::String(source.clone());
@@ -414,6 +424,7 @@ impl Active {
                 session: identifier(&answer["PlaySessionId"])?.into(),
                 sound: None,
                 method: "Transcode",
+                encoder: None,
             };
             if direct && source["SupportsDirectPlay"] == true {
                 if let Some(kind) = music_file(source) {
@@ -449,7 +460,7 @@ impl Active {
                 from.min(length.saturating_sub(TAIL))
             };
             let url = source["TranscodingUrl"].as_str().ok_or(NO_SONG)?;
-            let path = made(url, item, from, SONG)?;
+            let path = address(url, item, from, SONG)?;
             let stream = self.client.stream(&path, until).map_err(error)?;
             self.opened = Some(Box::new(playing));
             return Ok(Song::converted(Box::new(stream), from));
@@ -498,24 +509,11 @@ impl Active {
 mod tests {
     use super::*;
     #[test]
-    fn only_a_new_picture_gets_the_avc_bounds() {
-        let v = profile(false, None, false);
-        assert_eq!(v["CodecProfiles"][0]["Codec"], "h264");
-        assert_eq!(v["CodecProfiles"][0]["Conditions"][1]["Property"], "Height");
-        assert_eq!(v["CodecProfiles"][0]["Conditions"][1]["Value"], "1080");
-        assert!(profile(true, None, false).get("CodecProfiles").is_none());
-        assert!(
-            profile(true, Some("mp4"), false)
-                .get("CodecProfiles")
-                .is_none()
-        );
-    }
-    #[test]
     fn only_the_current_film_with_its_own_clock() {
         let here = "/media/Videos/abcd/stream.mkv";
         let dashed = "/videos/00000000-1111-2222-3333-444444444444/stream.mkv?Tag=abc";
         let item = "00000000111122223333444444444444";
-        let remux = |url: &str, item, from| made(url, item, from, FILM);
+        let remux = |url: &str, item, from| address(url, item, from, FILM);
         assert!(remux(dashed, item, Duration::ZERO).is_ok());
         assert!(remux(&dashed.replacen('-', "--", 1), item, Duration::ZERO).is_err());
         let url = format!(
@@ -561,7 +559,6 @@ mod tests {
         }
         source["MediaStreams"][0]["Type"] = "Audio".into();
         assert!(music_file(&source).is_none());
-        assert_eq!(songs(SPEECH, false)["DirectPlayProfiles"], json!([]));
     }
 
     #[test]
@@ -569,10 +566,10 @@ mod tests {
         let url = "/audio/abcd/stream.aac?AudioCodec=aac&ApiKey=private&StartTimeTicks=1";
         let from = Duration::from_secs(2);
         assert_eq!(
-            made(url, "abcd", from, SONG).unwrap(),
+            address(url, "abcd", from, SONG).unwrap(),
             "/audio/abcd/stream.aac?StartTimeTicks=20000000&AudioCodec=aac"
         );
-        assert!(made(url, "abcd", from, FILM).is_err());
-        assert!(made(&url.replace("audio", "videos"), "abcd", from, SONG).is_err());
+        assert!(address(url, "abcd", from, FILM).is_err());
+        assert!(address(&url.replace("audio", "videos"), "abcd", from, SONG).is_err());
     }
 }

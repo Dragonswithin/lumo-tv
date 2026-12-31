@@ -65,6 +65,7 @@ fn stream(source: impl Read + Send + 'static) -> Data {
         stream: Box::new(source),
         video_converted: false,
         zero: Duration::from_secs(1),
+        pace: None,
     }
 }
 #[test]

@@ -8,6 +8,8 @@ pub(crate) mod sound;
 mod video;
 use crate::library::{self, Data, Library, Wish};
 use crate::matroska::{self, Format, Packet, Tracks};
+use crate::pace::{Meter, Pace};
+use crate::wire::StreamLost;
 use lumo_line::cast::media::{Kind, Message};
 use std::collections::VecDeque;
 use std::io::{Error, ErrorKind, Result};
@@ -45,6 +47,11 @@ fn bad() -> Error {
 }
 fn unsupported() -> Error {
     ErrorKind::Unsupported.into()
+}
+
+/// The connection ended, or the server fell silent. A damaged film is something else.
+pub(crate) fn lost(e: &Error) -> bool {
+    e.get_ref().is_some_and(|e| e.is::<StreamLost>())
 }
 
 // Container handling ends here. Both files go through exactly the
@@ -93,6 +100,8 @@ impl Movie {
 }
 
 struct Stream {
+    /// Only while the server makes a picture in 4K.
+    speed: Option<(Pace, Meter)>,
     number: u32,
     first: u32,
     from: i64,
@@ -127,8 +136,13 @@ impl Feed {
             return Self::new(data, wish.from, number).map_err(|e| reason(&e, REFUSED));
         }
         let converted = data.video_converted();
+        let pace = data.pace();
         match Self::new(data, wish.from, number) {
             Ok(feed) => Ok(feed),
+            Err(_) if pace.is_some() => {
+                pace.unwrap_or_default().give_up();
+                Self::convert(library, wish, number)
+            }
             Err(e) if !converted && e.get_ref().is_some_and(|e| e.is::<NeedsVision>()) => {
                 let data = library.alternate_picture(wish)?.ok_or(VISION)?;
                 // One attempt. A second mislabeled source cannot loop.
@@ -151,7 +165,14 @@ impl Feed {
             return Err(REFUSED);
         }
         let data = library.convert(wish)?;
-        let mut feed = Self::new(data, wish.from, number).map_err(|e| reason(&e, REFUSED))?;
+        let pace = data.pace();
+        let mut feed = Self::new(data, wish.from, number);
+        if let (Err(_), Some(pace)) = (&feed, pace) {
+            // No first picture in 4K. The server has not been asked for 1080p yet.
+            pace.give_up();
+            feed = Self::new(library.convert(wish)?, wish.from, number);
+        }
+        let mut feed = feed.map_err(|e| reason(&e, REFUSED))?;
         feed.converted = true;
         Ok(feed)
     }
@@ -164,11 +185,15 @@ impl Feed {
     /// and its configuration have passed admission together.
     pub fn new(data: Data, from: Duration, number: u32) -> Result<Self> {
         let converted = data.video_converted();
+        let pace = data.pace();
         let mut movie = Movie::open(data)?;
         if movie.can_seek() && !from.is_zero() {
             movie.seek(from)?;
         }
-        let stream = Stream::open(&mut movie, number, number, from)?;
+        let mut stream = Stream::open(&mut movie, number, number, from)?;
+        stream.speed = pace
+            .zip(stream.video.newest)
+            .map(|(pace, first)| (pace, Meter::new(first, Instant::now())));
         Ok(Self {
             movie,
             stream,
@@ -230,6 +255,7 @@ impl Stream {
             .transpose()?;
         let ready = VecDeque::from([Message::new(number, Kind::Start, from), code]);
         let mut stream = Self {
+            speed: None,
             number,
             first,
             from,
@@ -328,9 +354,29 @@ impl Stream {
         Ok(())
     }
 
+    /// A picture in 4K that comes too late, or not at all, ends like a lost stream. Then the film
+    /// goes on at the same place, and the server is asked for less.
+    fn packet(&mut self, movie: &mut Movie) -> Result<Option<Packet>> {
+        let asked = Instant::now();
+        let packet = movie.packet();
+        let Some((pace, meter)) = &mut self.speed else {
+            return packet;
+        };
+        let picture = match &packet {
+            Ok(Some(p)) if matches!(p.format, Format::Video(..)) => Some(p.pts / 1000),
+            _ => None,
+        };
+        let is_lost = matches!(&packet, Err(e) if lost(e));
+        if is_lost || !meter.read(asked, Instant::now(), picture) {
+            pace.give_up();
+            return Err(Error::new(ErrorKind::TimedOut, StreamLost));
+        }
+        packet
+    }
+
     fn read(&mut self, movie: &mut Movie) -> Result<()> {
         let number = self.number;
-        let Some(packet) = movie.packet()? else {
+        let Some(packet) = self.packet(movie)? else {
             if !self.video.started() {
                 return Err(unsupported());
             }

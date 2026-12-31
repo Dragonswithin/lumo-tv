@@ -545,6 +545,19 @@ from the four-second key with the same 146 HEVC packets, within 1 ms.
 The two test files were silent. This check uses the native Player
 client and has no effect on the separate Cast HLS stall.
 
+### When the server makes a new picture
+
+The TV decodes H.264 only up to 1920 × 1088, and some formats such as AV1 not
+at all. Jellyfin then makes a new picture while the film plays. The title page
+says so and names the file: **The server converts this 4K HDR10 picture**. A
+line such as **4K HDR10 · Plays as it is** or **4K · The server converts the
+sound** means that the picture stays as it is.
+
+Player asks for up to 3840 × 2160 in HEVC. If the server has no encoder for it
+or is too slow, the film goes on in 1080p. A new picture is SDR. Jellyfin has an
+option to allow HEVC, which is off in a new server. Version 12.4 makes HEVC for
+Player all the same. Most servers need a graphics chip to do this in time.
+
 ### The high-bitrate title through Jellyfin
 
 A separate isolated server test copied the video track from the same
@@ -590,15 +603,15 @@ receiver still need independent measurements.
   can keep its original pictures for supported 8-bit SDR titles.
   Ask Jellyfin to repackage other containers, convert unsupported tracks and supply text
   subtitles. Let it draw the subtitles of a disc into the picture, but only
-  after somebody has chosen them, because the picture loses 4K and HDR. Check the actual video headers before sending pictures
+  after somebody has chosen them, because the picture loses HDR. Check the actual video headers before sending pictures
   to the base. A [high reference count](changes/player-install.md#choosing-the-jellyfin-picture-before-requesting-it)
   can rule out an AVC edition at listing time. A low count cannot
   prove it will play.
   For [Dolby Vision profile 5](changes/player-install.md#dolby-vision-through-jellyfin)
   prefer a compatible edition. Otherwise the native client asks Jellyfin
-  for 1080p SDR or smaller. An invalid Dolby Vision listing without
+  for a new picture. An invalid Dolby Vision listing without
   a profile or compatible base receives the same treatment.
-  Conversion needs server support.
+  [A new picture](#when-the-server-makes-a-new-picture) needs server support.
   If the first packets show profile 5 in a file listed as SDR,
   try [one matching version](changes/player-install.md#reopening-a-compatible-version)
   with the same runtime and track choices. Continue Watching

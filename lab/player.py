@@ -192,14 +192,14 @@ def compare_phone():
         ], timeout=30)
 
     for name in ("Turned", "Upright"):
-        delivered = name.lower() + ".h264"
+        delivered = name.lower() + (".h264" if name == "Turned" else ".hevc")
         shape = json.loads(subprocess.check_output([
             "ffprobe", "-v", "error", "-show_streams", "-of", "json", delivered,
         ], timeout=15))["streams"][0]
         width, height = shape["width"], shape["height"]
         local = name == "Turned"
-        expected_shape = (width, height) == (640, 360) if local else (
-            0 < height <= 1080 and abs(16 * width - 9 * height) <= 32)
+        # In HEVC the upright one keeps all of its rows.
+        expected_shape = (width, height) == ((640, 360) if local else (720, 1280))
         require(expected_shape, f"Unexpected phone picture size {width} by {height}")
         expected = pictures(Path("media", name, name + ".mp4"))
         actual = pictures(delivered, local)
@@ -310,6 +310,14 @@ def run(server, library):
             str(folder / "Dense.mkv"),
         ], check=True)
         check_references(folder / "Dense.mkv")
+        folder = Path("media/Wide")
+        folder.mkdir()
+        subprocess.run([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+            "testsrc2=size=3840x2160:rate=24:duration=2",
+            "-an", "-c:v", "libx264", "-threads", "3", "-preset", "ultrafast", "-g", "24",
+            str(folder / "Wide.mkv"),
+        ], check=True)
     elif mode == "uhd":
         original = uhd_sample()
     else:
@@ -400,15 +408,21 @@ def run(server, library):
         if mode == "uhd":
             return compare_uhd(original)
         if convert:
-            for name, count in [("converted", 48), ("next", 240)]:
+            for name, count, size in [("converted.h264", 48, "1920,1080"), ("next.h264", 240, "320,180"),
+                                      ("large.hevc", 48, "3840,2160"), ("full.h264", 48, "1920,1080")]:
+                shape = subprocess.check_output([
+                    "ffprobe", "-v", "error", "-show_entries", "stream=width,height", "-of", "csv=p=0", name,
+                ], text=True).strip()
+                require(shape == size, f"{name} has {shape} and not {size}")
                 frames = subprocess.check_output([
-                    "ffmpeg", "-v", "error", "-threads", "3", "-i", name + ".h264",
+                    "ffmpeg", "-v", "error", "-threads", "3", "-i", name,
                     "-an", "-map", "0:v:0", "-fps_mode", "passthrough", "-threads", "1",
                     "-f", "framehash", "pipe:1",
                 ])
                 require(len([s for s in frames.splitlines() if s and not s.startswith(b"#")]) == count,
                         "Missing frames after conversion")
-            print("Decoded 48 converted frames, then 240 from the next direct file.")
+            print("Decoded 48 converted frames, then 240 from the next direct file. H.264 in 4K came as "
+                  "48 frames of HEVC in 4K, and in 1080p after the server was called too slow.")
             return
         source = packets(original)
         if mode == "mp4":

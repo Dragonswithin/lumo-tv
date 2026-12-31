@@ -20,6 +20,7 @@ pub mod matroska;
 pub mod mcp;
 pub mod mp4;
 pub mod music;
+pub mod pace;
 pub mod pages;
 pub mod playback;
 mod png;

@@ -280,13 +280,23 @@ pub fn form(title: &Title, sound: Option<&Track>, subtitles: Option<&Track>) -> 
     }
     let is_drawn = subtitles.is_some_and(|track| track.is_drawn);
     let is_sound_original = sound.is_none_or(|track| track.is_original);
-    let form = match (title.picture.is_original && !is_drawn, is_sound_original) {
-        (true, true) => "Plays as it is",
-        (true, false) => "The server converts the sound",
-        (false, true) => "The server converts the picture",
-        (false, false) => "The server converts picture and sound",
+    let file = picture(&title.picture);
+    if title.picture.is_original && !is_drawn {
+        let form = if is_sound_original {
+            "Plays as it is"
+        } else {
+            "The server converts the sound"
+        };
+        return format!("{file}   ·   {form}");
+    }
+    // Nobody knows yet how large the new picture will be, and it never has HDR. So the size stands
+    // for the file here and not for what the TV shows.
+    let sound = if is_sound_original {
+        ""
+    } else {
+        " and its sound"
     };
-    format!("{}   ·   {form}", picture(&title.picture))
+    format!("The server converts this {file} picture{sound}")
 }
 
 /// The beginning of a longer text, up to the end of a word.
@@ -432,14 +442,14 @@ mod tests {
             form("Blue Hour"),
             [
                 "4K HDR10   ·   Plays as it is",
-                "4K Dolby Vision   ·   The server converts the picture",
+                "The server converts this 4K Dolby Vision picture",
             ]
         );
         assert_eq!(
             form("Night Flight"),
             [
                 "1080p   ·   The server converts the sound",
-                "1080p Dolby Vision   ·   The server converts picture and sound",
+                "The server converts this 1080p Dolby Vision picture and its sound",
             ]
         );
         let blue = sample.search("Blue").unwrap().remove(0).id;
@@ -447,7 +457,7 @@ mod tests {
         let of = |track: &Track| super::form(&title, Some(&title.tracks[0]), Some(track));
         assert_eq!(of(&title.tracks[2]), "4K HDR10   ·   Plays as it is");
         let mut disc = title.tracks[4].clone();
-        assert_eq!(of(&disc), "4K HDR10   ·   The server converts the picture");
+        assert_eq!(of(&disc), "The server converts this 4K HDR10 picture");
         // The TV needs no letters for these.
         disc.language = Some("ell".into());
         assert_eq!(obstacle(&disc), "");

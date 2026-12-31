@@ -600,6 +600,7 @@ fn client_selects_ranges_remux_and_resume() {
         mut stream,
         zero,
         video_converted: true,
+        pace: Some(_),
     } = library.convert(&seek).unwrap()
     else {
         panic!("expected a new stream")
@@ -967,4 +968,57 @@ fn client_lets_the_server_draw_the_subtitles_of_a_disc() {
     }
     wish.drawn = None;
     assert!(matches!(library.open(&wish), Ok(Data::File { .. })));
+}
+
+#[test]
+fn a_picture_in_4k_stays_that_large_as_long_as_the_server_keeps_up() {
+    use lumo_player::library::{Data, Wish};
+    use lumo_player::pace::Pace;
+    use std::time::Duration;
+    let room = Room::new("client-large");
+    let mut library = connected(&room);
+    let id = library.search("Blue").unwrap().remove(0).id;
+    for (name, text) in [("0", "full"), ("0-hevc", "large")] {
+        std::fs::write(room.films.join(format!("{id}-{name}.mkv")), text).unwrap();
+    }
+    let wish = Wish {
+        video_only: false,
+        id,
+        from: Duration::ZERO,
+        sound: None,
+        drawn: None,
+    };
+    let made = |library: &mut dyn Library| -> (String, Option<Pace>) {
+        let Data::Stream {
+            mut stream,
+            video_converted: true,
+            pace,
+            ..
+        } = library.convert(&wish).unwrap()
+        else {
+            panic!("expected converted pictures")
+        };
+        let mut all = String::new();
+        stream.read_to_string(&mut all).unwrap();
+        (all, pace)
+    };
+    let (picture, pace) = made(&mut library);
+    assert_eq!(picture, "large");
+    // A jump asks for the same again. The first encoder ends by itself.
+    assert_eq!(made(&mut library).0, "large");
+    pace.unwrap().give_up();
+    for _ in 0..2 {
+        let (picture, pace) = made(&mut library);
+        assert!(picture == "full" && pace.is_none());
+    }
+    let reports = room.get("/lab/reports");
+    let is_end = |report: &&Value| report["event"] == "encoder";
+    assert_eq!(reports.as_array().unwrap().iter().filter(is_end).count(), 1);
+    // A server without the encoder says so at once, and is not asked a second time.
+    std::fs::write(room.films.join("no-hevc"), "").unwrap();
+    let mut library = connected(&room);
+    for _ in 0..2 {
+        let (picture, pace) = made(&mut library);
+        assert!(picture == "full" && pace.is_none());
+    }
 }

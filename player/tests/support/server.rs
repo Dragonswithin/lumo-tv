@@ -295,7 +295,21 @@ impl StandIn {
             ("GET", ["videos", id, "stream.mkv"]) => {
                 let ticks = value("starttimeticks").parse().unwrap_or(0);
                 let from = format!("-{}", time(ticks).as_secs());
-                Ok(Answer::Running(self.film(id, &from)))
+                let is_hevc = value("videocodec") == "hevc";
+                if is_hevc && self.films.join("no-hevc").exists() {
+                    return Answer::Refused(500);
+                }
+                let large = self.film(id, &format!("{from}-hevc"));
+                Ok(Answer::Running(if is_hevc && large.exists() {
+                    large
+                } else {
+                    self.film(id, &from)
+                }))
+            }
+            ("DELETE", ["videos", "activeencodings"]) => {
+                let session = value("playsessionid");
+                reports.push(json!({"event": "encoder", "body": session}));
+                Ok(Answer::Done)
             }
             ("GET", ["audio", id, "stream.aac"]) => {
                 let from = time(value("starttimeticks").parse().unwrap_or(0));
@@ -434,6 +448,9 @@ impl StandIn {
             source["TranscodingSubProtocol"] = "http".into();
             let mut url =
                 format!("/videos/{id}/stream.mkv?MediaSourceId={id}&AudioStreamIndex={sound}");
+            let made = &body["DeviceProfile"]["TranscodingProfiles"][0]["VideoCodec"];
+            let made = made.as_str().unwrap_or_default();
+            url += &format!("&DeviceId=stand-in&VideoCodec={made}");
             if is_drawn {
                 url += &format!("&SubtitleStreamIndex={}", body["SubtitleStreamIndex"]);
                 url += "&SubtitleMethod=Encode";

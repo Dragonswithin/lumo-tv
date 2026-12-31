@@ -239,6 +239,7 @@ mod tests {
             played_edition: None,
             progress_on_listing: false,
             playing: None,
+            pace: Latest::default(),
         };
         (active, server)
     }

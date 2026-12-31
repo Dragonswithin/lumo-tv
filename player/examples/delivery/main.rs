@@ -141,6 +141,7 @@ fn main() {
         stream,
         zero,
         video_converted: false,
+        pace: None,
     } = library.open(&wish).expect("MP4 in Matroska")
     else {
         panic!("wanted a stream")
@@ -274,6 +275,7 @@ fn mp4(library: &mut Jellyfin) {
         stream,
         zero,
         video_converted: false,
+        pace: None,
     } = library.open(&wish).expect("remux another MP4")
     else {
         panic!("a file with two media regions needs Matroska")
@@ -364,17 +366,23 @@ fn vp9(library: &mut Jellyfin) {
 }
 
 fn conversion(library: &mut Jellyfin, portrait: bool) {
-    use lumo_line::cast::{h264, media::Kind};
+    use lumo_line::cast::{h264, media::Kind, video::Code, video::hevc};
     use lumo_player::feed::Feed;
+    let (avc, hevc) = (Code::H264, Code::Hevc);
     let cases = if portrait {
-        [
-            ("Turned", "turned", 5, false),
-            ("Upright", "upright", 6, true),
+        vec![
+            ("Turned", "turned.h264", 5, avc, false),
+            ("Upright", "upright.hevc", 6, hevc, true),
         ]
     } else {
-        [("Dense", "converted", 5, true), ("Fog", "next", 6, false)]
+        vec![
+            ("Dense", "converted.h264", 5, avc, true),
+            ("Fog", "next.h264", 6, avc, false),
+            ("Wide", "large.hevc", 7, hevc, true),
+            ("Wide", "full.h264", 8, avc, true),
+        ]
     };
-    for (name, out, number, must_convert) in cases {
+    for (name, out, number, code, must_convert) in cases {
         let id = library.search(name).unwrap().remove(0).id;
         let wish = Wish {
             video_only: false,
@@ -383,16 +391,23 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
             sound: None,
             drawn: None,
         };
-        // The film on its side comes as the file itself, because the TV turns it. The one that
-        // is too tall comes with new pictures.
+        // The film on its side comes as the file itself, because the TV turns it. The ones that
+        // are too large come with new pictures. What is wrong with "Dense" shows only in the file.
         assert_eq!(
             library.title(&id).unwrap().picture.is_original,
-            !portrait || !must_convert
+            !must_convert || name == "Dense"
         );
+        if out == "full.h264" {
+            // As if the server had been too slow for the one before.
+            let Data::Stream { pace: Some(p), .. } = library.convert(&wish).unwrap() else {
+                panic!("expected a picture in 4K")
+            };
+            p.give_up();
+        }
         let mut feed = Feed::open(library, &wish, number).expect("open with conversion");
         assert_eq!(feed.converted(), must_convert);
         assert_eq!(feed.can_seek(), !must_convert);
-        let mut output = std::fs::File::create(format!("{out}.h264")).unwrap();
+        let mut output = std::fs::File::create(out).unwrap();
         let mut orientation = None;
         let mut headers = 0;
         let mut frames = 0;
@@ -403,13 +418,16 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
                 Kind::Start => library.report(Moment::Begins, Duration::ZERO).unwrap(),
                 Kind::VideoShape => {
                     if let Some(first) = message.first() {
-                        assert_eq!(first, number);
+                        assert_eq!((first, message.code()), (number, Some(code)));
                     } else if let Some(video) = message.turned() {
                         assert!(orientation.replace(video).is_none());
                     }
                 }
                 Kind::Picture => {
-                    for set in h264::headers(&message.data) {
+                    if code == Code::Hevc {
+                        headers += hevc::headers(&message.data).flatten().count();
+                    }
+                    for set in h264::headers(&message.data).filter(|_| code == Code::H264) {
                         let info = set.unwrap();
                         assert!(info.fits());
                         headers += 1;
@@ -427,7 +445,7 @@ fn conversion(library: &mut Jellyfin, portrait: bool) {
                 other => panic!("Unexpected {other:?}"),
             }
         }
-        let rotated = (number, lumo_line::cast::video::Code::H264, 270);
+        let rotated = (number, avc, 270);
         assert_eq!(orientation, (name == "Turned").then_some(rotated));
         assert!(headers > 0 && frames > 0);
         library.report(Moment::Ends, finished.unwrap()).unwrap();
