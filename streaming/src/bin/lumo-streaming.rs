@@ -96,6 +96,7 @@ const KEYS: libc::c_int = 8;
 /// The connection to the process with the sealed part, `lumo_line::cast::seal::SOCKET`. Only the
 /// browser gets it, see `seal`.
 const _: () = assert!(LICENCE == PICTURES + 1 && KEYS == LICENCE + 1);
+const _: () = assert!(amazon::FILMS[0] == MEDIA && amazon::FILMS[1] == PICTURES);
 const _: () = assert!(screen::PICTURE_FILE == KEYS + 1);
 /// The connection to the process of `nfseal`, only for Netflix's program.
 const SIGNED: libc::c_int = webcrypto::client::FILE;
@@ -336,7 +337,7 @@ fn show(
     let server = with_amazon
         .then(|| {
             let given = amazon::Given {
-                base: &[MEDIA, PICTURES],
+                has_films: true,
                 playready: for_amazon,
             };
             amazon::start(folder, given, &PROGRAMS, false)
@@ -348,7 +349,7 @@ fn show(
         });
     if server.is_some() {
         // Base has one film at a time, and only one program may speak on its connection.
-        for place in [MEDIA, PICTURES] {
+        for place in amazon::FILMS {
             // SAFETY: nothing of this program uses the number. The copy stays open over `exec`.
             check(unsafe { libc::dup2(nobody.as_raw_fd(), place) })?;
         }

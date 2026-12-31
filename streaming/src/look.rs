@@ -4,8 +4,9 @@
 //! Only if a file `look` is in the extra's folder, which only root can put there:
 //!
 //! - `messages` gets what the browser writes, its pages' console among it, from a process of its
-//!   own. Each opening of an app starts it again, and it ends at `MOST` bytes. Lines that speak of
-//!   cookies, tokens or numbers of this TV are left out, and long codes and addresses are cut.
+//!   own. Each opening of an app starts it again, and it ends at `MOST` bytes. Addresses
+//!   end at their `?`, long codes are cut, and lines that then speak of cookies, tokens or numbers of
+//!   this TV are left out.
 //! - `picture` gets the page on the screen each time `look` is renewed, see `cast/src/screen/picture.rs`.
 //!
 //! Both are for root alone, because the browser can see the folder. Without `look` nothing of this
@@ -136,6 +137,8 @@ fn clean(line: &str) -> Option<String> {
     if line.is_empty() || line.contains(NOISE) {
         return None;
     }
+    // An address first: a page that has a private word in its own would lose every line otherwise.
+    let line = cut_questions(line);
     let small = line.to_ascii_lowercase();
     let words = |word: &str| {
         // A short word counts only on its own, or "esn" would be found in "doesn't".
@@ -147,7 +150,7 @@ fn clean(line: &str) -> Option<String> {
     if let Some(word) = PRIVATE.iter().find(|word| words(word)) {
         return Some(format!("(a line about {word} is left out)"));
     }
-    Some(cut_codes(&cut_questions(line)))
+    Some(cut_codes(&line))
 }
 
 /// What stands behind the `?` or `#` of an address says who asks, so it goes.
@@ -253,6 +256,12 @@ mod tests {
         ] {
             assert_eq!(clean(&format!("id {code} end")).unwrap(), "id … end");
         }
+        let source =
+            r#"CONSOLE(5)] "started", source: https://a.example/x.html?deviceID=17&model=2 (5)"#;
+        assert_eq!(
+            clean(source).unwrap(),
+            r#"CONSOLE(5)] "started", source: https://a.example/x.html?… (5)"#
+        );
         let plain = "Chrome/72.0.3626.121 CONSOLE(52) error 7036 at player.min.js:120 https://atv-ext.amazon.com/a-b/index.html";
         assert_eq!(clean(plain).unwrap(), plain);
     }

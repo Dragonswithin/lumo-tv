@@ -14,7 +14,7 @@
 //!   and passes each connection into the server's space. Nothing else reaches the server. `talk` has a
 //!   line in the log for the kinds of messages that go through it.
 //! - `way` is the other door, through which the server's player fetches a film from the internet.
-//! - `lumo-streaming amazon-check [FOLDER]` starts all three, asks what the page asks first, and says
+//! - `lumo-streaming amazon-check [FOLDER]` starts all three, asks twice what the page asks first, and says
 //!   whether the server answered and kept the TV's ID empty, and whether `way` is there.
 //!
 //! The server plays the films of the page, not the browser, so it gets what the browser has otherwise:
@@ -29,6 +29,7 @@ use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown, symlink};
+use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -50,6 +51,8 @@ pub const PORT: u16 = 4567;
 /// The users of the server and of the door. No network rule names them. That of `way` has one.
 const SERVER_USER: u32 = 26212;
 const DOOR_USER: u32 = 26213;
+/// So many connections of the page get a line. It makes two or three.
+const NOTED: u32 = 20;
 /// The word for a trial of the browser that has the server too.
 pub const TRIAL: &str = "amazon";
 pub const PROGRAM: &str = "bin/amazon/amazonHawaiiServer";
@@ -123,11 +126,15 @@ pub struct Amazon {
     doors: [Child; 2],
 }
 
+/// Where Lumo's library looks for Base's connection for films and for the memory of their pictures. They
+/// are the browser's `MEDIA` and `PICTURES`.
+pub const FILMS: [libc::c_int; 2] = [5, 6];
+
 /// What the server gets of the launcher's files.
 #[derive(Default)]
-pub struct Given<'a> {
-    /// Those of Base for films, which keep their numbers.
-    pub base: &'a [libc::c_int],
+pub struct Given {
+    /// `FILMS`, which keep their numbers.
+    pub has_films: bool,
     /// The connection to `lumo-playready`.
     pub playready: Option<OwnedFd>,
 }
@@ -137,6 +144,9 @@ impl Amazon {
         for door in &mut self.doors {
             door.kill()?;
             door.wait()?;
+        }
+        if let Some(ended) = self.server.try_wait()? {
+            eprintln!("lumo-streaming: Amazon's server had ended by itself: {ended}");
         }
         self.server.kill()?;
         self.server.wait()?;
@@ -196,23 +206,38 @@ pub fn start(folder: &str, given: Given, others: &[libc::c_int], is_heard: bool)
     if !is_heard {
         command.stderr(Stdio::null());
     }
+    let Given {
+        has_films,
+        playready,
+    } = given;
     let close = others.to_vec();
     let not_given: Vec<_> = others
         .iter()
         .copied()
-        .filter(|file| !given.base.contains(file))
+        .filter(|file| !(has_films && FILMS.contains(file)))
         .collect();
+    // Lumo's library speaks on these numbers. What is not given is a connection that nobody answers, or
+    // the server would have a connection of the page there, and the library would write into that.
+    let mut nobody = OwnedFd::from(UnixStream::pair()?.0);
+    // Until the server is there, nothing else of this process may have one of the numbers. The copy that
+    // is taken in the end lies above them.
+    let mut taken = Vec::new();
+    while nobody.as_raw_fd() <= AMAZON_LOG {
+        let next = nobody.try_clone()?;
+        taken.push(std::mem::replace(&mut nobody, next));
+    }
     let log = std::io::stderr().as_fd().try_clone_to_owned()?;
-    let playready = given.playready;
     let space = move || {
-        // SAFETY: nothing of this process uses these files, and the two numbers are among them.
+        // SAFETY: nothing of this process uses these files.
         unsafe {
             for file in &not_given {
                 libc::close(*file);
             }
-            if let Some(playready) = &playready {
-                done(libc::dup2(playready.as_raw_fd(), prseal::PROGRAM_FILE))?;
+            for file in FILMS.iter().filter(|_| !has_films) {
+                done(libc::dup2(nobody.as_raw_fd(), *file))?;
             }
+            let playready = playready.as_ref().unwrap_or(&nobody);
+            done(libc::dup2(playready.as_raw_fd(), prseal::PROGRAM_FILE))?;
             done(libc::dup2(log.as_raw_fd(), AMAZON_LOG))?;
         }
         shut_in(&files)?;
@@ -223,6 +248,7 @@ pub fn start(folder: &str, given: Given, others: &[libc::c_int], is_heard: bool)
     // SAFETY: this program has one thread, so no lock is taken at the time of the fork.
     unsafe { command.pre_exec(space) };
     let server = command.spawn()?;
+    drop(taken);
     let door = |word: &str, [input, output]: [Stdio; 2]| {
         let mut door = Command::new("/proc/self/exe");
         door.args([word, &server.id().to_string()])
@@ -373,8 +399,13 @@ pub fn door(server: &str) -> Result<()> {
 fn serve(listener: TcpListener) {
     for asked in listener.incoming().flatten() {
         thread::spawn(move || {
+            static CONNECTIONS: AtomicU32 = AtomicU32::new(0);
+            let number = CONNECTIONS.fetch_add(1, Relaxed) + 1;
             // The end of one side is the end of the connection.
-            let _ = reach().and_then(|server| pass(asked, server));
+            let passed = reach().and_then(|server| pass(asked, server, number));
+            if let Err(error) = passed {
+                eprintln!("lumo-streaming: Prime Video {number}, no way to the server: {error}");
+            }
         });
     }
 }
@@ -392,9 +423,10 @@ fn reach() -> Result<TcpStream> {
 }
 
 /// Copy both ways until either side ends.
-fn pass(page: TcpStream, server: TcpStream) -> Result<()> {
-    static CONNECTIONS: AtomicU32 = AtomicU32::new(0);
-    let number = CONNECTIONS.fetch_add(1, Relaxed) + 1;
+fn pass(page: TcpStream, server: TcpStream, number: u32) -> Result<()> {
+    if number <= NOTED {
+        eprintln!("lumo-streaming: Prime Video {number}, connected");
+    }
     let (from_page, to_server) = (page.try_clone()?, server.try_clone()?);
     let up = thread::spawn(move || copy(from_page, to_server, Talk::new("page", number)));
     copy(server, page, Talk::new("server", number));
@@ -421,7 +453,7 @@ fn carry(mut from: TcpStream, mut to: TcpStream, mut see: impl FnMut(&[u8])) {
     let _ = from.shutdown(Shutdown::Both);
 }
 
-/// Start all, ask what the page asks first, and end them again.
+/// Start all, ask twice what the page asks first, and end them again.
 #[allow(
     clippy::print_stdout,
     reason = "somebody at a login asks, not the base"
@@ -430,12 +462,10 @@ pub fn check(folder: Option<&str>) -> Result<()> {
     // SAFETY: this program has one thread. The calls only change what it and its children see.
     done(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
-    let mut amazon = start(folder.unwrap_or(FOLDER), Given::default(), &[], true)?;
-    let answer = ask();
+    let amazon = start(folder.unwrap_or(FOLDER), Given::default(), &[], true)?;
+    // The page hangs up after its first answer, starts anew and asks once more.
+    let answer = ask().and_then(|_| ask());
     let way = way::check(amazon.server.id());
-    if let Some(ended) = amazon.server.try_wait()? {
-        println!("Amazon's server had ended: {ended}");
-    }
     amazon.end()?;
     let answer = answer?;
     println!("Amazon's server answers: {}", answer.first_line);
