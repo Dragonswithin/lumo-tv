@@ -4,6 +4,7 @@
 use super::*;
 use crate::stock;
 use lumo_line::streaming::{IMAGE, LIBRARIES};
+use std::os::unix::fs::MetadataExt;
 
 const MADE_UP: &[Part] = &[
     Part {
@@ -66,6 +67,9 @@ fn only_missing_parts_of_the_list_are_written() {
         b"one of us"
     );
     assert!(data.join("Demo/apps/two").is_file());
+    let mode = |place: PathBuf| fs::metadata(place).unwrap().mode() & 0o777;
+    assert_eq!(mode(data.join("Demo/apps/two")), 0o644);
+    assert_eq!(mode(data.join("Demo/apps")), 0o755);
     assert!(!system.join("lib/libone.so.1.lumo-part").exists());
 
     // Again, and with a file that somebody has changed: all stays.

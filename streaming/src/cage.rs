@@ -36,6 +36,16 @@ pub const HOME: &str = "/data/chromium";
 pub const STOCK: &str = "/system/stock";
 /// Where the browser looks for its own files.
 pub const BROWSER: &str = "/system/bin/chromium";
+/// The maker's libraries in the browser's image that Lumo's own stand in for. The browser looks
+/// beside itself first (its RPATH is `$ORIGIN`), so Lumo's are laid over these names.
+const REPLACED: [&str; 6] = [
+    "libchromium_avsettings_1.0.so",
+    "libchromium_graphics_1.0.so",
+    "libchromium_media_1.0.so",
+    "libchromium_platform_1.0.so",
+    "libchromium_sys_info_1.0.so",
+    "libfairplay_cdm_base.so",
+];
 /// The folders of the root that the browser keeps. All but `/lib`, `/proc` and `/sys` are new and in
 /// memory by then, see `shut_in`, and `/proc` is that of its own processes.
 const SEEN: [&str; 7] = ["/lib", "/system", "/dev", "/tmp", "/data", "/proc", "/sys"];
@@ -67,10 +77,15 @@ pub fn shut_in(folder: &str) -> Result<()> {
     for (name, library) in LIBRARIES.iter().zip(libraries) {
         let at = format!("{STOCK}/{name}");
         File::create(&at)?;
-        read_only(&format!("/proc/self/fd/{}", library?.as_raw_fd()), &at)?;
+        // It has to stay open until it is mounted, so it has a name of its own.
+        let library = library?;
+        read_only(&format!("/proc/self/fd/{}", library.as_raw_fd()), &at)?;
     }
     // Before `/data` and `/dev` are covered. Cast, which needs the one loop device too, rests.
     image::open(Path::new(IMAGE), BROWSER, IMAGE_AT)?;
+    for name in REPLACED {
+        read_only(&format!("{HERE}/oem/{name}"), &format!("{BROWSER}/{name}"))?;
+    }
     mount("tmpfs", "/dev", "tmpfs", quiet, "size=64k,mode=755")?;
     for (name, number) in DEVICES.iter().zip(numbers) {
         match number {

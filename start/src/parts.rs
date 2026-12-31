@@ -14,10 +14,10 @@
 use ring::digest::{Context, SHA256};
 use std::collections::BTreeSet;
 use std::ffi::CString;
-use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io::{BufRead, BufReader, Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 pub const HEADER: &str = "lumo-parts 1";
@@ -275,8 +275,12 @@ impl Plan {
                 Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
                 _ => {}
             }
-            let mut new = OpenOptions::new();
-            let mut new = new.write(true).create_new(true).mode(0o644).open(&draft)?;
+            let mut new = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&draft)?;
+            // Whatever the caller's `umask` is: the browser's own user has to read it.
+            new.set_permissions(Permissions::from_mode(0o644))?;
             input.seek(SeekFrom::Start(*at))?;
             let sum = sum_of(&mut (&mut input).take(part.size), &mut new)?;
             new.sync_all()?;
@@ -304,9 +308,15 @@ impl Plan {
     }
 }
 
+/// Make the folders that `place` needs, open for all to read.
 fn make_folders(place: &Path) -> Result<()> {
     let folder = place.parent().ok_or(ErrorKind::InvalidInput)?;
-    DirBuilder::new().recursive(true).mode(0o755).create(folder)
+    let missing: Vec<_> = folder.ancestors().take_while(|it| !it.exists()).collect();
+    for folder in missing.iter().rev() {
+        DirBuilder::new().create(folder)?;
+        fs::set_permissions(folder, Permissions::from_mode(0o755))?;
+    }
+    Ok(())
 }
 
 /// The bytes that a new file may still take on the file system of `place`.
