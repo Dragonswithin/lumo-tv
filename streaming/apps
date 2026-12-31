@@ -4,6 +4,25 @@
 {"id":"prime-video","name":"Prime Video","number":"4"}
 {"id":"tubi","name":"Tubi","number":"61"}
 {"id":"pluto-tv","name":"Pluto TV","number":"65"}
+{"id":"acorn-tv","name":"Acorn TV","number":"74"}
+{"id":"britbox","name":"BritBox","number":"262"}
+{"id":"byutv","name":"BYUtv","number":"388"}
+{"id":"crunchyroll","name":"Crunchyroll","number":"481"}
+{"id":"discovery-plus","name":"discovery+","number":"486"}
+{"id":"disney-plus","name":"Disney+","number":"75"}
+{"id":"espn","name":"ESPN","number":"292"}
+{"id":"fandango-at-home","name":"Fandango at Home","number":"31"}
+{"id":"frndly-tv","name":"Frndly TV","number":"250"}
+{"id":"fubo","name":"fuboTV","number":"138"}
+{"id":"hbo-max","name":"HBO Max","number":"128"}
+{"id":"hidive","name":"HIDIVE","number":"409"}
+{"id":"movies-anywhere","name":"Movies Anywhere","number":"38"}
+{"id":"ms-now","name":"MS NOW","number":"602"}
+{"id":"mubi","name":"MUBI","number":"566"}
+{"id":"paramount-plus","name":"Paramount+","number":"37"}
+{"id":"peacock","name":"Peacock","number":"88"}
+{"id":"shudder","name":"Shudder","number":"142"}
+{"id":"spectrum-tv","name":"Spectrum TV","number":"471"}
 {"id":"bally-sports","name":"Bally Sports","number":"629","browser":"lumo","webgl":true}
 {"id":"canela-tv","name":"Canela.TV","number":"397","browser":"lumo","size":"1920x1080"}
 {"id":"cbs-news","name":"CBS News","number":"432","browser":"lumo","size":"1920x1080"}
