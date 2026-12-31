@@ -23,7 +23,7 @@ use crate::serve::serve;
 use std::ffi::{CStr, c_char, c_int};
 use std::fmt::Arguments;
 use std::fs::File;
-use std::io::{Error, Result, Write};
+use std::io::{Error, Read, Result, Write};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 
@@ -132,6 +132,8 @@ fn run(library: &CStr, is_check: bool) -> Result<bool> {
     if is_check {
         opened::on();
     }
+    // A check says whether the library wrote to its key file, which decides whether it has to be kept.
+    let keys = is_check.then(key_file);
     // From here on the library works with what comes from outside.
     filter::begin_with(&[], &MORE_CALLS)?;
     // SAFETY: the functions are the maker's.
@@ -150,7 +152,21 @@ fn run(library: &CStr, is_check: bool) -> Result<bool> {
             }
         })
     };
+    if let Some(before) = keys {
+        say(format_args!(
+            "keyfile.dat changed: {}",
+            key_file() != before
+        ));
+    }
     Ok(good)
+}
+
+/// The bytes of the library's key file, for comparison only.
+fn key_file() -> Option<Vec<u8>> {
+    let mut all = Vec::new();
+    let file = File::open(format!("{DRM}keyfile.dat")).ok()?;
+    file.take(1 << 20).read_to_end(&mut all).ok()?;
+    Some(all)
 }
 
 /// The calls that keeping a store takes besides those of `filter`.

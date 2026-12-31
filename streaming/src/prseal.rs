@@ -211,8 +211,15 @@ fn shut_in(files: &[PathBuf], identity: &[(String, Vec<u8>)]) -> Result<()> {
         chown(folder, Some(USER), Some(USER))?;
     }
     for (at, bytes) in identity {
+        // The library opens its key file for writing, too, and stops if it cannot. What goes into the
+        // copy is gone with the process, and the TV's file in `IDENTITY` stays as it is.
+        let mode = if at.ends_with("/keyfile.dat") {
+            0o600
+        } else {
+            0o400
+        };
         let mut options = OpenOptions::new();
-        options.write(true).create_new(true).mode(0o400);
+        options.write(true).create_new(true).mode(mode);
         options.open(at)?.write_all(bytes)?;
         chown(at, Some(USER), Some(USER))?;
     }
