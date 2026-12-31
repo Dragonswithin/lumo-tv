@@ -24,7 +24,7 @@ use crate::memory::{Place, Ring};
 use crate::orders::Order;
 use crate::shared::media::direct::{self, Direct, News, Track};
 use crate::sound::Sound;
-use crate::{licence, say};
+use crate::{licence, memory, say};
 use lumo_line::cast::seal::KeyName;
 use lumo_line::cast::video::Code;
 use std::collections::{HashMap, VecDeque};
@@ -113,12 +113,14 @@ impl Side {
         self.ring.clear();
     }
 
-    /// Whether these are pictures of a protected film, by what is there so far.
+    /// Whether these are pictures of a protected film, by what is there so far. Those of Netflix's can all
+    /// become one, and a clear picture may pass as one of such a film.
     fn is_protected(&self) -> bool {
         let is_encrypted =
             |(_, packet): &(i64, Packet)| matches!(packet, Packet::InRing(_, Some(_)));
         let can_be = matches!(self.form, Form::Pictures(code) if PROTECTED.contains(&code));
-        can_be && (licence::has_session() || self.waiting.iter().any(is_encrypted))
+        let is_known = licence::has_session() || memory::is_netflix();
+        can_be && (is_known || self.waiting.iter().any(is_encrypted))
     }
 }
 

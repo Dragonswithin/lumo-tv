@@ -21,7 +21,7 @@ use std::fmt;
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 
-pub use named::{LONGEST_NAME, OpenNamed};
+pub use named::{Keys, LONGEST_NAME, OpenNamed};
 
 /// The number of the receiver's connection to `lumo-cast-seal`, after the memory for the pictures.
 pub const SOCKET: i32 = MEMORY + 1;
@@ -299,12 +299,13 @@ pub fn adopt(number: i32) -> Option<OwnedFd> {
     }
 }
 
-/// The base's end of its own connection to `lumo-cast-seal`. It asks one question at a time and never
+/// The base's end of its own connection to `lumo-cast-seal`, or to `lumo-playready` by `with`. It asks one question at a time and never
 /// waits for the answer. An error means that the other end is gone for good.
 #[derive(Debug)]
 pub struct Opener {
     file: OwnedFd,
     is_asking: bool,
+    keys: Keys,
 }
 
 impl AsFd for Opener {
@@ -325,8 +326,12 @@ impl Opener {
         }
         // SAFETY: both files are new, and nobody else has them.
         let [file, other] = ends.map(|end| unsafe { OwnedFd::from_raw_fd(end) });
-        let is_asking = false;
-        Ok((Self { file, is_asking }, other))
+        let opener = Self {
+            file,
+            is_asking: false,
+            keys: Keys::Widevine,
+        };
+        Ok((opener, other))
     }
 
     /// Whether the sealed part can still be at work on a list. Until its answer is here, the list and

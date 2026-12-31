@@ -98,7 +98,7 @@ refuse! {
     Drm_LicenseAcq_GenerateChallenge_Netflix Drm_LicenseAcq_GetLdlSessionsLimit_Netflix
     Drm_LicenseAcq_ProcessResponse Drm_LicenseAcq_ProcessResponse_Netflix
     Drm_Platform_Initialize Drm_Platform_Uninitialize Drm_Reader_Bind Drm_Reader_Bind_Netflix
-    Drm_Reader_Commit Drm_Reader_Decrypt Drm_Reader_DecryptOpaque Drm_Reader_InitDecrypt
+    Drm_Reader_Commit Drm_Reader_Decrypt Drm_Reader_InitDecrypt
     Drm_Reader_QueryDecryptContext Drm_Reader_Unbind Drm_Reinitialize Drm_ResetSecureStops
     Drm_Revocation_SetBuffer Drm_SecureClock_GetValue Drm_StoreMgmt_CleanupStore
     Drm_StoreMgmt_DeleteLicenses Drm_SupportSecureStop Drm_TurnSecureStop Drm_Uninitialize

@@ -36,8 +36,7 @@ const PICTURES: Area = Area {
     start: 0x20_0000,
     size: 0x80_0000,
 };
-/// Memory that a program asks for by its size. Cobalt keeps the list of its next packets there, see
-/// `orders`.
+/// Memory that a program asks for by its size. The list of its next packets is there, see `orders`.
 const LIST: (u32, u32) = (0x2000, 0x4_1000);
 const FILE: usize = 0xa0_0000;
 
@@ -103,13 +102,25 @@ impl Memory {
 unsafe extern "C" fn open(path: *const c_char, flags: c_int, mode: libc::mode_t) -> c_int {
     // SAFETY: the caller passes a path that ends with a 0, and answers for the rest.
     unsafe {
-        if DEVICES.contains(&CStr::from_ptr(path))
+        let device = DEVICES
+            .iter()
+            .position(|name| *name == CStr::from_ptr(path));
+        if let Some(device) = device
             && let Some(memory) = Memory::get()
         {
+            IS_NETFLIX.store(device == 1, Ordering::Relaxed);
             return libc::fcntl(memory.file, libc::F_DUPFD_CLOEXEC, 0);
         }
         libc::syscall(libc::SYS_openat, libc::AT_FDCWD, path, flags, mode) as c_int
     }
+}
+
+static IS_NETFLIX: AtomicBool = AtomicBool::new(false);
+
+/// Whether this is Netflix's program, which has the second device. It never says in advance that a film
+/// is a protected one, and such a film can begin with clear packets.
+pub fn is_netflix() -> bool {
+    IS_NETFLIX.load(Ordering::Relaxed)
 }
 
 static LIST_IS_TAKEN: AtomicBool = AtomicBool::new(false);

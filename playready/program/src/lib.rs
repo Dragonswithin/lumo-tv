@@ -6,8 +6,9 @@
 //! - The licence calls are passed on and answer with the library's own number. The policy callback
 //!   of the program hears each call that the library made to Lumo's, after the call returns, and if
 //!   it refuses, its number is the call's.
-//! - `Drm_Reader_DecryptOpaque` opens nothing here and answers that it worked: Base has the pictures
-//!   opened, through `lumo-playready`, and no address of the program is used for that.
+//! - `Drm_Reader_DecryptOpaque` is not here, so the program finds the one of
+//!   `streaming/programs/src/orders.rs`. That one hands the orders on to Base, and Base has the pictures
+//!   opened through `lumo-playready`. No address of the program is used for that.
 //! - Every other call answers that it failed, and `lumo-playready` notes its name once, so that the
 //!   TV's log shows what the program misses. `Drm_Reader_Decrypt`, which would hand back what it
 //!   opened, is among them and stays so.
@@ -345,12 +346,6 @@ pub unsafe extern "C" fn Drm_Reader_QueryDecryptContext(
         });
     }
     result
-}
-
-/// See the header: nothing is opened on the program's word.
-#[unsafe(no_mangle)]
-pub extern "C" fn Drm_Reader_DecryptOpaque() -> i32 {
-    0
 }
 
 #[unsafe(no_mangle)]

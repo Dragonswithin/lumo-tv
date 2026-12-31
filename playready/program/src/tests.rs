@@ -295,7 +295,6 @@ fn the_program_gets_what_the_library_says() {
             0
         );
         assert!(!found.is_null());
-        assert_eq!(Drm_Reader_DecryptOpaque(), 0);
         // Base's questions come in between, each with its own key.
         for (list, name, expected) in [
             (1, &b"bound"[..], Opened::All),

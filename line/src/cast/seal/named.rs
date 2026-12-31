@@ -5,11 +5,24 @@
 //! is, and the two have different lengths, so neither process takes the other's question. The answer is
 //! the same as to an `Open`, without a name: whoever asked knows which key it was. So `Opener::answer`
 //! gives `Opened::All` or `Opened::Failed`.
+//!
+//! The base knows from the app which of the two it has started, and says so to its `Opener`. `Keys` never
+//! comes from the program that plays the film.
 use super::{Open, Opener};
 use std::io::{ErrorKind, Result};
 
 /// The most bytes in the name of a key in an order of Netflix's program.
 pub const LONGEST_NAME: usize = 32;
+
+/// Which process is at the other end of an `Opener`, and so how to ask it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Keys {
+    /// `lumo-cast-seal`. One `Open` is for all orders up to its end.
+    #[default]
+    Widevine,
+    /// `lumo-playready`. Each order has an `OpenNamed` of its own.
+    PlayReady,
+}
 
 /// Have the order at the read pointer of a list opened with the key of this name. The list's header
 /// says where the orders end: it must be behind this one order only. A name says which film somebody
@@ -40,6 +53,15 @@ impl<'a> OpenNamed<'a> {
 }
 
 impl Opener {
+    /// The same connection, for the process with these keys.
+    pub fn with(self, keys: Keys) -> Self {
+        Self { keys, ..self }
+    }
+
+    pub fn keys(&self) -> Keys {
+        self.keys
+    }
+
     /// As `ask`, with the key's name. One question at a time, and `answer` says what came of it.
     pub fn ask_named(&mut self, question: OpenNamed) -> Result<()> {
         let bytes = question.to_bytes().ok_or(ErrorKind::InvalidInput)?;

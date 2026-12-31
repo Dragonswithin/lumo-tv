@@ -460,6 +460,13 @@ ones after it played, and the unchanged Cobalt got as far as the first question 
 H.264 and HEVC can be protected. A protected film in VP9 stops, because the chip would need changes
 inside of its encrypted packets.
 
+Netflix's program asks the TV's PlayReady instead, which Lumo runs in
+[a process of its own](../playready/src/sealed.rs). Base has each of its pictures
+[opened there](../base/src/media/sealed.rs) with the key that the order names, one picture after the
+other. On December 31, 2026 the whole way ran in a guest, with stand-ins for Netflix's program and for the
+maker's library: every order got there with its place, sizes, start number and key, and the film was right. What the real library
+answers to an order of Lumo's only the TV can show.
+
 On December 31, 2026 YouTube's own pages opened in it on the TV, as a guest and without films, which
 that build did not have yet. So YouTube accepts a program that calls itself Cobalt 9.
 

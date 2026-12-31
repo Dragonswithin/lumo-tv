@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! What Cobalt wants to have opened: its list of orders for encrypted packets, and the functions of
-//! Widevine's library that only Cobalt asks for.
+//! What a program wants to have opened: its list of orders for encrypted packets. Cobalt asks for that
+//! with functions of Widevine's library that nobody else uses, and Netflix's program with one of
+//! PlayReady's.
 //!
 //! Cobalt writes a packet into its ring as it came, encrypted, and an order for it into a list, in
 //! memory from `memory::give`. The order says the name of the key, the start of the cipher, which
@@ -20,6 +21,10 @@
 //! where Cobalt writes next. Before a jump in the film Cobalt puts 0 into the last one, and a question
 //! with it wants nothing. An order has `FIXED` words, and two more for each part of the packet.
 //! It is the form that the base writes for the chip, see `base/src/media/orders.rs`.
+//!
+//! Netflix's program has the same list, with keys of PlayReady. It asks once for each order while the
+//! read word is not where it writes next, and leaves it to the chip to move that word. It pushes a packet
+//! when the word has passed its order. Clear packets have an order as well.
 use crate::film::with;
 use crate::shared::licence;
 use crate::{memory, say};
@@ -34,9 +39,11 @@ const SIZE: u32 = 256 * 1024;
 const FIXED: u32 = 29;
 /// The first two words do not count in the length of an order.
 const BEFORE_LENGTH: u32 = 2;
-/// The kinds of an order: a packet with a key of Widevine in the scheme `cenc`, and one in the clear.
-/// The others are for patterns and for other keys.
+const WRITE: usize = 3;
+/// The kinds of an order: a packet in the scheme `cenc` with a key of Widevine or one of PlayReady, and
+/// a packet in the clear. The others are for patterns.
 const WIDEVINE: u32 = 0x1111_1112;
+const PLAYREADY: u32 = 0x1111_1111;
 const CLEAR: u32 = 0x1111_1113;
 /// The most parts that a `Seal` can have.
 const PARTS: u32 = 512;
@@ -48,6 +55,8 @@ const BLOCK: usize = 16;
 const DONE: u32 = 0;
 const REFUSED: u32 = 25;
 const FAILED: u32 = licence::FAILED as u32;
+/// What PlayReady's say when they have failed.
+const NO: i32 = 0x8000_4005_u32 as i32;
 
 /// The key whose time is over, for the question after the one with that answer.
 static EXPIRED: Mutex<Option<KeyName>> = Mutex::new(None);
@@ -115,32 +124,41 @@ impl<'a> List<'a> {
     /// packet. Nothing if what is there cannot be a list.
     fn take(&self, end: u32) -> Option<Vec<(u32, Order)>> {
         let mut place = self.words[READ].load(Ordering::Acquire);
+        let mut orders = Vec::new();
+        while place != end {
+            let (next, order) = self.one(place, end, WIDEVINE)?;
+            orders.extend(order);
+            place = next;
+        }
+        self.has(end).then_some(orders)
+    }
+
+    /// The order at this place, if it is for an encrypted packet, and where the next one begins. The
+    /// keys are of the kind that the program has.
+    fn one(&self, place: u32, end: u32, keys: u32) -> Option<(u32, Option<(u32, Order)>)> {
         if !self.has(place) || !self.has(end) {
             return None;
         }
-        let mut orders = Vec::new();
-        while place != end {
-            let left = (end + SIZE - place) % SIZE;
-            let length = self.word(place, 1).checked_add(4 * BEFORE_LENGTH)?;
-            if length < 4 * FIXED || length > left || !length.is_multiple_of(4) {
-                return None;
-            }
-            if self.word(place, 0) != CLEAR {
-                let order = self.order(place, length).unwrap_or_default();
-                orders.push((self.word(place, 13), order));
-            }
-            place = self.start + (place - self.start + length) % SIZE;
+        let left = (end + SIZE - place) % SIZE;
+        let length = self.word(place, 1).checked_add(4 * BEFORE_LENGTH)?;
+        if length < 4 * FIXED || length > left || !length.is_multiple_of(4) {
+            return None;
         }
-        Some(orders)
+        let order = (self.word(place, 0) != CLEAR).then(|| {
+            let order = self.order(place, length, keys).unwrap_or_default();
+            (self.word(place, 13), order)
+        });
+        let next = self.start + (place - self.start + length) % SIZE;
+        Some((next, order))
     }
 
     /// The order at this place, or nothing if it is one that Lumo has no way for.
-    fn order(&self, place: u32, length: u32) -> Option<Order> {
+    fn order(&self, place: u32, length: u32, keys: u32) -> Option<Order> {
         let word = |number| self.word(place, number);
         let [name, parts, start] = [2, 14, 15].map(word);
         // The start can come without the counter of the blocks behind it, which begins at 0. A packet
         // in several orders, by word 20, belongs to a film with two layers.
-        let is_known = word(0) == WIDEVINE
+        let is_known = word(0) == keys
             && (1..=NAME).contains(&name)
             && (1..=PARTS).contains(&parts)
             && length == 4 * (FIXED + 2 * parts)
@@ -163,7 +181,7 @@ impl<'a> List<'a> {
         })
     }
 
-    /// Cobalt goes on when it sees this.
+    /// The program goes on when it sees this.
     fn has_read(&self, end: u32) {
         self.words[READ].store(end, Ordering::Release);
     }
@@ -199,6 +217,41 @@ unsafe extern "C" fn OEMCrypto_DecryptWidevineQueue(question: *const [u32; 2]) -
         }
         list.has_read(end);
         DONE
+    })
+}
+
+/// Have the next order opened in the list with this address. The context of a key and what else the
+/// program brings are not needed: the base asks for the key by its name. A list that cannot be read is
+/// passed as a whole, because the program would ask for the same order forever.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn Drm_Reader_DecryptOpaque(
+    _context: usize,
+    _counter: usize,
+    list: *const u32,
+    _word: usize,
+    _: usize,
+) -> i32 {
+    // SAFETY: the program passes the address of a word.
+    let Some(list) = List::at(unsafe { list.read() }) else {
+        say("no list of orders is there");
+        return NO;
+    };
+    let [place, end] = [READ, WRITE].map(|i| list.words[i].load(Ordering::Acquire));
+    if place == end {
+        return 0;
+    }
+    with(|film| {
+        let Some((next, order)) = list.one(place, end, PLAYREADY) else {
+            say("the list of orders cannot be read");
+            film.fail();
+            list.has_read(end);
+            return NO;
+        };
+        if let Some((place, order)) = order {
+            film.expect(place, order);
+        }
+        list.has_read(next);
+        0
     })
 }
 
@@ -246,7 +299,7 @@ mod tests {
         words
     }
 
-    /// Cobalt's side of a list.
+    /// The program's side of a list.
     fn write(list: &[AtomicU32], from: u32, orders: &[Vec<u32>]) -> u32 {
         let header = [START, START + SIZE - 1, from, from];
         for (word, value) in list.iter().zip(header) {
@@ -257,7 +310,9 @@ mod tests {
             list[HEADER + (at % (SIZE / 4)) as usize].store(*word, Ordering::Relaxed);
             at += 1;
         }
-        START + 4 * at % SIZE
+        let end = START + 4 * at % SIZE;
+        list[WRITE].store(end, Ordering::Relaxed);
+        end
     }
 
     fn blank() -> Vec<AtomicU32> {
@@ -332,6 +387,41 @@ mod tests {
             memory[HEADER + 1].store(length, Ordering::Relaxed);
             assert_eq!(list.take(end), None);
         }
+    }
+
+    #[test]
+    fn netflix_has_one_order_taken_at_a_time() {
+        let _alone = alone();
+        let address = memory::give(HEADER as u32 * 4 + SIZE);
+        let count = HEADER + SIZE as usize / 4;
+        // SAFETY: the program's own view of the memory that it has asked for.
+        let list = unsafe {
+            std::slice::from_raw_parts(map(address, 4 * count).cast::<AtomicU32>(), count)
+        };
+        let ask = |address: u32| {
+            // SAFETY: the third one is the address of a word, and the others are not used.
+            let answer = unsafe { Drm_Reader_DecryptOpaque(0, 0, &address, 0, 0) };
+            (answer, list[READ].load(Ordering::Relaxed))
+        };
+        let encrypted = words(PLAYREADY, 1, 8, &[[4, 16]]);
+        let clear = words(CLEAR, 1, 0, &[[300, 0]]);
+        let from = START + SIZE - 40;
+        let end = write(list, from, &[encrypted, clear]);
+        let between = START + (from - START + 4 * (FIXED + 2)) % SIZE;
+        assert_eq!(ask(address), (0, between));
+        assert_eq!(ask(address), (0, end));
+        assert_eq!(ask(address), (0, end), "nothing waits");
+        assert_eq!(ask(address + 16), (NO, end));
+        // Only the program's own kind of key leads to an order that is of use.
+        let read = |keys| {
+            let (_, order) = List::at(address).unwrap().one(from, end, keys).unwrap();
+            order.unwrap().1.seal(20).is_some()
+        };
+        assert!(read(PLAYREADY) && !read(WIDEVINE));
+        write(list, START, &[vec![PLAYREADY, 0]]);
+        assert_eq!(ask(address), (NO, START + 8), "it does not stay there");
+        with(|film| *film = Default::default());
+        memory::take_back(address);
     }
 
     #[test]
