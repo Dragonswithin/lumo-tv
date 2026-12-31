@@ -417,7 +417,9 @@ accepts a changed TV. Netflix and YouTube were programs of their own.
 **Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
 Tubi falls under it, because 15 of 18 films from its front page needed a license. Its live TV and
 open films also played in the Web Engine's version on a computer, but opening the page would take
-the TV about 40 s or more by estimate. Pluto TV ended with an error there, and it isn't known
+the TV about 40 s or more by estimate. On the computer its page needed 5.2 s of processor time in
+the first 8 s, and 4.6 s with the engine's script compiler on, which is off on the TV. So the
+compiler would save about a tenth. Pluto TV ended with an error there, and it isn't known
 yet whether its films are protected.
 
 **Handing over a single film** is the owner's idea for services with open and protected films.

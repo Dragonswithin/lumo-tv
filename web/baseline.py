@@ -258,7 +258,7 @@ LICENSED_WORKERS = {
     # 9aa2726e6e5c. Its Base goes by the coded size of a film and not by its shape.
     "0bb08a19c83d1b3c9b8999a83a856c288a62902efb3a9ce9328e2e14cfe2412c":
         "4f2ef66f451e874db360c56432a39a6f789b37254a373f5878e410da40d3d4b1",
-    # 28548f311912, a pause no longer ends a film with a very high bitrate.
+    # 39fe327d0157, a pause no longer ends a film with a very high bitrate.
     "1c860591ef2fe18388334fd1a164acff181012230444907c604f11f22cf4b992":
         "d18252c980520dfdc99510ea3d12a28284a71d31b055d9f27b47883cf36ed21d",
 }
