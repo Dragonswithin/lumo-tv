@@ -2,10 +2,12 @@
 ## December 30 closeout
 
 **Ready, not installed** `9aa2726e6e5c` for `def49b8095b7`, with the same Web Engine `6e339987bf8d`. Built from `ce4c60fa`.
-Only for the reference TV, because it has Add a Phone. In a closed guest it started, opened HDMI-5
-and paired a virtual phone. The guest's script then stopped, because it does not count `lumo-desktop` yet, so no film ran with the package itself.
-The film with such dots ran before, with Base and Player of the same source but without the new lists.
-It takes the place of `da87d665e288`, which was never installed. New since `def49b8095b7`:
+Only for the reference TV, because it has Add a Phone. It takes the place of `da87d665e288`, which was never installed.
+In a closed guest the package's own programs opened HDMI-5, paired a virtual phone and played a film with such dots from USB in Player, with
+pause, a jump and the end. The desktop part [passed with `da87d665e288`](desktop.md) and is the same here. Both guests started
+directly with the new version, so the update from `def49b8095b7` itself has only been checked with `release.py --plan-update`.
+Player's new lists have not run in a guest or with a real server. On the page for the order, one choice is below the fold until `2b5e6d63`.
+New since `def49b8095b7`:
 
 - [Films whose dots are not square](changes/player-install.md#a-film-whose-dots-are-not-square) play. The owner's episode of 1920x804 was refused before.
 - Player shows [a whole library as one list](lumo-player.md), and sorts films and shows like Jellyfin.
