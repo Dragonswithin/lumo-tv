@@ -83,6 +83,8 @@ PAIRING_BUILD = frozenset({
     "b8546b8b84b2ac9ef3f46924c90cf36ad54082db8e1dc092c22e265a959dd8bf",
     # 9a8113f3b03d, a film's clock that waits for the decoder after a stop. Phone Control is the same as before.
     "6008f095c05bbb5d04a2e5152cd65720c9b4d95ff1f952143123ed88709ddf8b",
+    # cd0040204c92, which reads "device" in the list of the streaming apps. Phone Control is the same as before.
+    "e863149c35c8eccb1da81191938640d138a9bb62d8b67efc20bee0a73591234d",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

@@ -1,6 +1,22 @@
 # Lumo TV handoff
 ## December 30 closeout
 
+**Ready, not installed**: `cd0040204c92`, for `9a8113f3b03d`, with the same Web Engine `c1bcf7017a35`. Built from `00d72a98`. Only for the reference TV,
+because it has Add a Phone. New since `9a8113f3b03d`:
+
+- Bloomberg, Angel Studios, FOX One and Fox Nation can get [the number of the TV](../web/README.md) that they ask for, once `tools/device_number.py` has put it on
+  the TV. Without that they get an empty answer, as before.
+
+`lumo-streaming` and `lumo-web` changed, and Base with them, because all three read the list of the streaming apps with the same code. An older Base leaves out a line with
+`"device":true`. Everything else is byte for byte as installed. The folder of the streaming apps for the reference TV has 89 services, four of them with that word.
+Lumo Remote up to 1.9.0 refuses a list of that length, see [the phone's interface](phone-api.md). No new parts of the original are needed.
+
+In one closed guest the package started and an app of our own page opened in Lumo's own engine. The page asked for the number and got an empty text, and it got the year of the
+TV from the same script. Not shown: the real number, the four services, the list of 89 on a screen or a phone, and the TV's own browser.
+
+Without a new engine the update is `start/alone.sh root@TV update FOLDER --from INSTALLED/release.tar`, where `INSTALLED` is the folder of `9a8113f3b03d`. The way back to it,
+with the TV on, is `start/alone.sh root@TV update FOLDER/rollback --from FOLDER/release.tar`, and then the folder of the streaming apps that is there now.
+
 **On the TV and kept** since December 31, 08:15: `9a8113f3b03d`, before it `97cd415e6e64`, with the new Web Engine `c1bcf7017a35`. Built from `de41c9bb`. Only for the
 reference TV, because it has Add a Phone. Seen there:
 
