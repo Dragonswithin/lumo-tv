@@ -405,12 +405,14 @@ with. Lumo opens a service's own page for TVs in the [Web Engine](#lumo-web-engi
 honestly what it is. If a service refuses Lumo, it stays absent. Protected films need the TV's
 licensed path, which the Web Engine does not use yet.
 
-**Connecting the Web Engine to that path is in progress** and matters most for a public
-release, as the owner decided on the same day. The browser takes the way that Cast already
-uses, with the libraries that are on the TV and never in a download. The owner allowed one
-test with Google's public film, including the request for a certificate that names Lumo's
-browser. What each service answers, and what Google's terms say about a public release with
-this, is open.
+**The original's browser comes back as an extra for streaming apps,** as the owner proposed on
+the same day. Most services, among them Disney+, Prime Video, Hulu, HBO Max and Tubi, were web
+pages in that one browser. It was built for this TV with its licensed path. Google
+[requires a license agreement](https://developers.google.com/widevine/drm/overview) for any
+program that uses Widevine, and the Web Engine has none, so the Web Engine stays without
+protected films. The browser stays unchanged and closed in, only opens the services' pages, and
+is never in a download of Lumo. Nothing of it runs yet, and each service decides whether it
+accepts a changed TV. Netflix and YouTube were programs of their own.
 
 Lumo does not write its own version of any service. Each one is an extra, and the person using
 the TV decides about it on the Manage apps page with Lumo Remote.
