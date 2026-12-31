@@ -1,7 +1,9 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed** `39fe327d0157` for `9aa2726e6e5c`, with the same Web Engine `6e339987bf8d`. Built from `22a74d41`.
+**Installed and kept** `39fe327d0157` with the same Web Engine `6e339987bf8d`, December 30, 2026, 21:57 PST. Built from `22a74d41`.
+The release before it is `9aa2726e6e5c`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.2 s after the start.
+The TV first refused the update because Lumo Desktop was paused, and took it after the owner had closed it.
 Only for the reference TV, because it has Add a Phone. New since `9aa2726e6e5c`:
 
 - [Web apps from a USB drive](../web/README.md#install-an-app-from-a-usb-drive), under System, Apps, Web Apps. Base and `lumo-web` belong together for this.
@@ -13,9 +15,9 @@ Only for the reference TV, because it has Add a Phone. New since `9aa2726e6e5c`:
 Base, Player, `lumo-web` and `lumo-desktop` changed. Everything else is byte for byte as installed. In a closed guest the package opened HDMI-5,
 paired a virtual phone and played a film from USB in Player, with a pause of ten seconds, a jump and the end. Its `lumo-web`
 installed the same engine and verified it, and Input, Menu and the page Web Apps opened. A film in 4K, a film over HTTPS and Lumo Desktop did not
-run with the package. The guest started directly with the new version, so the update itself has only been checked with `release.py --plan-update`.
+run with the package. The guest started directly with the new version. The update from `9aa2726e6e5c` ran on the TV at the first try and took 81 s.
 
-**Installed and kept** `9aa2726e6e5c` with Web Engine `6e339987bf8d`, December 30, 2026, 18:32 PST. Built from `ce4c60fa`.
+**Replaced** `9aa2726e6e5c` with the same Web Engine, on the TV from 18:32 to 21:56 PST on December 30, 2026. Built from `ce4c60fa`.
 The release before it is `def49b8095b7`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.1 s after the start.
 Only for the reference TV, because it has Add a Phone. It took the place of `da87d665e288`, which was never installed.
 The owner's episode of 1920x804 with such dots, refused before, played 47 s from Jellyfin in Player with no picture left out.
@@ -39,7 +41,7 @@ New since `def49b8095b7`:
 Base, Player and Phone Control changed, and `lumo-desktop` was added. The starter differs only in shared code for very long
 answers, which it never sends. Everything else is byte for byte as installed.
 
-**Ready in `39fe327d0157`:** [web apps from a USB drive](../web/README.md#install-an-app-from-a-usb-drive), under System, Apps,
+**In `39fe327d0157`:** [web apps from a USB drive](../web/README.md#install-an-app-from-a-usb-drive), under System, Apps,
 Web Apps. Base and `lumo-web` belong together for this (`PART=web` for the second), and the engine stays. One guest start with virtual
 drives and a small app of our own refused a foreign signature, then installed, opened, updated, turned off, turned on and removed the app.
 
