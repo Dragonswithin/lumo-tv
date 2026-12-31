@@ -100,9 +100,9 @@ extern "C" fn requires_decryption() -> bool {
     true
 }
 #[unsafe(export_name = "_ZN10chromecast5media20MediaPipelineBackend20CreateAudioDecryptorERKNS0_16EncryptionSchemeEPNS_10TaskRunnerE")]
-unsafe extern "C" fn create_audio_decryptor(scheme: *const i32, _: This) -> This {
+unsafe extern "C" fn create_audio_decryptor(scheme: *const i32, runner: This) -> This {
     // SAFETY: an EncryptionScheme begins with the number of its cipher.
-    media::decryptor::create(unsafe { *scheme })
+    media::decryptor::create(unsafe { *scheme }, runner)
 }
 #[unsafe(export_name = "_ZN10chromecast5media22MediaCapabilitiesShlib22IsSupportedVideoConfigENS0_10VideoCodecENS0_12VideoProfileEi")]
 extern "C" fn plays_video(codec: i32, profile: i32, level: i32) -> bool {

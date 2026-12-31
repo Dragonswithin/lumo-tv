@@ -7,14 +7,16 @@
 //! front one can be taken. A packet that is not the front one opens with nobody's seal.
 //!
 //! The receiver brings each packet to the decoder before the next one. The older browser of
-//! `streaming/media` prepares several while it still collects, see `MOST`.
+//! `streaming/media` decrypts ahead, and `held` keeps it at about `ENOUGH`.
 use lumo_line::cast::seal::Seal;
 use std::collections::VecDeque;
 
-/// How many can wait. The receiver has one at a time, and another one means that a packet has gone
-/// somewhere else. The older browser collects up to 1 s of sound before it plays, about 47 packets of
-/// AAC, and this is five times as many. A packet that never comes to the decoder keeps the front, so
-/// the next one there is refused long before this.
+/// From so many on, the older browser is held back, see `held`: 96 packets of AAC at 48 kHz are 2 s,
+/// enough to play through a hesitation of the browser and little enough to drop at a seek.
+pub(super) const ENOUGH: usize = 96;
+/// No more than so many can wait. The receiver has one at a time, and another one means that a packet
+/// has gone somewhere else. The older browser brings no further packet while it is held back, so it
+/// only gets here if it does not keep to that.
 pub(super) const MOST: usize = if cfg!(chrome_72) { 256 } else { 1 };
 
 /// Where a packet is, how long it is and its time.
@@ -47,6 +49,10 @@ impl Waiting {
         Self {
             entries: VecDeque::new(),
         }
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
     }
 
     pub fn is_empty(&self) -> bool {
