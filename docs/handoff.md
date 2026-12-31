@@ -1,7 +1,7 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed** `b3b4855222ae` for `c7db3b347bfb`, with the new Web Engine `1f6ad788b166`. Built from `f9a02515`. Only for the reference TV,
+**On the TV and kept** since December 31, 00:39: `b3b4855222ae`, before it `c7db3b347bfb`, with the new Web Engine `1f6ad788b166`. Built from `f9a02515`. Only for the reference TV,
 because it has Add a Phone. New since `c7db3b347bfb`:
 
 - Prime Video and Tubi open from Hub in the TV's own browser, which Lumo closes in. For this the TV also needs two things that no
@@ -14,6 +14,14 @@ byte for byte as installed. In a closed guest the package started, paired a virt
 app from Hub, with the first picture after 2.5 s. Home closed it after 0.7 s. The page itself stayed black there: the test page was on
 the TV's own address, and by its rules the new `lumo-net` keeps the browser from there. So keys, a film and a page from the network have not run
 with this package. Keys and a film without protection ran in an earlier guest with the older `lumo-net`. No protected film has run.
+
+Seen on the TV with the page of each service, without an account: Prime Video had its first picture after 3.5 s and then asked for Amazon's
+own player at port 4567, which nothing serves yet. Tubi had its first picture after 3.3 s, played its opening video (720p, 24 pictures per
+second, 71 of 72 shown) and, after OK, a second one at 480p, with the keys of the remote. Changing the input ended it and Cast came back. What
+the pages look like was not seen, because nobody was at the TV and Lumo has no picture of its screen.
+
+A release with a new engine goes on with `start/alone.sh root@TV update FOLDER`, without `--from`, and then `web/install.py root@TV FOLDER
+--upgrade`. The folder `streaming` beside it has 11 links that have to come along.
 
 **Installed and kept** `c7db3b347bfb` with the same Web Engine `6e339987bf8d` and the same desktop image, December 30, 2026, 22:52 PST.
 Built from `0ceef73a`. The release before it is `39fe327d0157`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with
