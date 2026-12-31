@@ -3,6 +3,7 @@
 #include "ipc.h"
 #include <time.h>
 #include "films.h"
+#include "service.h"
 #ifdef LUMO_MEDIA_TEST
 #include "../gpu/tests/gst/fixture.h"
 #endif
@@ -166,13 +167,22 @@ static int start(int role, int online, int login) {
 #endif
                    NULL};
     if (!role) {
-        char *args[] = {"/view", application, drawing_mode(), login ? "--login" : NULL, NULL};
+        // Never both: lumo-web keeps nothing of a service's website.
+        char *more = login ? "--login" : *service ? service : NULL;
+        char *args[] = {"/view", application, drawing_mode(), more, NULL};
         CHECK(execve(args[0], args, env));
         return 90;
     }
     if (write(4, "R", 1) != 1)
         return 55;
     close(4);
+#ifndef LUMO_DESKTOP
+    // The library loads from now on, beside the view. worker.c then waits for the view itself.
+    char *early[] = {role == WEB ? HELPER "/WPEWebProcess" : HELPER "/WPENetworkProcess", NULL};
+    CHECK(execve("/worker", early, env));
+    return 58;
+#else
+    // The desktop's image still has WebKit's own programs, which need the connection first.
     int ch = accept4(3, NULL, NULL, SOCK_CLOEXEC);
     CHECK(ch);
     close(3);
@@ -191,6 +201,7 @@ static int start(int role, int online, int login) {
     CHECK(fcntl(ch, F_SETFD, 0));
     CHECK(execve("/worker", args, env));
     return 58;
+#endif
 }
 
 #ifdef LUMO_DESKTOP
@@ -411,6 +422,8 @@ static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
     if (!role) {
         args[k++] = application;
         args[k++] = drawing_mode();
+        if (*service)
+            args[k++] = service;
     }
     if (films && role != NET)
         args[k++] = films_also;
@@ -535,6 +548,10 @@ int main(int argc, char **argv) {
                 return 44;
             profile = (int)fd;
         }
+        // lumo-web looks for this name in the launcher before it opens such an app.
+        const char *site = getenv("LUMO_WEB_OPENS");
+        if (site && (!networking || channel || !service_learn(site)))
+            return 47;
         CHECK(clearenv());
         // The browser is optional. Under pressure the TV, login and input
         // loop take priority. Children inherit the score and no capability.
@@ -638,6 +655,8 @@ int main(int argc, char **argv) {
         films = 1;
         argc--;
     }
+    if (argc == 5 && !strcmp(argv[1], labels[UI]) && service_learn(argv[4]))
+        argc--;
     if (argc == 2 && !strcmp(argv[1], "http"))
         return start(NET, 1, 0);
     if (argc == 4 && (!strcmp(argv[1], "account") || !strcmp(argv[1], labels[UI]))) {

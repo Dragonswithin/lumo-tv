@@ -27,7 +27,7 @@ def refuses(reason, run):
 
 
 def check(scratch, sdk, original):
-    for name in ("sysroot", "mini", "bubble-test", "launch", "view", "relay"):
+    for name in ("sysroot", "mini", "bubble-test", "launch", "view", "relay", "worker"):
         Path(name).symlink_to(sdk / name)
     del os.environ["LUMO_WPE_PLATFORM"]
     old = set(stage.stage_browser())
@@ -58,11 +58,11 @@ def check(scratch, sdk, original):
     view.write_bytes(data + b"/wire/video")
     refuses("media experiment", lambda: wpe.verify(stage.ROOT))
 
-    # Corrupt only our own copies of the four staged files.
+    # Corrupt only our own copies of the library's four files.
     with tempfile.TemporaryDirectory(dir=scratch) as folder:
         copy = Path(folder)
         for item in wpe.FILES:
-            (stage.ROOT / item).rename(copy / item.name)
+            shutil.copy(original / item.name, copy)
         manifest = copy / "SHA256SUMS"
         shutil.copy(original / manifest.name, manifest)
         os.environ["LUMO_WPE_PLATFORM"] = folder

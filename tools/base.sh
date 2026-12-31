@@ -174,6 +174,8 @@ PY
             "$work/filter"
             cc -std=gnu11 -Wall -Wextra -Werror web/runtime/test_films.c -o "$work/films"
             "$work/films"
+            cc -std=gnu11 -Wall -Wextra -Werror web/runtime/test_service.c -o "$work/service"
+            "$work/service"
             node --check web/tv/covers.js
             node web/tv/tests/test_covers.js
             node --check web/tv/immich-login.js

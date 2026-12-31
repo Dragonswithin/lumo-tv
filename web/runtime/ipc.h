@@ -57,7 +57,7 @@ _Static_assert(UI_UID >= DESKTOP_UI_UID, "desktop accounts must follow the TV ac
 #endif
 
 static const char *paths[ROLES] = {NULL, "/run/web", "/run/net"};
-static struct sockaddr_un where(const char *path) {
+static inline struct sockaddr_un where(const char *path) {
     struct sockaddr_un a = {.sun_family = AF_UNIX};
     if (snprintf(a.sun_path, sizeof a.sun_path, "%s", path) >= (int)sizeof a.sun_path)
         _exit(107);
@@ -80,7 +80,7 @@ static void check_ipc(int fd) {
     if (kind != SOCK_SEQPACKET || peer_uid(fd) != UI_UID)
         _exit(112);
 }
-static void transfer(int chan, int *ipc, uint64_t *id, int tx) {
+static inline void transfer(int chan, int *ipc, uint64_t *id, int tx) {
     struct iovec buf = {id, sizeof *id};
     union {
         struct cmsghdr align;
