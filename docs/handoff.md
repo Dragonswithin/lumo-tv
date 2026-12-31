@@ -1,8 +1,28 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed**: `0941c4bf5fe8`, for `b3b4855222ae`, with the same Web Engine `1f6ad788b166`. Built from `aef7f6da`. Only for the reference TV,
-because it has Add a Phone. New since `b3b4855222ae`:
+**Ready, not installed**: `2f38f24bd713`, for `0941c4bf5fe8`, with the same Web Engine `1f6ad788b166`. Built from `cbf8dc7b`. Only for the reference TV,
+because it has Add a Phone. New since `0941c4bf5fe8`:
+
+- A phone gets its whole list of apps with [more than 21 of them](phone-api.md), and it can go from one streaming app straight to another.
+  Only an app that is still opening, a web app, Player and Lumo Desktop have to be left first.
+- The streaming apps get the box of keys for protected films from the TV's protected partition, which only the process for them mounts, to read.
+- Prime Video gets the TV's own Amazon server, closed in, and the program for Netflix is there. Netflix stays hidden without its own parts.
+- An entry can name its service by a number. Its address comes from the file `addresses`, which
+  [`tools/streaming_addresses.py`](../tools/streaming_addresses.py) makes for one TV. It is in no release and in no download.
+- [The launcher](../streaming/src/bin/lumo-streaming.rs) no longer closes the browser's memory for film pictures. In `0941c4bf5fe8` it does.
+
+Base, Phone Control, `lumo-net`, `lumo-start`, `lumo-update` and `lumo-streaming` changed. Everything else is byte for byte as installed, `lumo-web` too, so the
+entries for Lumo's own engine stay hidden. The folder `streaming` has 39 links. What a service has kept in `home` and `home-cobalt` stays there and
+goes on being used. Prime Video needs seven more parts of the original, through `lumo-start parts`.
+
+In one closed guest a page of our own kept its cookie, and files in both folders stayed, when the new folder came over the installed one. A phone got a
+list of 83 apps, opened one, and went from there to another, whose picture came after 5 s, with nothing left of the first. Home closed it. An earlier
+build from `a0eb4654` showed no streaming app at all, which `cbf8dc7b` corrects. No protected film, no page of a service, neither Prime Video's server
+nor Netflix has run with this package. The guest had none of the maker's signed programs.
+
+**On the TV and kept** since December 31: `0941c4bf5fe8`, before it `b3b4855222ae`, with the same Web Engine `1f6ad788b166`. Built from `aef7f6da`. Only for the
+reference TV, because it has Add a Phone. YouTube, YouTube TV, Tubi, Pluto TV and Disney+ show their own pages there. New since `b3b4855222ae`:
 
 - [Info in Player](lumo-player.md) says what a film plays as, such as 4K HDR10, with its sound and whether the server converts it.
 - Hub has [a page with all streaming apps](../base/README.md#lumo-hub-as-an-input), and "Choose for Hub" puts them on the first page or takes them away.
@@ -19,7 +39,7 @@ same Player and Hub built from `738dd495`. The package itself then started, and 
 took three keys, played a film and closed after 0.7 s. No protected film and no page of YouTube has run with it. The guest had none of the maker's
 signed programs.
 
-**On the TV and kept** since December 31, 00:39: `b3b4855222ae`, before it `c7db3b347bfb`, with the new Web Engine `1f6ad788b166`. Built from `f9a02515`. Only for the reference TV,
+**Replaced** `b3b4855222ae`, on the TV since December 31, 00:39, before it `c7db3b347bfb`, with the new Web Engine `1f6ad788b166`. Built from `f9a02515`. Only for the reference TV,
 because it has Add a Phone. New since `c7db3b347bfb`:
 
 - Prime Video and Tubi open from Hub in the TV's own browser, which Lumo closes in. For this the TV also needs two things that no

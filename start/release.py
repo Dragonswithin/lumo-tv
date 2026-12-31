@@ -70,6 +70,9 @@ PAIRING_BUILD = frozenset({
     "1d300c7e703c22511642c1304cbae40747dcc8435fa97cedd0c8f5673e7b03ce",
     # 0941c4bf5fe8, a page for the streaming apps, YouTube, and Info in Player. Phone Control is the same as before.
     "0b2c7ba66cf8db77219b543ee138e240d443d3906e845b1ff7f9967eb6ef33ae",
+    # 2f38f24bd713, more streaming apps than a phone's list could take: Base and Phone Control.
+    "9308ad42706b1d2978a5820fca3bd5e5527ce89e9042310d1796f831103b4f5b",
+    "4763459b0ed8048b00c1e4a0b4a51cf13d0840a1fe7a8fcb4398ccb6fb5d7f18",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

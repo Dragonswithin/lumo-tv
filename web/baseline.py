@@ -270,6 +270,9 @@ LICENSED_WORKERS = {
     # 0941c4bf5fe8, a page for the streaming apps, YouTube, and Info in Player.
     "0b2c7ba66cf8db77219b543ee138e240d443d3906e845b1ff7f9967eb6ef33ae":
         "0e9e7053393c20f6886aacc6e894aaa190d9936adbda3fd321e4bab5e716f404",
+    # 2f38f24bd713, a phone goes from one streaming app to another.
+    "9308ad42706b1d2978a5820fca3bd5e5527ce89e9042310d1796f831103b4f5b":
+        "58a2b1fba1255d29c92c3bb988d03e91ea51c69c6f2c49d4eb37e06e9306d0d6",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
