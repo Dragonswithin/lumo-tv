@@ -7,7 +7,11 @@
 //! as `{"id":"test","name":"Test","start":"https://a.example/tv","hosts":"a.example b.example"}`.
 //! Base shows the name and `lumo-streaming` opens the address. An app can only start at one of its
 //! hosts. What its pages load after that is free, because a service has its parts in many places. A
-//! line that isn't valid counts as absent.
+//! line that isn't valid counts as absent. Two more fields may be there:
+//!
+//! - `"browser":"lumo"` for a service that needs no licensed path and opens in Lumo's own Web
+//!   Engine, under the rules of `web::service_host`. `"original"`, the TV's own one, is the default.
+//! - `"size":"1920x1080"` for a page that is made for this size. `"1280x720"` is the default.
 //!
 //! Base starts `lumo-streaming open ID` as root with an empty environment but `MEDIA` and
 //! `PICTURES`, the numbers of two open files: the connection to the TV's player, in the form of
@@ -16,7 +20,7 @@
 //! once the first picture is on the screen. The end of the input or SIGTERM ends the app. If it
 //! has closed itself, the exit status is 0.
 use crate::json::Value;
-use crate::web::{valid_id, valid_title};
+use crate::web::{service_host, valid_id, valid_title};
 use std::fs::OpenOptions;
 use std::io::{ErrorKind, Read, Result};
 use std::os::unix::fs::OpenOptionsExt;
@@ -70,6 +74,36 @@ pub struct App {
     pub name: String,
     pub start: String,
     pub hosts: Vec<String>,
+    pub browser: Browser,
+    pub size: Size,
+}
+
+/// Which browser opens an app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Browser {
+    /// The one that the TV was made with, through `PROGRAM`.
+    #[default]
+    Original,
+    /// Lumo's Web Engine.
+    Lumo,
+}
+
+/// How large a page takes its window to be, in pixels of the page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Size {
+    /// Most pages for TVs are made for it, and the picture has less to draw.
+    #[default]
+    Hd,
+    FullHd,
+}
+
+impl Size {
+    pub fn pixels(self) -> (u32, u32) {
+        match self {
+            Self::Hd => (1280, 720),
+            Self::FullHd => (1920, 1080),
+        }
+    }
 }
 
 /// Where the original system partition is: Lumo's folder lies over it, or nothing does.
@@ -94,6 +128,8 @@ pub fn installed() -> Vec<crate::web::App> {
     } else {
         Vec::new()
     };
+    // Nothing opens the others from this list yet.
+    let is_ready = |app: &App| app.browser == Browser::Original;
     let app = |app: App| crate::web::App {
         id: app.id,
         name: app.name,
@@ -101,7 +137,7 @@ pub fn installed() -> Vec<crate::web::App> {
         online: true,
         saved_login: false,
     };
-    list.into_iter().map(app).collect()
+    list.into_iter().filter(is_ready).map(app).collect()
 }
 
 /// The apps of the list in `folder`, or none.
@@ -149,11 +185,24 @@ impl App {
                 _ => None,
             }
         };
+        // Whoever writes the list hears of a wrong word: the app is missing.
+        let browser = match take("browser").as_deref() {
+            None | Some("original") => Browser::Original,
+            Some("lumo") => Browser::Lumo,
+            Some(_) => return None,
+        };
+        let size = match take("size").as_deref() {
+            None | Some("1280x720") => Size::Hd,
+            Some("1920x1080") => Size::FullHd,
+            Some(_) => return None,
+        };
         let app = Self {
             id: take("id")?,
             name: take("name")?,
             start: take("start")?,
             hosts: take("hosts")?.split(' ').map(str::to_owned).collect(),
+            browser,
+            size,
         };
         app.is_valid().then_some(app)
     }
@@ -168,12 +217,18 @@ impl App {
         let place = rest.split(['/', '?', '#']).next().unwrap_or_default();
         let (host, port) = place.split_once(':').unwrap_or((place, "443"));
         valid_id(&self.id)
-            && valid_title(&self.name)
+            && is_name(&self.name)
             && start.bytes().all(|sign| sign.is_ascii_graphic())
             && port.parse().is_ok_and(|port: u16| port != 0)
             && self.hosts.iter().all(|host| is_host(host))
             && self.hosts.iter().any(|other| other == host)
+            && (self.browser == Browser::Original || service_host(start).is_some())
     }
+}
+
+/// Like the title of a web app, and with the signs that names of services have.
+pub fn is_name(name: &str) -> bool {
+    valid_title(&name.replace(['&', '\'', '!', ':'], "-"))
 }
 
 /// A name or an IPv4 address in small letters, never a pattern for several.
@@ -219,6 +274,30 @@ mod tests {
             assert!(TEST.contains(good), "{good}");
             assert_eq!(App::read(&TEST.replacen(good, bad, 1)), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn the_browser_and_the_size_are_optional() {
+        let with = |more: &str| {
+            let start = r#"{"id":"arts","name":"A&E: Arts!","start":"https://a.example/tv","hosts":"a.example""#;
+            App::read(&format!("{start}{more}}}"))
+        };
+        let app = with("").unwrap();
+        assert_eq!(
+            (app.browser, app.size.pixels()),
+            (Browser::Original, (1280, 720))
+        );
+        let app = with(r#","browser":"lumo","size":"1920x1080""#).unwrap();
+        assert_eq!(
+            (app.browser, app.size.pixels()),
+            (Browser::Lumo, (1920, 1080))
+        );
+        for wrong in [r#","browser":"chrome""#, r#","size":"1080p""#] {
+            assert_eq!(with(wrong), None, "{wrong}");
+        }
+        // The Web Engine takes no port, no question and no device at home.
+        let lumo = TEST.replace('}', r#","browser":"lumo"}"#);
+        assert_eq!(App::read(&lumo), None);
     }
 
     #[test]
