@@ -40,6 +40,7 @@ pub mod model;
 pub mod plan;
 pub mod releases;
 pub mod restart;
+pub mod stock;
 pub mod update;
 #[cfg(any(test, feature = "usb"))]
 pub mod usb;

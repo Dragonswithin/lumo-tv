@@ -382,6 +382,9 @@ fn clean_up(places: &Places, is_real: bool) -> Result<()> {
     cover::lift(&places.system)?;
     let running = releases::running(&places.system, &places.seen)?;
     let look = |part: &clean::Part, name: &str| {
+        for path in part.kept() {
+            println!("{name}: keeps {}", path.display());
+        }
         for path in part.list()? {
             println!("{name}: {}", path.display());
         }

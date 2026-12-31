@@ -4,10 +4,11 @@
 //! It goes by a short list of what stays, so nothing can be forgotten: whatever is not on it goes.
 //! `list` names it all first and changes nothing. The locked part of the TV has partitions of
 //! its own, which this never opens. On the data partition the calibration of this one TV stays.
+//! The files that two extras need from the original stay too, see `stock`.
 //!
 //! There is no way back from here on the TV itself, only a release on a USB drive (`lumo-first`).
 //! The caller has made sure that the first program and a whole release are in their places.
-use crate::{install, releases};
+use crate::{install, releases, stock};
 use std::fs;
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
@@ -50,6 +51,7 @@ pub fn system(place: &Path, release: &Path) -> Result<Part> {
     let release = release.strip_prefix(place).map_err(Error::other)?;
     let mut stays: Vec<_> = SYSTEM.map(PathBuf::from).into();
     stays.push(release.into());
+    stays.extend(stock::SYSTEM.iter().map(PathBuf::from));
     Ok(Part {
         place: place.into(),
         stays,
@@ -67,6 +69,7 @@ pub fn data(place: &Path, running: &Path) -> Result<Part> {
         place: place.into(),
         stays: DATA.map(PathBuf::from).into(),
     };
+    part.stays.extend(stock::DATA.iter().map(PathBuf::from));
     // Keep the library even with the System switch off. A read error
     // must stop the inventory before it can mistake an app for leftovers.
     for app in ["lumo-hub", "lumo-player"] {
@@ -86,6 +89,16 @@ pub fn empty(place: &Path) -> Part {
 }
 
 impl Part {
+    /// What is there and stays, by the names on the lists.
+    pub fn kept(&self) -> Vec<&Path> {
+        let there = |path: &&PathBuf| fs::symlink_metadata(self.place.join(path)).is_ok();
+        self.stays
+            .iter()
+            .filter(there)
+            .map(PathBuf::as_path)
+            .collect()
+    }
+
     /// All that goes: whole folders where nothing in them stays.
     pub fn list(&self) -> Result<Vec<PathBuf>> {
         let mut goes = Vec::new();
@@ -187,6 +200,68 @@ mod tests {
         assert_eq!(leftovers(), [extra.clone(), PathBuf::from("lumo-player")]);
         fs::write(running.join("bin/lumo-player"), b"present").unwrap();
         assert_eq!(leftovers(), [extra]);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_whole_stock_tree_keeps_exactly_the_parts_of_the_extras() {
+        let root = std::env::temp_dir().join(format!("lumo-stock-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (system_place, data_place) = (root.join("system"), root.join("data"));
+        let make = |place: &Path, names: &[&str]| {
+            for name in names {
+                let file = place.join(name);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, b"x").unwrap();
+            }
+        };
+        make(
+            &system_place,
+            stock::SYSTEM
+                .iter()
+                .filter(|name| **name != "chrome")
+                .copied()
+                .collect::<Vec<_>>()
+                .as_slice(),
+        );
+        make(
+            &system_place,
+            &["chrome/cast_shell", "chrome/lib/libffmpeg.so"],
+        );
+        make(
+            &system_place,
+            &[
+                "lib/libcurl.so",
+                "misc/xtask/xtask_uli.aload",
+                "oem_cast_shlib/libcast_media_1.0.so",
+                "bin/tee",
+                "lumo/r-1/bin/lumo-base",
+            ],
+        );
+        make(&data_place, stock::DATA);
+        make(
+            &data_place,
+            &["Demo/apps/viziondk.sx7.img", "chromium/cache", "netflix/a"],
+        );
+        let first = [b"\x7fELF", &MARK[..], &[7; KEY]].concat();
+        make(&system_place, &[FIRST]);
+        fs::write(system_place.join(FIRST), first).unwrap();
+        symlink("r-1", system_place.join("lumo/current")).unwrap();
+        let system = system(&system_place, &system_place.join("lumo/r-1")).unwrap();
+        let goes = [
+            "bin/tee",
+            "lib/libcurl.so",
+            "misc/xtask/xtask_uli.aload",
+            "oem_cast_shlib/libcast_media_1.0.so",
+        ];
+        assert_eq!(system.list().unwrap(), goes.map(PathBuf::from));
+        let data = data(&data_place, &system_place.join("lumo/r-1")).unwrap();
+        let goes = ["Demo/apps/viziondk.sx7.img", "chromium", "netflix"];
+        assert_eq!(data.list().unwrap(), goes.map(PathBuf::from));
+        assert_eq!(
+            data.kept(),
+            stock::DATA.iter().map(Path::new).collect::<Vec<_>>()
+        );
         fs::remove_dir_all(root).unwrap();
     }
 
