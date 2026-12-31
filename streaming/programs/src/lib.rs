@@ -16,6 +16,7 @@
 //!   the `media` of the receiver.
 //! - `about` answers what the TV is, and `utility` has a queue, a decoder for base64 and a log.
 //! - `refuse` answers no to everything else, above all to copy protection.
+//! - `crash` writes into the log where a program stopped, and leaves the rest to the program.
 //!
 //! What the launcher has to leave open: the screen helper at `frames::SCREEN`, the keys at
 //! `keys::FILE`, and for films the connection `lumo_line::cast::media::SOCKET` with the memory beside
@@ -50,6 +51,7 @@ mod shared {
 use shared::{cxx, directfb, frames, graphics, straight};
 
 mod about;
+mod crash;
 mod decoder;
 mod film;
 mod keys;

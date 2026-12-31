@@ -147,11 +147,12 @@ nothing! {
     Trid_Util_XmlParser_GetString Trid_Util_XmlParser_Release
 }
 
-/// Two texts of PlayReady: where its store is, and what it calls itself. There is no store.
+/// Two texts of PlayReady: where its store is, and what it calls itself. There is no store. Netflix's
+/// program writes both while it starts, so they are not constants, and nobody here reads them.
 #[unsafe(no_mangle)]
-static g_dstrDrmPath: [usize; 4] = [0; 4];
+static mut g_dstrDrmPath: [usize; 4] = [0; 4];
 #[unsafe(no_mangle)]
-static g_dstrReqTagPlayReadyClientVersionData: [usize; 4] = [0; 4];
+static mut g_dstrReqTagPlayReadyClientVersionData: [usize; 4] = [0; 4];
 
 /// The programs also clear memory of their own with this one.
 #[unsafe(no_mangle)]
