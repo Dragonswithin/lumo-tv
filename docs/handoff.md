@@ -1,9 +1,9 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed** `c7db3b347bfb` for `39fe327d0157`, with the same Web Engine `6e339987bf8d` and the same desktop image. Built from `0ceef73a`.
-Only for the reference TV, because it has Add a Phone. **Close Lumo Desktop before this update.** The version on the TV still refuses it
-while the desktop is open or paused. New since `39fe327d0157`:
+**Installed and kept** `c7db3b347bfb` with the same Web Engine `6e339987bf8d` and the same desktop image, December 30, 2026, 22:52 PST.
+Built from `0ceef73a`. The release before it is `39fe327d0157`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with
+1080p120 12.9 s after the start. Only for the reference TV, because it has Add a Phone. New since `39fe327d0157`:
 
 - [Web apps start faster](changes/web.md#where-the-start-of-a-web-app-goes), because the Web Engine is checked and read when Hub opens.
   To be read on the TV: "Web apps got ready ahead" and "Web app: first picture after" in the log.
@@ -15,12 +15,12 @@ while the desktop is open or paused. New since `39fe327d0157`:
 Base, `lumo-desktop`, `lumo-start`, `lumo-update` and `lumo-web` changed. Everything else is byte for byte as installed. In a closed guest the package
 opened HDMI-5, paired a virtual phone, installed and verified the same engine, and played a film from USB in Player with a pause of ten seconds,
 a jump and the end. Input, Menu and the page Web Apps opened. A small web app of our own opened from Hub, 1.8 s after OK the first time and
-0.8 s the second. The guest started directly with the new version, so the update itself has only been checked with `release.py --plan-update`.
+0.8 s the second. The guest started directly with the new version. The update from `39fe327d0157` ran on the TV at the first try and took 82 s.
 Lumo Desktop did not run with the package. In an earlier closed guest with the real desktop, an unsaved text refused the order for an update after 2.7 s, and
 a paused desktop without one was closed after 0.8 s and the TV restarted. The order came from a test program there. Not run so far: a whole
 `deploy` with a desktop open, and the order for a desktop that has left the memory, which has up to 25 seconds to come back and close.
 
-**Installed and kept** `39fe327d0157` with the same Web Engine `6e339987bf8d`, December 30, 2026, 21:57 PST. Built from `22a74d41`.
+**Replaced** `39fe327d0157` with the same Web Engine, on the TV from 21:57 to 22:50 PST on December 30, 2026. Built from `22a74d41`.
 The release before it is `9aa2726e6e5c`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.2 s after the start.
 The TV first refused the update because Lumo Desktop was paused, and took it after the owner had closed it.
 [Six 4K films](lumo-player.md#a-check-of-4k-on-the-tv) in HEVC and VP9, up to 60/s with HDR10 and 80 Mbit/s, then played from USB in Player with no picture left out.
