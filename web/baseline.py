@@ -249,6 +249,9 @@ LICENSED_WORKERS = {
     # 2bed783b341e, the pairing build. Its Base also helps a device that sends nothing.
     "856e0b7030071bc1adb73adcee799719f660edcb9ca9eb3baaa005945fe99a12":
         "0a91af776e06a729f59abbcf0036d1297a49bf4c40e89fbe8f5b55e4955645a5",
+    # def49b8095b7. Its Base can also have the graphics chip turn an upright film.
+    "8b2dcc42db2ce4f334093b0bf4dfcbbe4255e5cefbb42cd7e95e20d3508bcc37":
+        "b13ecb5b534ccfe36fdcf06148b54ccb5d337b3ea0a294da83c8c588c6723f58",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}

@@ -1,6 +1,20 @@
 # Lumo TV handoff
 ## December 30 closeout
 
+**Ready, not installed** `def49b8095b7` for `2bed783b341e`, with Web Engine `6e339987bf8d`. Built from
+`b8cf0ad7`. Only for the reference TV, because it has Set Up a Phone. The exception in `start/release.py`
+does not name its Base and Phone Control yet, because the owner has to allow the page for this build too. New since `2bed783b341e`:
+
+- HDMI-5 leaves a computer 60 s to start and answers it while the TV shows something else. Nobody has seen the second part on a TV.
+- Bluetooth mice and keyboards with descriptions that were refused, one more try for a lost link, and the reason of a failed pairing in the log.
+- Films that were filmed upright, turned by the graphics chip. Base, Player and the Web Engine's renderer belong together for this.
+- System with eight rows, and everything about phones on one page.
+- For the desktop, which is not in it: the question about unsaved work, installing it from the menu, and the phone's touchpad and keyboard.
+
+The starter, the USB updater, Hub and Cast are byte for byte as installed. One guest start with the package's own programs opened the menu
+and System, changed between HDMI-5 and Hub, and answered a phone. No faults in the kernel log. The new renderer was not run in it. It drew
+a turned film in the earlier guest of `442ba85f`, on a stand-in for the graphics chip.
+
 **Installed and kept** `2bed783b341e` with Web Engine `564b79e5e363`, December 30, 2026, 15:32 PST.
 The release before it is `0eedca2cfeaf`. The fixed fallback remains `2f4561eaaa97`. HDMI-1 came back
 at 4K60. Built from `729cd16` and the exception of `6b5c32c`. Only for the reference TV, because it has

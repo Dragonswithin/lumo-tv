@@ -432,10 +432,11 @@ loads them before any interface has an address. The kernel exchanges the whole t
 keeps the table when `lumo-net` ends, for example because **Network** is off. So they hold from the first
 start of `lumo-net` until the TV turns off.
 
-Before Base starts a relay or the search for names, the order `{"order":"users"}` to `lumo-net` has to end
-with `{"done":"users"}`. Any other answer, or none within five seconds, is a no. Then these three stay off
-and with them the desktop's online browser. The desktop itself opens without a network, for the files on the
-TV. Only root can ask, because each question loads all rules once more.
+Before the desktop starts a relay or the search for names (`desktop/src/network/keeper.rs`), the order
+`{"order":"users"}` to `lumo-net` has to end with `{"done":"users"}`. Any other answer, or none within five
+seconds, is a no. Then these three stay off and with them the desktop's online browser. The desktop itself
+opens without a network, for the files on the TV. Only root can ask, because each question loads all rules
+once more.
 
 The kernel goes by the user who has opened a socket, so a program has to change its user first. Two things
 are beyond these rules. The kernel itself tells the home that somebody listens to a group, so the desktop
