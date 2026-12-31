@@ -497,6 +497,11 @@ impl Movie {
             && !std::mem::replace(&mut self.is_announced, true)
     }
 
+    /// Whether the sender has promised pictures and none has come.
+    pub fn awaits_picture(&self) -> bool {
+        self.track == VideoTrack::Expected
+    }
+
     pub fn is_announced(&self) -> bool {
         self.is_announced
     }

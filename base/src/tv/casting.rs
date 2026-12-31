@@ -24,10 +24,15 @@
 //! An app that fails, or a phone that tries again and again, must not make the TV change to and fro.
 //! What begins within `GAP` still belongs to the same cast. If a cast comes later than that, but
 //! soon after the TV has gone back, the TV waits twice as long the next time.
+//!
+//! A film that fails, or that shows no picture for `NO_PICTURE`, gets a sentence and otherwise stays
+//! as it is, because the app can still be busy with it. Back then leads to the input before, if the
+//! TV has changed by itself. `media::CastMovie` says which films the TV hears of.
 use super::missing::CHANGE_TAKES;
 use super::{NOTICE_STAYS, OffCause, Order, Tv};
 use crate::input::Input;
 use crate::settings::cast::{SHOW_CASTS, WAKE_FOR_CASTS};
+use crate::worker::CastMovie;
 use std::time::{Duration, Instant};
 
 /// The next video of a phone can be a new start for the receiver. That took a second in the logs of
@@ -42,10 +47,19 @@ const STARTUP: Duration = Duration::from_secs(30);
 /// A healthy idle receiver can restart after a settings change. The
 /// first reply took up to ten seconds. Allow two more for supervision.
 const RESTART: Duration = Duration::from_secs(12);
+/// The slowest film that did begin on the TV took 24.4 s from the phone's request, see
+/// `docs/changes/cast-streaming.md`. This time starts a little later, with the receiver's player.
+const NO_PICTURE: Duration = Duration::from_secs(30);
+/// Somebody may look at the phone at first, and this sentence comes at a time that nobody expects.
+const EXPLAINS: Duration = Duration::from_secs(10);
 pub(super) const OFFLINE: &str = "To use Chromecast, turn on Network in Settings.";
 const RECEIVER: &str = "Chromecast could not start. Check Network and try again.";
 const MEDIA: &str = "This cast could not play. Try another video.";
 const BACK: &str = "Video failed. Try another or press Back to return.";
+const SLOW: &str = "This video is not loading. Try again or choose another input.";
+const SLOW_BACK: &str = "This video is not loading. Press Back to return.";
+/// The sentences that are wrong as soon as a film begins.
+const ABOUT_FILM: [&str; 4] = [MEDIA, BACK, SLOW, SLOW_BACK];
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct Casting {
@@ -67,12 +81,14 @@ pub(super) struct Casting {
     ready: bool,
     /// Only a failed receiver can force a return while an app is open.
     failure: Option<Instant>,
+    /// When a film that has no picture yet gets its sentence.
+    slow: Option<Instant>,
 }
 
 #[derive(Clone, Copy, Debug)]
 struct Before {
     input: Input,
-    /// Back remains available after the short notice expires.
+    /// Back remains available after the short notice expires. Also for a film that does not load.
     failed_movie: bool,
 }
 
@@ -197,25 +213,57 @@ impl Tv {
     /// The app may already be loading another movie. The media link
     /// reports Start only after that load reaches the player. A timer
     /// on failure can therefore interrupt a slow retry at any deadline.
-    pub fn cast_movie(&mut self, started: bool, now: Instant) -> Option<Order> {
+    pub fn cast_movie(&mut self, movie: CastMovie, now: Instant) -> Option<Order> {
+        self.casting.slow = None;
         if !self.may_cast() || self.asleep || self.input != Input::CAST {
             return None;
         }
-        if started {
+        match movie {
             // The media worker can report a queued Start after the
             // receiver exited. Only receiver activity cancels its timer.
-            self.clear_movie_error();
-        } else if self.casting.failure.is_none() {
-            let message = match &mut self.casting.before {
-                Some(before) if !self.casting.has_woken => {
-                    before.failed_movie = true;
-                    BACK
-                }
-                _ => MEDIA,
-            };
-            self.say_through_change(message, now);
+            CastMovie::Runs => self.clear_movie_error(),
+            CastMovie::Waits => {
+                self.clear_movie_error();
+                self.casting.slow = Some(now + NO_PICTURE);
+            }
+            // Who has read about Back can still press it.
+            CastMovie::Ended => {}
+            CastMovie::Failed if self.casting.failure.is_none() => {
+                let message = if self.offer_back() { BACK } else { MEDIA };
+                self.say_through_change(message, now);
+            }
+            CastMovie::Failed => {}
         }
         None
+    }
+
+    /// Back leads to the input before from now on, if the TV has left that by itself.
+    fn offer_back(&mut self) -> bool {
+        match &mut self.casting.before {
+            Some(before) if !self.casting.has_woken => {
+                before.failed_movie = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// When `explain_slow_cast` has something to do.
+    pub(super) fn slow_cast_at(&self) -> Option<Instant> {
+        self.casting.slow
+    }
+
+    /// Say it once that a film does not begin. A receiver that has failed has its own sentence.
+    pub(super) fn explain_slow_cast(&mut self, now: Instant) {
+        if self.casting.slow.take_if(|at| *at <= now).is_none()
+            || self.asleep
+            || self.input != Input::CAST
+            || self.casting.failure.is_some()
+        {
+            return;
+        }
+        let message = if self.offer_back() { SLOW_BACK } else { SLOW };
+        self.say_for(EXPLAINS, message, now);
     }
 
     fn clear_movie_error(&mut self) {
@@ -225,7 +273,7 @@ impl Tv {
         if self
             .notice
             .as_ref()
-            .is_some_and(|(text, _)| text == MEDIA || text == BACK)
+            .is_some_and(|(text, _)| ABOUT_FILM.contains(&text.as_str()))
         {
             self.notice = None;
         }

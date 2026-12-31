@@ -1704,6 +1704,18 @@ This cast could not play. Try another video.
 No se pudo reproducir la transmisión. Pruebe con otro video.
 Lecture impossible. Essayez une autre vidéo.
 
+Video failed. Try another or press Back to return.
+El video falló. Pruebe con otro o pulse Atrás para volver.
+Échec de la vidéo. Essayez-en une autre ou appuyez sur Retour.
+
+This video is not loading. Press Back to return.
+Este video no se carga. Pulse Atrás para volver.
+Cette vidéo ne se charge pas. Appuyez sur Retour pour revenir.
+
+This video is not loading. Try again or choose another input.
+Este video no se carga. Vuelva a intentarlo o elija otra entrada.
+Cette vidéo ne se charge pas. Réessayez ou choisissez une autre entrée.
+
 The cast is over.
 La transmisión terminó.
 La diffusion est terminée.

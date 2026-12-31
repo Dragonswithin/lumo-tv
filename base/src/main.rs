@@ -613,7 +613,7 @@ fn stay(
                 tv.receiver_ended(Instant::now());
                 None
             }
-            Ok(Event::News(News::CastMovie(started))) => tv.cast_movie(started, Instant::now()),
+            Ok(Event::News(News::CastMovie(movie))) => tv.cast_movie(movie, Instant::now()),
             Ok(Event::Hub(running)) => {
                 tv.hub_running(running, Instant::now());
                 None

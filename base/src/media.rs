@@ -42,6 +42,7 @@
 //!   H.264 stands in `lumo_line::cast::h264`, because `lumo-cast` asks that, too.
 //! - `lumo_line::cast::video::vp9` reads VP9 pictures and tracks the references in the decoder.
 //! - `turn` limits what one look may take, and names a call that never returns.
+//! - `outcome` is what the TV hears of a movie of the receiver.
 //! - `late` tells a person who asks where the packets lose their time.
 mod audio;
 mod backlog;
@@ -58,12 +59,14 @@ mod losses;
 mod movie;
 mod opening;
 mod orders;
+mod outcome;
 mod pace;
 mod packets;
 mod pictures;
 mod place;
 mod plain;
 mod planes;
+pub use outcome::CastMovie;
 pub use plain::Display;
 mod ring;
 mod sealed;
@@ -95,6 +98,7 @@ use lumo_line::cast::media::{Kind, Link, Message};
 use lumo_line::cast::seal::Opener;
 use lumo_line::cast::video::Code;
 use movie::Movie;
+use outcome::Outcome;
 use pictures::STEP;
 use std::io::{Error, ErrorKind, Result};
 use std::sync::Arc;
@@ -177,7 +181,7 @@ pub(crate) struct Player {
     /// The way of turned pictures from Player to the menu's layer.
     pub display: Option<Display>,
     cast: Option<Link>,
-    cast_event: Option<bool>,
+    outcome: Outcome,
     movie: Option<Movie>,
     /// Who sends the movie: `Input::APP` or `Input::CAST`.
     sender: Input,
@@ -215,7 +219,7 @@ impl Player {
             app_source: MovieSource::Web,
             display: None,
             cast: None,
-            cast_event: None,
+            outcome: Outcome::default(),
             movie: None,
             sender: Input::CAST,
             film: None,
@@ -251,17 +255,19 @@ impl Player {
 
     /// Only the latest outcome matters. Cast can retry H.264 in
     /// software. For the other codecs a refusal ends playback.
-    pub fn cast_event(&mut self) -> Option<bool> {
-        self.cast_event.take()
+    pub fn cast_event(&mut self) -> Option<CastMovie> {
+        let is_shown = self.sender == Input::CAST && self.input == Some(Input::CAST);
+        let movie = self.movie.as_ref().filter(|_| is_shown);
+        self.outcome.take(movie.map(Movie::awaits_picture))
     }
 
-    fn outcome(&mut self, sender: Input, started: bool) {
+    fn tell(&mut self, sender: Input, movie: CastMovie) {
         // The worker can still be on HDMI after the TV accepted a
         // retry. A refusal must supersede Start even in that interval.
         // The TV checks the selected input. A Hub page can still cover
         // that input when the TV announces a Cast failure.
         if sender == Input::CAST {
-            self.cast_event = Some(started);
+            self.outcome.set(movie);
         }
     }
 
@@ -310,7 +316,7 @@ impl Player {
         }
         if input != Some(Input::CAST) {
             self.blank = None;
-            self.cast_event = None;
+            self.outcome.leave();
         }
         if input.is_none() {
             self.stop(sound);
@@ -488,7 +494,7 @@ impl Player {
         {
             note!("media: changing visibility: {error}");
             let _ = link.send(&Message::new(movie.number, Kind::Failed, 0));
-            self.outcome(self.sender, false);
+            self.tell(self.sender, CastMovie::Failed);
             self.stop(sound);
         }
     }
@@ -651,11 +657,11 @@ impl Player {
             self.goes_on |= movie.has_rest();
             if let Err(error) = result {
                 note!("media playback: {error}");
-                self.outcome(sender, false);
+                self.tell(sender, CastMovie::Failed);
                 self.stop(sound);
                 link.send(&Message::new(id, Kind::Failed, 0))?;
             } else if matches!(result, Ok(true)) {
-                self.outcome(sender, false);
+                self.tell(sender, CastMovie::Failed);
             }
         }
         link.flush()?;
@@ -678,7 +684,7 @@ impl Player {
         sound: Option<&mut Sound>,
     ) -> Result<()> {
         note!("media: {error}");
-        self.outcome(sender, false);
+        self.tell(sender, CastMovie::Failed);
         // Before its first picture, a server can still turn the film, so Player hears the same as
         // about a code that the decoder does not know.
         let movie = self.movie.as_ref().filter(|m| m.number == number);
@@ -728,7 +734,7 @@ impl Player {
                     _ => None,
                 };
                 self.movie = Some(movie);
-                self.outcome(sender, true);
+                self.tell(sender, CastMovie::Runs);
                 return Ok(());
             }
             // A receiver can reject a picture before it can even send
@@ -744,7 +750,7 @@ impl Player {
                     if m.pts != 0 {
                         return Err(ErrorKind::InvalidData.into());
                     }
-                    self.outcome(sender, false);
+                    self.tell(sender, CastMovie::Failed);
                     self.stop(sound);
                 }
                 return Ok(());
@@ -1454,26 +1460,47 @@ mod tests {
         let failed = |number| Message::new(number, Kind::Failed, 0);
         let (mut player, mut cast, replies) = answers(6, vec![failed(6), failed(6)]);
         assert!(player.movie.is_none() && replies.is_empty());
-        assert_eq!(player.cast_event(), Some(false));
+        assert_eq!(player.cast_event(), Some(CastMovie::Failed));
         assert_eq!(player.cast_event(), None);
         for m in [Message::new(7, Kind::Start, 0), failed(6)] {
             cast.send(&m).unwrap();
         }
         player.follow(Some(Input::CAST), None);
         assert!(player.has(Input::CAST));
-        assert_eq!(player.cast_event(), Some(true));
+        assert_eq!(player.cast_event(), Some(CastMovie::Runs));
         cast.send(&Message::new(7, Kind::Stop, 0)).unwrap();
         cast.send(&failed(7)).unwrap();
         player.follow(Some(Input::CAST), None);
         assert_eq!(player.cast_event(), None);
         let (mut hidden, mut cast) = queued_on_hdmi();
         let number = hidden.movie.as_ref().unwrap().number;
-        assert_eq!(hidden.cast_event(), Some(true));
+        assert_eq!(hidden.cast_event(), Some(CastMovie::Runs));
         cast.send(&failed(number)).unwrap();
         hidden.follow(Input::hdmi(5), None);
         assert!(hidden.movie.is_none());
-        assert_eq!(hidden.cast_event(), Some(false));
+        assert_eq!(hidden.cast_event(), Some(CastMovie::Failed));
         assert_eq!(hidden.cast_event(), None);
+    }
+
+    #[test]
+    fn a_cast_waits_only_for_pictures_that_the_receiver_has_promised() {
+        let (mut film, mut cast, _) = answers(5, vec![Message::of_code(5, Code::Hevc)]);
+        assert_eq!(film.cast_event(), Some(CastMovie::Waits));
+        assert_eq!(film.cast_event(), None);
+        for (input, heard) in [
+            (Input::hdmi(5), None),
+            (Some(Input::CAST), Some(CastMovie::Waits)),
+        ] {
+            film.select(input, None);
+            film.follow(input, None);
+            assert_eq!(film.cast_event(), heard);
+        }
+        cast.send(&Message::new(5, Kind::Stop, 0)).unwrap();
+        film.follow(Some(Input::CAST), None);
+        assert_eq!(film.cast_event(), Some(CastMovie::Ended));
+        let (mut music, _, _) = answers(6, vec![]);
+        assert_eq!(music.cast_event(), Some(CastMovie::Runs));
+        assert_eq!(music.cast_event(), None);
     }
 
     #[test]
@@ -1486,34 +1513,35 @@ mod tests {
             cast.send(&Message::new(7, Kind::Start, 0)).unwrap();
             if separate {
                 player.follow(input, None);
-                assert_eq!(player.cast_event(), Some(true));
+                assert_eq!(player.cast_event(), Some(CastMovie::Runs));
             }
             cast.send(&Message::new(7, Kind::Failed, 0)).unwrap();
             player.follow(input, None);
-            assert_eq!(player.cast_event(), Some(false));
+            assert_eq!(player.cast_event(), Some(CastMovie::Failed));
             assert_eq!(player.cast_event(), None);
             assert!(player.movie.is_none());
             cast.send(&Message::new(8, Kind::Start, 0)).unwrap();
             cast.send(&Message::new(7, Kind::Failed, 0)).unwrap();
             player.follow(input, None);
-            assert_eq!(player.cast_event(), Some(true));
+            assert_eq!(player.cast_event(), Some(CastMovie::Runs));
         }
     }
 
     #[test]
     fn cast_outcome_distinguishes_a_terminal_error_from_a_fallback() {
         let (mut failed, _, _) = answers(5, vec![Message::new(5, Kind::VideoEnd, 0)]);
-        assert_eq!(failed.cast_event(), Some(false));
+        assert_eq!(failed.cast_event(), Some(CastMovie::Failed));
         assert_eq!(failed.cast_event(), None);
         let mut picture = Message::new(6, Kind::Picture, 0);
         picture.data = vec![0, 0, 1, 9];
         let (mut fallback, _, answer) =
             answers(6, vec![Message::of_shape(6, [1080, 1920]), picture]);
         assert_eq!(answer, [(6, Kind::VideoRefused)]);
-        assert_eq!(fallback.cast_event(), Some(true));
-        fallback.outcome(Input::APP, false);
+        // The player has not decoded anything yet.
+        assert_eq!(fallback.cast_event(), Some(CastMovie::Waits));
+        fallback.tell(Input::APP, CastMovie::Failed);
         assert_eq!(fallback.cast_event(), None);
-        fallback.outcome(Input::CAST, false);
+        fallback.tell(Input::CAST, CastMovie::Failed);
         fallback.select(Input::hdmi(5), None);
         assert_eq!(fallback.cast_event(), None);
     }
@@ -1640,7 +1668,7 @@ mod tests {
             let kinds: Vec<_> = std::iter::from_fn(|| sender.take().unwrap()).collect();
             assert!(matches!(kinds.as_slice(), [m] if m.kind == Kind::VideoRefused));
             assert!(player.frame(Instant::now()).is_none() && player.movie.is_some());
-            assert_eq!(player.cast_event(), Some(false), "{code:?}");
+            assert_eq!(player.cast_event(), Some(CastMovie::Failed), "{code:?}");
             player.follow(Some(Input::CAST), None);
             assert_eq!(player.cast_event(), None);
         }

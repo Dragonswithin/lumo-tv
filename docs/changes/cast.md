@@ -1155,6 +1155,42 @@ were verified afterwards. Selection times include the wait for
 a status reply. The focus flag cannot identify the words on
 the panel.
 
+## A film that never begins
+
+A film could stay black for as long as nobody touched the TV. The
+app was waiting for its server, and nothing had failed. Now the TV
+says after 30 s that the video is not loading. If it had changed to
+Chromecast by itself, the sentence offers Back, and Back works as it
+does after a failed title. If somebody chose Chromecast, or the cast
+turned the TV on, it says to try again or choose another input. The
+film is left alone. Its first picture removes the sentence and the
+offer, and each new try has 30 s of its own.
+
+The slowest film that did begin on the TV took
+[24.43 s](cast-streaming.md) from the phone's request. The 30 s start
+a little later, when the receiver opens its player.
+
+Base counts only a film whose pictures the receiver has announced.
+Music has no such message, and photos have no film at all, so neither
+gets the sentence. These two cases stay silent as well:
+
+- The app turns a video down before it opens its player.
+- A film stops after its first picture.
+
+One guest start on December 30, 2026 used Base with this change on
+`def49b8095b7`, and a made-up receiver that sent no picture or sound.
+
+| Made-up cast | Result |
+| --- | --- |
+| Music, 40 s | No sentence |
+| Film from HDMI-5 | Sentence at 30.8 s, gone within 15 s, Chromecast stayed |
+| Back after that | HDMI-5 with its 1080p120 picture in 3.6 s |
+| Film with Chromecast chosen by hand | Other sentence at 30.4 s, Back changed nothing |
+
+The times include up to a second for each look into the guest. The
+film that begins late was checked on the host only. No real cast has
+shown the sentence, and it is not on the TV yet.
+
 ## Audio after closely spaced jumps
 
 A file can start the sound at a key picture several seconds before

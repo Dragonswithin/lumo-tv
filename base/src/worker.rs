@@ -30,7 +30,7 @@ use crate::format::{Formats, Heard};
 use crate::input::Input;
 use crate::look::Looks;
 use crate::media::Player;
-pub use crate::media::{Display, MovieSource, report_media_delay};
+pub use crate::media::{CastMovie, Display, MovieSource, report_media_delay};
 use crate::note;
 use crate::picture::{Picture, Sockets};
 use crate::pulse::Pulse;
@@ -112,9 +112,9 @@ pub enum News {
     /// Whether the TV's own decoder takes the movies of the Cast receiver. Otherwise the main
     /// processor has to decode them.
     Movies(bool),
-    /// A new Cast stream (possibly in the background), or a terminal
-    /// media failure on the selected input.
-    CastMovie(bool),
+    /// A new Cast stream (possibly in the background), one that still has no picture, or a
+    /// terminal media failure on the selected input.
+    CastMovie(CastMovie),
     /// Whether the noise filter rests, because a movie needs its memory.
     FilterRests(bool),
     /// The chips still answer, see `ALIVE`.
@@ -399,8 +399,8 @@ fn work(
             film = !film;
             news(News::Film(film));
         }
-        if let Some(started) = player.cast_event() {
-            news(News::CastMovie(started));
+        if let Some(movie) = player.cast_event() {
+            news(News::CastMovie(movie));
         }
         if player.has_decoder() != takes_movies {
             takes_movies = !takes_movies;

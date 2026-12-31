@@ -841,6 +841,7 @@ impl Tv {
         self.cover_hub();
         // Everything after this has to know the input.
         let order = self.end_choice(now).or_else(|| self.leave_visit(now));
+        self.explain_slow_cast(now);
         self.expire_library_jobs(now);
         self.follow_sound_bar(now);
         self.follow_players(now);
@@ -960,6 +961,7 @@ impl Tv {
             self.timers.next(&self.settings),
             (self.film_active() != self.film.is_shown).then(Instant::now),
             self.visit_ends(),
+            self.slow_cast_at(),
             self.next_minute(),
             #[cfg(feature = "bluetooth-setup")]
             self.setup_deadline(),
