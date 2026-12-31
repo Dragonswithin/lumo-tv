@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The maker's `libplayready2tee.so` and the calls of it that start and end PlayReady.
+//! The maker's `libplayready2tee.so` and the calls of it that start and end PlayReady, and, with
+//! `Reader`, the two that open pictures.
 //!
 //! What they are, their order and their sizes were read from the calls of the TV's Netflix program,
 //! see `docs/netflix-extra.md` in `lumo-tv-vizio`. An answer below zero is a failure.
@@ -21,6 +22,51 @@ const REVOCATIONS: usize = 30720;
 
 pub type Credential = unsafe extern "C" fn(u32, *mut u8, *mut u32, u32) -> i32;
 
+/// The bytes of the block whose first word is `KIND`, and of the counter block, as the program
+/// has them. Nobody here reads what the library leaves in them.
+const BLOCK: usize = 0x43c;
+const COUNTER: usize = 24;
+/// The word that the program passes. What it means is not known.
+const KIND: u32 = 30;
+
+/// The two calls that open the pictures of an order. Both answer below zero for a failure.
+pub struct Reader {
+    /// The context of the key with this name, which a licence has brought into this process.
+    pub query: unsafe extern "C" fn(*mut *mut c_void, *const u8, u32) -> i32,
+    /// Open in place what the list at `*list` has next, with that context. It has no output.
+    pub decrypt: unsafe extern "C" fn(*mut c_void, *mut u8, *const u32, *mut u32, u32) -> i32,
+}
+
+impl Reader {
+    /// Have the next order of the list at `list` opened with the key of `name`. The answer is 0 or
+    /// the library's number for what went wrong.
+    ///
+    /// # Safety
+    /// The fields are the maker's functions or keep their contract, PlayReady is started, and
+    /// `list` came from whoever owns that memory.
+    pub unsafe fn open(&self, list: u32, name: &[u8]) -> u32 {
+        /// What a key without a context answers.
+        const NO_CONTEXT: u32 = 0x8000_4005;
+        let mut context = std::ptr::null_mut();
+        // SAFETY: the name has so many bytes.
+        let result = unsafe { (self.query)(&mut context, name.as_ptr(), name.len() as u32) };
+        if result < 0 {
+            return result as u32;
+        }
+        if context.is_null() {
+            return NO_CONTEXT;
+        }
+        // Zeros, and aligned for anything.
+        let mut counter = [0u64; COUNTER / 8];
+        let mut block = [0u32; BLOCK / 4];
+        block[0] = KIND;
+        let counter = counter.as_mut_ptr().cast();
+        // SAFETY: the blocks have the sizes of the program's, and live until the call returns.
+        let result = unsafe { (self.decrypt)(context, counter, &list, block.as_mut_ptr(), 0) };
+        result.min(0) as u32
+    }
+}
+
 /// The functions by the maker's names.
 pub struct Maker {
     pub register: unsafe extern "C" fn(Credential),
@@ -32,6 +78,7 @@ pub struct Maker {
     pub platform_uninitialize: unsafe extern "C" fn() -> i32,
     /// `g_dstrDrmPath`: the folder that has the library's `keyfile.dat`.
     pub folder: *mut Text,
+    library: *mut c_void,
 }
 
 impl Maker {
@@ -47,15 +94,7 @@ impl Maker {
             };
             return Err(Error::other(why.unwrap_or("no library".into())));
         }
-        let find = |name: &str| {
-            let name = CString::new(name)?;
-            // SAFETY: the library stays open.
-            let found = unsafe { libc::dlsym(library, name.as_ptr().cast::<c_char>()) };
-            if found.is_null() {
-                return Err(Error::other(format!("the library has no {name:?}")));
-            }
-            Ok(found)
-        };
+        let find = |name: &str| find(library, name);
         macro_rules! function {
             ($name:literal) => {
                 // SAFETY: the function of this name takes and answers what its field says.
@@ -70,7 +109,22 @@ impl Maker {
             uninitialize: function!("Drm_Uninitialize"),
             platform_uninitialize: function!("Drm_Platform_Uninitialize"),
             folder: find("g_dstrDrmPath")?.cast(),
+            library,
         })
+    }
+
+    /// The calls that open pictures, of the same library.
+    pub fn reader(&self) -> Result<Reader> {
+        // SAFETY: the functions of these names take and answer what the fields say.
+        unsafe {
+            Ok(Reader {
+                query: std::mem::transmute_copy(&find(
+                    self.library,
+                    "Drm_Reader_QueryDecryptContext",
+                )?),
+                decrypt: std::mem::transmute_copy(&find(self.library, "Drm_Reader_DecryptOpaque")?),
+            })
+        }
     }
 
     /// Start PlayReady with its files in `folder`, which ends with a slash, and end it again.
@@ -83,6 +137,21 @@ impl Maker {
         folder: &str,
         credential: Credential,
         say: &mut dyn FnMut(&str, i32),
+    ) -> bool {
+        // SAFETY: as this function's.
+        unsafe { self.run(folder, credential, say, &mut || {}) }
+    }
+
+    /// As `start_and_end`, and call `work` in between if the start went well.
+    ///
+    /// # Safety
+    /// As `start_and_end`.
+    pub unsafe fn run(
+        &self,
+        folder: &str,
+        credential: Credential,
+        say: &mut dyn FnMut(&str, i32),
+        work: &mut dyn FnMut(),
     ) -> bool {
         let letters: Vec<u16> = folder.encode_utf16().chain([0]).collect();
         let store: Vec<u16> = format!("{folder}drmstore")
@@ -118,6 +187,9 @@ impl Maker {
                 let result = (self.revocations)(context, list, REVOCATIONS as u32);
                 say("revocation buffer", result);
                 good &= result >= 0;
+                if good {
+                    work();
+                }
                 (self.uninitialize)(context);
                 say("uninitialize", 0);
             }
@@ -126,6 +198,17 @@ impl Maker {
             good && result >= 0
         }
     }
+}
+
+/// `name` in the open library.
+fn find(library: *mut c_void, name: &str) -> Result<*mut c_void> {
+    let name = CString::new(name)?;
+    // SAFETY: the library stays open.
+    let found = unsafe { libc::dlsym(library, name.as_ptr().cast::<c_char>()) };
+    if found.is_null() {
+        return Err(Error::other(format!("the library has no {name:?}")));
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -194,6 +277,7 @@ mod tests {
             uninitialize,
             platform_uninitialize: end,
             folder: &raw mut folder,
+            library: std::ptr::null_mut(),
         };
         let mut said = Vec::new();
         // SAFETY: the functions above keep the contract.

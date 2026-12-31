@@ -14,10 +14,14 @@
 //! picture into the queue of the decoder and its seal into a list for the sealed part. Then it asks
 //! `lumo-cast-seal` with an `Opener` to have everything in that list opened, and only what is open
 //! goes on to the decoder.
+mod named;
+
 use super::memory::MEMORY;
 use std::fmt;
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+
+pub use named::{LONGEST_NAME, OpenNamed};
 
 /// The number of the receiver's connection to `lumo-cast-seal`, after the memory for the pictures.
 pub const SOCKET: i32 = MEMORY + 1;
@@ -333,10 +337,13 @@ impl Opener {
 
     /// Only when no other question is on its way.
     pub fn ask(&mut self, question: Open) -> Result<()> {
+        self.send(&question.to_bytes())
+    }
+
+    fn send(&mut self, bytes: &[u8]) -> Result<()> {
         if self.is_asking {
             return Err(ErrorKind::WouldBlock.into());
         }
-        let bytes = question.to_bytes();
         let flags = libc::MSG_NOSIGNAL | libc::MSG_DONTWAIT;
         // SAFETY: the kernel only reads the bytes.
         let sent = unsafe {
