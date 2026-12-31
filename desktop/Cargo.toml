@@ -12,7 +12,7 @@ default = ["inside", "install"]
 # the image. The program for the TV is built without it and needs no shared library.
 inside = []
 # The program for the TV. The helper in the image needs neither the signature nor the drive.
-install = ["dep:lumo-first", "dep:lumo-start", "dep:ring"]
+install = ["dep:lumo-first", "dep:lumo-start", "dep:ring", "dep:serde_json"]
 # Private loopback fixtures of the relay's tests. No program for the TV has them.
 relay-fixture = []
 dns-fixture = ["relay-fixture"]
@@ -33,6 +33,7 @@ lumo-line = { path = "../line", features = ["typing"] }
 lumo-start = { path = "../start", optional = true }
 lumo-net = { path = "../net" }
 ring = { version = "0.17", default-features = false, optional = true }
+serde_json = { version = "1", optional = true }
 
 [profile.release]
 lto = true

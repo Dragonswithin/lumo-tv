@@ -745,8 +745,8 @@ Lumo across a restart.
 ### AI control for every Lumo app
 
 [Phone Control](assistants.md) serves MCP on its existing encrypted
-connection. [Hub](../hub/src/mcp.rs), [Web Engine](../web/src/mcp.rs)
-and [Player](../player/src/mcp.rs) have local tools. The emulator and
+connection. [Hub](../hub/src/mcp.rs), [Web Engine](../web/src/mcp.rs),
+[Desktop](desktop.md#for-assistants) and [Player](../player/src/mcp.rs) have local tools. The emulator and
 Lumo CLI have their own servers. A PC using the remote API has a
 different pairing from an assistant using the TV's MCP service.
 The version-aware connection between them remains open. The design

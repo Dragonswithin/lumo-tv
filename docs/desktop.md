@@ -180,6 +180,31 @@ PIN, both ask for it, like a factory reset.
 
 Phones and assistants have no order for any of this.
 
+## For assistants
+
+`lumo-desktop mcp` answers an AI assistant over standard input and output, like
+[`lumo-web mcp`](../web/README.md#read-only-mcp). It opens no port, changes nothing
+and ends with its client. [`mcp`](../desktop/src/mcp.rs) has three tools:
+
+| Tool | Answer |
+| --- | --- |
+| `desktop_status` | Installed or not and what is wrong with it, the version, free space, and whether the desktop is closed, open or paused, or a job from the menu is running |
+| `desktop_verify` | Whether every byte of the image is right. It reads the whole image, about 200 MB |
+| `desktop_health` | Memory of the TV and of an open desktop, and whether a repair of the files has failed. Start times and crashes are `null`, because nothing keeps them yet |
+
+No answer has window titles, file names, addresses or typed text. The version is
+the beginning of the image's SHA-256. The tools take no lock, so nobody has to
+wait for an assistant to open the desktop.
+
+- **On the TV** the command is `/system/bin/lumo-desktop mcp`, as root over SSH.
+- **On a computer** `lumo-desktop mcp --review /absolute/folder` checks an image
+  before it goes to a TV. The folder has a `lumo-desktop.bin` or is a copy of an
+  installed desktop. It belongs to the person who asks, like the one above it, and
+  nobody else can write there. Only the TV has the key, so this can't check the
+  signature. What needs a running TV is `null`.
+
+Tools that change something come later, with a plan and a confirmation.
+
 ## One visit
 
 | Step | What happens | What the person sees |
@@ -324,9 +349,8 @@ program in its place.
 3. A question when Lumo Player or a web app needs the memory of a paused desktop.
 4. The address field and the buttons of the browser's window.
 5. The browser on the open web.
-6. Sound through Base, settings, and a small MCP server for assistants. Reading
-   is separate from changing. It shows no typed text, window titles or file
-   contents, and it can't install, remove or allow the Internet.
+6. Sound through Base, settings, and tools with which [an assistant](#for-assistants)
+   can change something. They can't install, remove or allow the Internet.
 7. The image recipe in this repository, one package and then the TV.
 
 ## Checked so far

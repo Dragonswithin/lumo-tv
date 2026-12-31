@@ -166,6 +166,8 @@ impl Lines {
 mod tests {
     use super::*;
 
+    const NONE: [u64; 0] = [];
+
     /// One tab, with the Internet allowed and a network that works.
     fn ready() -> (Lines, Instant) {
         let now = Instant::now();
@@ -201,7 +203,7 @@ mod tests {
         lines.network(true, now);
         // `lumo-net` gets one question at a time.
         assert!(!lines.ask(now + RETRY));
-        assert_eq!(lines.answered(true, now), []);
+        assert_eq!(lines.answered(true, now), NONE);
         assert!(!lines.ask(now));
         assert!(lines.ask(now + SETTLE));
         assert_eq!(lines.answered(true, now + SETTLE), [1]);
@@ -218,7 +220,7 @@ mod tests {
         assert_eq!(lines.answered(true, now), [1]);
         assert!(lines.ask(now));
         lines.close(2);
-        assert_eq!(lines.answered(true, now), []);
+        assert_eq!(lines.answered(true, now), NONE);
         assert!(!lines.ask(now));
     }
 
@@ -226,11 +228,11 @@ mod tests {
     fn after_a_no_everybody_is_offline_until_the_next_try() {
         let (mut lines, now) = ready();
         assert!(lines.ask(now));
-        assert_eq!(lines.answered(false, now), []);
+        assert_eq!(lines.answered(false, now), NONE);
         assert!(lines.refuses(1, now) && !lines.ask(now));
         assert_eq!(lines.due(), Some(now + RETRY));
         assert!(!lines.refuses(1, now + RETRY) && lines.ask(now + RETRY));
-        assert_eq!(lines.answered(false, now), []);
+        assert_eq!(lines.answered(false, now), NONE);
         // A new network can have another answer at once.
         lines.network(true, now);
         assert!(lines.ask(now + SETTLE));
@@ -251,7 +253,7 @@ mod tests {
         assert!(lines.ask(now + RETRY));
         // Permission taken away while `lumo-net` was still thinking.
         lines.allow(false, now);
-        assert_eq!(lines.answered(true, now + RETRY), []);
+        assert_eq!(lines.answered(true, now + RETRY), NONE);
         assert!(!lines.wanted() && lines.refuses(1, now + RETRY));
         lines.allow(true, now);
         assert!(lines.ask(now));

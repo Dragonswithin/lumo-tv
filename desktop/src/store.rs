@@ -10,7 +10,7 @@
 //!
 //! Opening compares owner, size and stamp. It doesn't read 200 MB each time. The full
 //! check belongs to `install`. `Store` holds a lock on the folder while it lives.
-//! The lock ends with the process, also after a crash.
+//! The lock ends with the process, also after a crash. `look` reads without it.
 use crate::trouble::Trouble;
 pub use lumo_line::desktop::FOLDER;
 use lumo_line::desktop::STAMP;
@@ -73,23 +73,30 @@ pub(crate) fn own(m: &Metadata) -> bool {
     m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o022 == 0
 }
 
+/// The folder and the one above it are there and are ours.
+fn ours(folder: &Path) -> Result<(), Trouble> {
+    let parent = folder.parent().ok_or(Trouble::WrongStamp)?;
+    for path in [parent, folder] {
+        match path.symlink_metadata() {
+            Ok(m) if m.is_dir() && own(&m) => {}
+            Ok(_) => return Err(Trouble::WrongStamp),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Err(Trouble::NotInstalled),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 pub struct Store {
     folder: PathBuf,
-    _lease: File,
+    /// None only within `look`.
+    _lease: Option<File>,
 }
 
 impl Store {
     pub fn open(folder: &Path) -> Result<Self, Trouble> {
-        let parent = folder.parent().ok_or(Trouble::WrongStamp)?;
-        for path in [parent, folder] {
-            match path.symlink_metadata() {
-                Ok(m) if m.is_dir() && own(&m) => {}
-                Ok(_) => return Err(Trouble::WrongStamp),
-                Err(e) if e.kind() == ErrorKind::NotFound => return Err(Trouble::NotInstalled),
-                Err(e) => return Err(e.into()),
-            }
-        }
+        ours(folder)?;
         let lease = File::options()
             .read(true)
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
@@ -100,8 +107,21 @@ impl Store {
         }
         Ok(Self {
             folder: folder.to_owned(),
-            _lease: lease,
+            _lease: Some(lease),
         })
+    }
+
+    /// The stamp and its image, or why that can't open. This has no lock, so it works beside an
+    /// open desktop and never keeps one from opening. An installation can change both meanwhile.
+    pub fn look(folder: &Path) -> Result<(Stamp, Result<File, Trouble>), Trouble> {
+        ours(folder)?;
+        let store = Self {
+            folder: folder.to_owned(),
+            _lease: None,
+        };
+        let stamp = store.stamp(STAMP)?.ok_or(Trouble::NotInstalled)?;
+        let image = store.image_of(&stamp);
+        Ok((stamp, image))
     }
 
     pub fn folder(&self) -> &Path {

@@ -7,6 +7,8 @@
 //! (`store`), Home (`home`), memory, mounts (`place`), the session. A step that fails is
 //! reported to Base as `News::Ended` with the reason in its `Trouble`.
 //!
+//! `mcp` answers an assistant and changes nothing.
+//!
 //! The other words are a `Job` each: `check` and `repair` for a damaged Home (`repair`),
 //! `install` from a USB drive (`install`) and three ways to delete (`store`). They answer with
 //! their exit status, and go on if Base ends. An image that is new from an update has to show
@@ -15,7 +17,7 @@ use lumo_desktop::session::{self, BROWSER_SESSION_MIB, Folders, PRESSURE_MIB, Se
 use lumo_desktop::stages;
 use lumo_desktop::store::{FOLDER, INTERFACE, Store};
 use lumo_desktop::visit::{self, News};
-use lumo_desktop::{Trouble, browser, home, install, place::Place, repair};
+use lumo_desktop::{Trouble, browser, home, install, mcp, place::Place, repair};
 use lumo_line::desktop::{Job, Outcome};
 use std::io::{self, Error, Result, Write};
 use std::os::fd::AsFd;
@@ -26,6 +28,7 @@ use std::process::ExitCode;
 /// What the workspace of a session may use, without its tabs. A desktop that opens with
 /// less would have to close again at the first pause.
 const WORKSPACE_MIB: u32 = BROWSER_SESSION_MIB - 256;
+const NEEDED: u64 = ((PRESSURE_MIB + WORKSPACE_MIB) as u64) << 20;
 
 /// The first process of the desktop. It starts the programs, waits up to 40 seconds for
 /// the window manager and then runs the helper on the channel. For **Sharper text** it
@@ -66,7 +69,9 @@ const USAGE: &str = "lumo-desktop version\n\
     lumo-desktop install        install or update Desktop from a USB drive\n\
     lumo-desktop remove         remove Desktop and keep its files\n\
     lumo-desktop delete-files   delete the files of Desktop and keep Desktop\n\
-    lumo-desktop remove-all     delete both";
+    lumo-desktop remove-all     delete both\n\
+    lumo-desktop mcp            answer an assistant on standard input, change nothing\n\
+    lumo-desktop mcp --review FOLDER   the same for a desktop in a folder on a computer";
 
 fn main() -> ExitCode {
     if let Err(error) = session::supervise().and_then(|()| browser::supervise()) {
@@ -90,6 +95,9 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        ["mcp"] if cfg!(target_arch = "arm") => assist(Ok(mcp::Scope::tv(NEEDED))),
+        ["mcp"] => assist(Err(Error::other("on a computer, use mcp --review FOLDER."))),
+        ["mcp", "--review", folder] => assist(mcp::Scope::review(Path::new(folder))),
         [word] if let Some(job) = Job::from_word(word) => answer(job),
         _ => {
             eprintln!("{USAGE}");
@@ -133,6 +141,17 @@ fn open(owner: &UnixStream, wishes: &[&str]) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+/// The questions of an assistant, until it goes away.
+fn assist(scope: Result<mcp::Scope>) -> ExitCode {
+    match scope.and_then(|scope| mcp::serve(&scope, io::stdin().lock(), io::stdout().lock())) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("Lumo Desktop: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -212,8 +231,7 @@ fn show(
     shown: &mut bool,
 ) -> std::result::Result<(), Trouble> {
     let image = store.image()?;
-    let needed = u64::from(PRESSURE_MIB + WORKSPACE_MIB) << 20;
-    if session::memory_sample().is_none_or(|sample| sample.available < needed) {
+    if session::memory_sample().is_none_or(|sample| sample.available < NEEDED) {
         return Err(Trouble::NoMemory);
     }
     let home = home::open(store.folder())?;

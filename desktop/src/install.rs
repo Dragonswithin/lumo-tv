@@ -21,7 +21,7 @@ use std::io::{ErrorKind, Read, Result, Write};
 use std::path::Path;
 
 mod drive;
-mod package;
+pub(crate) mod package;
 
 /// One piece in memory.
 const PIECE: usize = 1 << 20;
@@ -132,7 +132,7 @@ fn fill(
 }
 
 /// The SHA-256 of exactly `bytes` bytes, which also go to `keep`.
-fn hash(
+pub(crate) fn hash(
     mut file: impl Read,
     bytes: u64,
     mut keep: impl FnMut(&[u8]) -> Result<()>,
