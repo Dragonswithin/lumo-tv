@@ -6,6 +6,8 @@
 //! `CreateAudioDecryptor` first, see chromecast/public/media/media_pipeline_backend.h, and then comes to
 //! the decoder without its seal, as if it was clear by now. Without that function, the receiver would
 //! ask the sealed part of the chip for clear sound in ordinary memory, which nobody here gives out.
+//! The older browser of `streaming/media` (Chrome 72) does say in the description that the sound is
+//! encrypted, and brings its packets through the same object, see `audio::Audio::open`.
 //!
 //! The object records whether the packet is clear or has a `Seal` and lets it go on as it is. The
 //! receiver brings it to the decoder within the same task, at the same address. There `take` finds the

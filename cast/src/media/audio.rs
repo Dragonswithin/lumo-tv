@@ -7,11 +7,11 @@
 //! frames that it cannot decode go on untouched, and `lumo_line::cast::sound` reads their heads. The
 //! same happens to the AAC of films, which costs the receiver too much, see `Session::by_itself`.
 //! Of a protected film, only the TV's decoder can play the sound. The receiver does not say here that
-//! it is one, see `decryptor`.
+//! it is one; the older browser of `streaming/media` does. The seals of both come through `decryptor`.
 //!
 //! `Plain` turns samples of every form into pairs of signed 16-bit ones at 48 kHz, as on the HDMI
 //! path. `Rate` changes the rate, and `Peaks` makes room for more channels than two.
-use super::{Bytes, peaks::Peaks, rate::Rate};
+use super::{Bytes, peaks::Peaks, protected, rate::Rate};
 use lumo_line::cast::sound::{Code, SEALED_DOLBY};
 use std::f32::consts::FRAC_1_SQRT_2 as HALF_POWER;
 use std::ops::RangeInclusive;
@@ -143,7 +143,18 @@ impl Audio {
     /// The receiver can decode AAC in stereo as well. In a 4K film with 60 pictures per second that took
     /// it a quarter to a half of a processor, so it does so only if `by_itself` says it has to, or
     /// if the `description` in the file names a kind that the TV does not take.
+    ///
+    /// The older browser describes the sound of a protected film as encrypted and still brings every
+    /// packet through `decryptor`. The newer one of the receiver describes it as clear.
     pub fn open(c: &Config, description: &[u8], by_itself: bool) -> Option<Self> {
+        let opens_sealed = cfg!(chrome_72) && protected::licensed(c.encryption);
+        Self::choose(c, description, by_itself, opens_sealed)
+    }
+
+    /// `opens_sealed` is whether frames that are encrypted the way `c` says can be opened.
+    fn choose(c: &Config, description: &[u8], by_itself: bool, opens_sealed: bool) -> Option<Self> {
+        // Nobody else can decode encrypted frames, whatever `by_itself` says.
+        let by_itself = by_itself && c.encryption == 0;
         let is_for_the_tv = match (c.codec, c.channels) {
             (PCM, _) => return Plain::open(c).map(Self::Plain),
             (AAC, 2) => FILMS.contains(&c.rate) && is_usual_aac(description) && !by_itself,
@@ -157,7 +168,8 @@ impl Audio {
             DOLBY_DIGITAL_PLUS => is_usual.then_some(Code::DolbyDigitalPlus),
             _ => None,
         };
-        (is_for_the_tv && c.encryption == 0).then_some(Self::Frames(code))
+        let is_taken = c.encryption == 0 || (opens_sealed && code.is_some());
+        (is_for_the_tv && is_taken).then_some(Self::Frames(code))
     }
 
     /// Whose work it is, for the log.
@@ -541,6 +553,24 @@ mod tests {
         ] {
             assert!(Audio::open(&c, &[], false).is_none());
         }
+    }
+    #[test]
+    fn encrypted_frames_are_only_taken_where_they_can_be_opened() {
+        let takes = |codec, rate, by_itself, opens_sealed| {
+            let c = Config {
+                codec,
+                rate,
+                encryption: 1,
+                ..config()
+            };
+            Audio::choose(&c, &[], by_itself, opens_sealed).is_some()
+        };
+        assert!(takes(AAC, 48_000, false, true));
+        assert!(takes(AAC, 48_000, true, true));
+        assert!(!takes(AAC, 48_000, false, false));
+        // Without a code for the head of an encrypted frame, the base could not read it.
+        assert!(!takes(DOLBY_DIGITAL_PLUS, 44_100, false, true));
+        assert!(!takes(PCM, 48_000, false, true));
     }
     #[test]
     fn what_the_receiver_cannot_decode_and_the_aac_of_films_go_to_the_tv() {
