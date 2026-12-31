@@ -372,6 +372,10 @@ program in its place.
 
 ## What comes next
 
+The owner tried the first installed version on December 30, 2026: a little slow, but the basics
+work, and a page can be opened when the computer is down. That is enough for now. The rest of
+this list waits until the owner needs it.
+
 1. An image with the helper for typing on a phone. It has interface number 2, and
    an image with number 1 doesn't open any more.
 2. Installing from a download. Desktop must stay out of Base's table of programs,
