@@ -23,12 +23,12 @@ use std::ffi::{CStr, c_char, c_int};
 use std::fmt::Arguments;
 use std::fs::File;
 use std::io::{Error, Result, Write};
-use std::os::fd::{AsRawFd, BorrowedFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 
-/// Where `serve` finds its two sockets, as `streaming/src/prseal.rs` puts them there.
-pub const BASE: i32 = 3;
-pub const PROGRAM: i32 = 4;
+/// Where `serve` finds its two sockets when it starts, as `streaming/src/prseal.rs` puts them there.
+const BASE: i32 = 0;
+const PROGRAM: i32 = 2;
 
 /// The word that asks for this, and the name of the process.
 const WORD: &CStr = c"playready";
@@ -113,6 +113,11 @@ fn run(library: &CStr, is_check: bool) -> Result<bool> {
         libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
         libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0);
     }
+    // Before `quiet` takes their places away.
+    let sockets = match is_check {
+        true => None,
+        false => Some([above(BASE)?, above(PROGRAM)?]),
+    };
     quiet()?;
     credential::set(Folders {
         own: DRM.into(),
@@ -131,14 +136,12 @@ fn run(library: &CStr, is_check: bool) -> Result<bool> {
             say(format_args!("{step}: {:#010x}", result as u32));
         };
         maker.run(DRM, credential::get_or_set, &mut told, &mut |state| {
-            let Some((calls, reader)) = &serving else {
+            let (Some((calls, reader)), Some([base, program])) = (&serving, &sockets) else {
                 return;
             };
             let log = |line: &str| say(format_args!("{line}"));
             let mut licences = Licences::new(calls, state, &log);
-            // SAFETY: the launcher put the two sockets there, and they stay open.
-            let [base, program] = [BASE, PROGRAM].map(|number| BorrowedFd::borrow_raw(number));
-            if let Err(error) = serve(base, program, reader, &mut licences) {
+            if let Err(error) = serve(base.as_fd(), program.as_fd(), reader, &mut licences) {
                 say(format_args!("{error}"));
             }
         })
@@ -159,6 +162,18 @@ const MORE_CALLS: [libc::c_long; 7] = [
 ];
 #[cfg(not(target_arch = "arm"))]
 const MORE_CALLS: [libc::c_long; 0] = [];
+
+/// Another number for one of the standard files, behind them.
+fn above(number: i32) -> Result<OwnedFd> {
+    // SAFETY: the call makes a new number, which nobody else has.
+    unsafe {
+        let new = libc::fcntl(number, libc::F_DUPFD_CLOEXEC, 3);
+        if new < 0 {
+            return Err(Error::last_os_error());
+        }
+        Ok(OwnedFd::from_raw_fd(new))
+    }
+}
 
 /// Keep the standard output of the start for this program's words, and leave the library nothing to
 /// print to.

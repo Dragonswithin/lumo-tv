@@ -89,6 +89,8 @@ mkdir -p "$folder/netflix"
 for name in armorgate.so rmchannel.so llad.so CPUComm.so; do
     ln -sfn ../oem/libwebcrypto.so "$folder/netflix/lib$name"
 done
+# And to the PlayReady library, under a name that it asks for before the one of the refusing stubs.
+ln -sfn ../oem/libplayready_program.so "$folder/netflix/libarmorutil.so"
 bsdtar -xOf "$sources"/fonts-dejavu-core_*.deb data.tar.xz | bsdtar -xf - -C "$work/out" \
     --include '*/DejaVuSans.ttf' --include '*/DejaVuSans-Bold.ttf' --include '*/fonts-dejavu-core/copyright'
 install -m 644 "$work"/out/usr/share/fonts/truetype/dejavu/*.ttf "$folder/fonts/"

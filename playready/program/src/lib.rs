@@ -58,6 +58,9 @@ fn call(question: Writer) -> (i32, Vec<u8>) {
     }
     let _turn = TURN.lock().unwrap_or_else(|it| it.into_inner());
     let file = FILE.load(Relaxed);
+    // Not for a program that this one starts.
+    // SAFETY: only the mark of one number changes.
+    unsafe { libc::fcntl(file, libc::F_SETFD, libc::FD_CLOEXEC) };
     let mut answer = vec![0; wire::LONGEST];
     // SAFETY: the kernel reads the question and writes within the answer's length.
     let got = unsafe {

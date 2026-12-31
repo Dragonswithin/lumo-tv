@@ -9,17 +9,28 @@
 //! into `IDENTITY`, which stays root's alone. Without one of them the check still runs, and the
 //! library says what it misses. It takes no licence and talks to nobody. Close the streaming apps
 //! and Cast first: the chip has one user at a time.
+//!
+//! A visit to Netflix starts the same process with `playready serve`, see `start`: it answers the
+//! program's licence calls and Base's questions to open pictures until one of the two is gone. Its
+//! words go where this program's standard error goes. It starts only if the owner has put the files
+//! into `IDENTITY`.
 use crate::cage::{self, check as done, mount};
 use lumo_line::streaming::{self, FOLDER};
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{Error, ErrorKind, Read, Result, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, chown};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
+
+/// What goes between the program and the process.
+#[path = "../../playready/src/wire.rs"]
+#[allow(dead_code)]
+mod wire;
+pub use wire::PROGRAM_FILE;
 
 /// The word that asks for the check.
 pub const CHECK: &str = "playready-check";
@@ -61,36 +72,8 @@ pub fn check(folder: Option<&str>) -> Result<()> {
     // SAFETY: this program has one thread. The calls only change what it and its children see.
     done(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
-    let original = Path::new(streaming::original());
-    let mut files: Vec<PathBuf> = LIBRARIES
-        .iter()
-        .map(|name| original.join("lib").join(name))
-        .collect();
-    files.push(original.join("misc/xtask").join(PROGRAM));
-    files.push(Path::new(folder.unwrap_or(FOLDER)).join(OURS));
-    if let Some(file) = files.iter().find(|file| !file.is_file()) {
-        let why = format!("{} is not there", file.display());
-        return Err(Error::new(ErrorKind::NotFound, why));
-    }
-    let identity = identity(Path::new(IDENTITY))?;
-    let mut command = Command::new("/lib/ld-linux-armhf.so.3");
-    command
-        .arg(format!("{CHIP}/libplayready_lumo.so"))
-        .args(["playready", "check"])
-        .arg(format!("{CHIP}/{}", LIBRARIES[0]))
-        .env_clear()
-        .env("LD_LIBRARY_PATH", format!("{CHIP}:/lib"))
-        // The names are the maker's.
-        .env("_XTASK_PATH_ENV_VAR_", CHIP)
-        .env("_DRM_ROPATH_ENV_VAR_", "/data/drm")
-        .current_dir("/")
-        .stdin(Stdio::null());
-    let space = move || {
-        shut_in(&files, &identity)?;
-        cage::change_user(USER)
-    };
-    // SAFETY: this program has one thread, so no lock is taken at the time of the fork.
-    unsafe { command.pre_exec(space) };
+    let mut command = process(folder.unwrap_or(FOLDER), "check", &[])?;
+    command.stdin(Stdio::null());
     let mut child = command.spawn()?;
     let late = Instant::now() + LONGEST;
     let ended = loop {
@@ -111,6 +94,66 @@ pub fn check(folder: Option<&str>) -> Result<()> {
         return Err(Error::other("PlayReady did not start"));
     }
     Ok(())
+}
+
+/// Start the process for a visit. `program` is its end of the connection to the program that shows
+/// the film, `base` the one of Base's `Opener`, and `others` are files that it must not have. Nothing
+/// if the owner has not put PlayReady files on the TV.
+pub fn start(
+    folder: &str,
+    program: OwnedFd,
+    base: OwnedFd,
+    others: &[libc::c_int],
+) -> Result<Option<Child>> {
+    if !Path::new(IDENTITY).is_dir() {
+        return Ok(None);
+    }
+    let mut command = process(folder, "serve", others)?;
+    // It takes both over before it has the maker's library print anything, see `sealed`.
+    command
+        .stdin(Stdio::from(base))
+        .stdout(Stdio::from(std::io::stderr().as_fd().try_clone_to_owned()?))
+        .stderr(Stdio::from(program));
+    command.spawn().map(Some)
+}
+
+/// The process as `WORD` asks for it, in a view and as a user of its own.
+fn process(folder: &str, word: &str, others: &[libc::c_int]) -> Result<Command> {
+    let original = Path::new(streaming::original());
+    let mut files: Vec<PathBuf> = LIBRARIES
+        .iter()
+        .map(|name| original.join("lib").join(name))
+        .collect();
+    files.push(original.join("misc/xtask").join(PROGRAM));
+    files.push(Path::new(folder).join(OURS));
+    if let Some(file) = files.iter().find(|file| !file.is_file()) {
+        let why = format!("{} is not there", file.display());
+        return Err(Error::new(ErrorKind::NotFound, why));
+    }
+    let identity = identity(Path::new(IDENTITY))?;
+    let mut command = Command::new("/lib/ld-linux-armhf.so.3");
+    command
+        .arg(format!("{CHIP}/libplayready_lumo.so"))
+        .args(["playready", word])
+        .arg(format!("{CHIP}/{}", LIBRARIES[0]))
+        .env_clear()
+        .env("LD_LIBRARY_PATH", format!("{CHIP}:/lib"))
+        // The names are the maker's.
+        .env("_XTASK_PATH_ENV_VAR_", CHIP)
+        .env("_DRM_ROPATH_ENV_VAR_", "/data/drm")
+        .current_dir("/");
+    let others = others.to_vec();
+    let space = move || {
+        for file in &others {
+            // SAFETY: nothing of this process uses these files.
+            unsafe { libc::close(*file) };
+        }
+        shut_in(&files, &identity)?;
+        cage::change_user(USER)
+    };
+    // SAFETY: this program has one thread, so no lock is taken at the time of the fork.
+    unsafe { command.pre_exec(space) };
+    Ok(command)
 }
 
 /// The files that are there, read while this program still has the right to, and where each goes.

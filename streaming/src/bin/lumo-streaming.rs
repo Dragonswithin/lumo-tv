@@ -95,11 +95,21 @@ const _: () = assert!(LICENCE == PICTURES + 1 && KEYS == LICENCE + 1);
 const _: () = assert!(screen::PICTURE_FILE == KEYS + 1);
 /// The connection to the process of `nfseal`, only for Netflix's program.
 const SIGNED: libc::c_int = webcrypto::client::FILE;
+/// The connection to `lumo-playready`, also only for Netflix's program.
+const PLAYREADY: libc::c_int = prseal::PROGRAM_FILE;
 /// Above the last number with a place of its own.
 const FREE: libc::c_int = SIGNED + 1;
-const _: () = assert!(SIGNED > screen::PICTURE_FILE);
+const _: () = assert!(PLAYREADY > screen::PICTURE_FILE && SIGNED > PLAYREADY);
 /// All that is only for the program, and nothing for a helper.
-const PROGRAMS: [libc::c_int; 6] = [MEDIA, PICTURES, LICENCE, KEYS, screen::PICTURE_FILE, SIGNED];
+const PROGRAMS: [libc::c_int; 7] = [
+    MEDIA,
+    PICTURES,
+    LICENCE,
+    KEYS,
+    screen::PICTURE_FILE,
+    PLAYREADY,
+    SIGNED,
+];
 /// The argument that makes this program the writer of `look`'s messages.
 const MESSAGES: &str = "messages";
 /// The user of that process.
@@ -234,7 +244,7 @@ fn show(
     let keys = key_pipe()?;
     // Not with copies of it: `try_clone` takes the lowest numbers that are free, and those are the
     // places themselves. What came there would be closed again with the copy.
-    let taken = [LICENCE, screen::PICTURE_FILE, SIGNED].map(|place| (&nobody, place));
+    let taken = [LICENCE, screen::PICTURE_FILE, PLAYREADY, SIGNED].map(|place| (&nobody, place));
     for (file, place) in handed
         .iter()
         .map(|(file, place)| (file, *place))
@@ -253,22 +263,34 @@ fn show(
     let mut look = look::Look::find(folder);
     // Protected films need the base, which has their pictures opened. The process for them starts
     // here, while the TV's own files can still be seen.
-    // `way` is the program's end of the connection to that process, and its number.
-    let mut way = None;
+    // `ways` are the program's ends of the connections to such processes, and their numbers.
+    let mut ways = Vec::new();
+    let mut playready = None;
     let seal = match (program, opener) {
         (Program::Browser, Some(opener)) => {
             let (questions, browsers) = pair()?;
             let others = [MEDIA, PICTURES, LICENCE, KEYS];
             let seal = seal::start(folder, questions, opener, others);
-            way = seal.is_some().then_some((browsers, LICENCE));
+            ways.extend(seal.is_some().then_some((browsers, LICENCE)));
             seal
         }
         // Without it the program says itself that it cannot go on.
-        (Program::Netflix, _) => {
+        (Program::Netflix, opener) => {
+            if let Some(opener) = opener {
+                let (questions, programs) = pair()?;
+                match prseal::start(folder, questions, opener, &PROGRAMS) {
+                    Ok(Some(process)) => {
+                        ways.push((programs, PLAYREADY));
+                        playready = Some(process);
+                    }
+                    Ok(None) => {}
+                    Err(error) => eprintln!("lumo-streaming: no PlayReady: {error}"),
+                }
+            }
             let (orders, programs) = pair()?;
             match nfseal::start(folder, orders, &PROGRAMS) {
                 Ok(seal) => {
-                    way = Some((programs, SIGNED));
+                    ways.push((programs, SIGNED));
                     Some(seal)
                 }
                 Err(error) => {
@@ -384,7 +406,7 @@ fn show(
         None => {}
     }
     // Only now, so that no other helper gets it.
-    if let Some((way, number)) = &way {
+    for (way, number) in &ways {
         // SAFETY: the number is taken by a connection of this program. The copy stays open over
         // `exec`.
         check(unsafe { libc::dup2(way.as_raw_fd(), *number) })?;
@@ -393,8 +415,8 @@ fn show(
     // It would keep the browser's end of the connection to the screen helper open. That one hides
     // the layer and ends only when nobody has this end any more.
     drop(command);
-    // That process hears its end when the program's copies are the last ones.
-    if let Some((_, number)) = way.take() {
+    // Each such process hears its end when the program's copies are the last ones.
+    for (_, number) in ways.drain(..) {
         // SAFETY: as above.
         check(unsafe { libc::dup2(nobody.as_raw_fd(), number) })?;
     }
@@ -422,6 +444,11 @@ fn show(
     helper.wait()?;
     if let Some(seal) = seal {
         seal.end()?;
+    }
+    if let Some(mut process) = playready {
+        // It may wait for Base, which keeps its end for as long as this program runs.
+        process.kill()?;
+        process.wait()?;
     }
     if let Some(mut writer) = writer {
         // It ends with the browser, whose processes are gone.
