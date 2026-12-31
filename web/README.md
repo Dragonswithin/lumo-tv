@@ -415,9 +415,11 @@ may use the TV's graphics chip:
 - WebKit finds [our libEGL and libGLESv2](gpu/webgl/front.c) in Mesa's place. They load the
   driver that the owner supplied for the engine's `gpu` folder, so WebGL needs an engine with that
   folder.
-- WebKit still draws the page with the processor. It reads each finished WebGL picture back, which
-  takes most of the time, see [the plan](../docs/web-engine-plan.md#webgl-for-the-streaming-apps).
-  Such an app should use the page size 1280 × 720.
+- WebKit still draws the page with the processor. [picture.c](gpu/webgl/picture.c) copies each
+  finished WebGL picture out of the driver's memory, see
+  [the plan](../docs/web-engine-plan.md#webgl-for-the-streaming-apps). Such an app should use the page
+  size 1280 × 720. When its first picture is shown, the page's process says on its error output which
+  way it uses.
 
 Every other page has no WebGL, no graphics chip and no new library in its process.
 

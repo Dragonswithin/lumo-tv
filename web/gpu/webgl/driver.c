@@ -22,7 +22,6 @@
 #include <fcntl.h>
 #include <link.h>
 #include <pthread.h>
-#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -136,6 +135,14 @@ unsigned driver_memory(struct piece *out, unsigned most) {
     memcpy(out, pieces, (count < most ? count : most) * sizeof *out);
     pthread_mutex_unlock(&pieces_lock);
     return count;
+}
+bool driver_search(bool (*look)(const struct piece *, void *), void *argument) {
+    bool found = false;
+    pthread_mutex_lock(&pieces_lock);
+    for (unsigned i = piece_count; i && !found; i--)
+        found = look(pieces + i - 1, argument);
+    pthread_mutex_unlock(&pieces_lock);
+    return found;
 }
 
 static void *address(uint32_t number) {

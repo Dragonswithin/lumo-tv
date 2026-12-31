@@ -220,8 +220,8 @@ sixty rectangles. On the TV the picture was right. Milliseconds, middle values:
 | All together, pictures per second | 16.5 | 7.3 |
 
 Reading takes the same time with 16 bits per point as with 32, so the driver
-spends it on each point and not on the memory. The first version reads back at
-1280 x 720. The menus draw only when something changes.
+spends it on each point and not on the memory. The menus draw only when
+something changes, so the page size for these apps is 1280 x 720.
 
 **A faster way was measured on the same day**, with
 [measure.c](../web/gpu/webgl/measure.c). The driver has mapped its memory
@@ -243,7 +243,22 @@ in rows. With two threads, and with the chip drawing the next picture during the
 copy, the menu reached 39.5 pictures per second at 1280 x 720 and 17.8 at
 1920 x 1080. The limit for keeping this way was 15 ms, and the surface with two
 threads stays below it. So WebGL keeps reading back, and a canvas gets no layer
-of its own on the TV. This faster way is not built in yet.
+of its own on the TV.
+
+**This is built in** as [picture.c](../web/gpu/webgl/picture.c). The chip draws
+the finished picture upside down into a surface in memory, about 7 ms without
+work for the processor. One copy then brings it into the canvas's buffer, the
+upper row first. A second thread helps only while pictures follow each other
+within 100 ms, because films and scripts need the processor too. The driver
+doesn't tell where the surface lies. So each picture gets two rows of new colors
+above it, which prove the place and that the chip has finished. If they aren't
+found, WebKit reads with glReadPixels as before.
+
+The first engines with WebGL read each picture back twice. WebKit put the
+canvas's buffer on the graphics chip too, although the page is drawn by the
+processor. [webkit-webgl.patch](../web/gpu/tests/wpe-build/webkit-webgl.patch)
+ends that. How many pictures a second a real app reaches on the TV is still to
+be measured.
 
 In the emulator, with the TV's driver, a page of our own drew text, pictures,
 clear and clipped areas, and into a texture. The menu of FilmRise came up on a

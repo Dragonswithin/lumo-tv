@@ -15,10 +15,21 @@ come here, and only while the page is drawn by the processor, as in Lumo.
 * GLContext.cpp: the driver has no contexts without a surface. For this kind of display WebKit then went
   without a context, so the whole page had no picture. Now it takes a surface of one point in memory,
   as it does for other displays. Mesa, which draws every page without WebGL, never comes to this line.
+* lumoTakePicture: glReadPixels takes 51 ms of the processor on the TV for 1280 x 720, and turning the
+  picture over takes more. Lumo's libEGL (web/gpu/webgl/picture.c) copies a finished picture from the
+  driver's memory instead, turned over and in the page's order of colors. copyDisplayBufferTo() asks it
+  to write straight into the canvas's buffer. If there is no such function, or it answers 0, all goes on
+  as before. When a canvas ends, the library is told.
+* WebGLRenderingContextBase: each picture got a new buffer, which costs time for memory that is 3.7 MB
+  large. The buffer of the picture before is used again, as long as nothing else holds it.
+* The same buffer lay on the graphics chip, whatever the settings said, as soon as the process had a
+  context there. So each picture was read back, sent to the chip and read back once more. A page that
+  the processor draws now gets a buffer in ordinary memory, as a 2D canvas does.
 
 --- a/Source/WebCore/platform/graphics/texmap/GraphicsContextGLTextureMapperANGLE.cpp
 +++ b/Source/WebCore/platform/graphics/texmap/GraphicsContextGLTextureMapperANGLE.cpp
-@@ -154,5 +154,15 @@
+@@ -153,7 +153,17 @@
+ 
  RefPtr<PixelBuffer> GraphicsContextGLTextureMapperANGLE::readCompositedResults()
  {
 -    return readRenderingResultsForPainting();
@@ -35,21 +46,48 @@ come here, and only while the page is drawn by the processor, as in Lumo.
 +    return readPixelsForPaintResults();
  }
  
-@@ -199,4 +209,6 @@
+ RefPtr<GraphicsContextGL> createWebProcessGraphicsContextGL(const GraphicsContextGLAttributes& attributes)
+@@ -197,7 +207,12 @@
+     if (m_compositorTexture) {
+         if (!makeContextCurrent())
              return;
++#if USE(COORDINATED_GRAPHICS) && USE(LIBEPOXY)
++        forgetCurrentContext();
++#endif
          GL_DeleteTextures(1, &m_compositorTexture);
 +        if (m_compositorFBO)
 +            GL_DeleteFramebuffers(1, &m_compositorFBO);
      }
  }
+ 
 --- a/Source/WebCore/platform/graphics/texmap/GraphicsContextGLTextureMapperANGLE.h
 +++ b/Source/WebCore/platform/graphics/texmap/GraphicsContextGLTextureMapperANGLE.h
-@@ -93,4 +93,5 @@
+@@ -53,6 +53,9 @@
+     RefPtr<VideoFrame> surfaceBufferToVideoFrame(SurfaceBuffer) final;
+ #endif
+     RefPtr<PixelBuffer> readCompositedResults() final;
++#if USE(COORDINATED_GRAPHICS) && USE(LIBEPOXY) && USE(SKIA)
++    bool copyDisplayBufferTo(ImageBuffer&) final;
++#endif
+ 
+     bool reshapeDrawingBuffer() override;
+     void prepareForDisplay() override;
+@@ -83,6 +86,7 @@
+ 
+ #if USE(COORDINATED_GRAPHICS) && USE(LIBEPOXY)
+     GCGLuint setupCurrentTexture();
++    static void forgetCurrentContext();
+ #endif
+ 
+     // GLContextWrapper
+@@ -92,6 +96,7 @@
+     unsigned glVersion() const override;
  
      GCGLuint m_compositorTexture { 0 };
 +    GCGLuint m_compositorFBO { 0 };
      bool m_isCompositorTextureInitialized { false };
      mutable unsigned m_version { 0 };
+ 
 --- a/Source/ThirdParty/ANGLE/src/libANGLE/renderer/gl/renderergl_utils.cpp
 +++ b/Source/ThirdParty/ANGLE/src/libANGLE/renderer/gl/renderergl_utils.cpp
 @@ -1003,10 +1003,11 @@
@@ -83,3 +121,181 @@ come here, and only while the page is drawn by the processor, as in Lumo.
      default:
          break;
      }
+--- a/Source/WebCore/platform/graphics/texmap/coordinated/GraphicsContextGLTextureMapperANGLECoordinated.cpp
++++ b/Source/WebCore/platform/graphics/texmap/coordinated/GraphicsContextGLTextureMapperANGLECoordinated.cpp
+@@ -27,8 +27,17 @@
+ #include "GraphicsContextGLTextureMapperANGLE.h"
+ 
+ #if ENABLE(WEBGL) && USE(TEXTURE_MAPPER) && USE(COORDINATED_GRAPHICS) && USE(LIBEPOXY)
++#include <epoxy/egl.h>
+ #include <epoxy/gl.h>
+ 
++#if USE(SKIA)
++#include "ImageBuffer.h"
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
++#include <skia/core/SkPixmap.h>
++#include <skia/core/SkSurface.h>
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_END
++#endif
++
+ namespace WebCore {
+ 
+ GCGLuint GraphicsContextGLTextureMapperANGLE::setupCurrentTexture()
+@@ -49,6 +58,40 @@
+     return texture;
+ }
+ 
++// The TV's libEGL (web/gpu/webgl/picture.c) can bring a texture into memory several times faster than
++// glReadPixels. No other libEGL knows this name.
++using TakePicture = int (*)(unsigned texture, int width, int height, int straightAlpha, void* pixels, size_t bytesPerRow);
++static TakePicture takePicture()
++{
++    static const auto function = reinterpret_cast<TakePicture>(eglGetProcAddress("lumoTakePicture"));
++    return function;
++}
++
++void GraphicsContextGLTextureMapperANGLE::forgetCurrentContext()
++{
++    if (takePicture())
++        takePicture()(0, 0, 0, 0, nullptr, 0);
++}
++
++#if USE(SKIA)
++bool GraphicsContextGLTextureMapperANGLE::copyDisplayBufferTo(ImageBuffer& buffer)
++{
++    if (!takePicture() || !m_isCompositorTextureInitialized || !makeContextCurrent())
++        return false;
++    // Only a buffer in ordinary memory has pixels to write to.
++    auto* surface = buffer.surface();
++    if (!surface)
++        return false;
++    surface->notifyContentWillChange(SkSurface::kDiscard_ContentChangeMode);
++    SkPixmap pixels;
++    auto size = getInternalFramebufferSize();
++    if (!surface->peekPixels(&pixels) || pixels.colorType() != kBGRA_8888_SkColorType || pixels.width() != size.width() || pixels.height() != size.height())
++        return false;
++    auto attributes = contextAttributes();
++    return takePicture()(m_compositorTextureID, size.width(), size.height(), attributes.alpha && !attributes.premultipliedAlpha, pixels.writable_addr(), pixels.rowBytes());
++}
++#endif
++
+ } // namespace WebCore
+ 
+ #endif // ENABLE(WEBGL) && USE(TEXTURE_MAPPER) && USE(COORDINATED_GRAPHICS) && USE(LIBEPOXY)
+--- a/Source/WebCore/platform/graphics/GraphicsContextGL.h
++++ b/Source/WebCore/platform/graphics/GraphicsContextGL.h
+@@ -1678,6 +1678,8 @@
+ 
+     using SurfaceBuffer = GraphicsContextGLSurfaceBuffer;
+     virtual RefPtr<NativeImage> copyNativeImageYFlipped(SurfaceBuffer) = 0;
++    // Copies the finished picture into the buffer in one step, where the platform has a way to do so.
++    virtual bool copyDisplayBufferTo(ImageBuffer&) { return false; }
+ #if ENABLE(MEDIA_STREAM) || ENABLE(WEB_CODECS)
+     virtual RefPtr<VideoFrame> surfaceBufferToVideoFrame(SurfaceBuffer) = 0;
+ #endif
+--- a/Source/WebCore/html/canvas/WebGLRenderingContextBase.cpp
++++ b/Source/WebCore/html/canvas/WebGLRenderingContextBase.cpp
+@@ -177,6 +177,12 @@
+ #include "OffscreenCanvas.h"
+ #endif
+ 
++#if USE(SKIA)
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_BEGIN
++#include <skia/core/SkSurface.h>
++WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_END
++#endif
++
+ #if PLATFORM(MAC)
+ #include "PlatformScreen.h"
+ #endif
+@@ -537,6 +543,7 @@
+ {
+     m_errors = { };
+     m_readDisplayBuffer = nullptr;
++    m_previousDisplayBuffer = nullptr;
+     m_readDrawingBuffer = nullptr;
+     m_compositingResultsNeedUpdating = false;
+     m_activeTextureUnit = 0;
+@@ -773,7 +780,25 @@
+ // Temporary function to create image buffer for backing store reads until NativeImages are used.
+ static RefPtr<ImageBuffer> createImageBufferForWebGLContextReads(IntSize size, ScriptExecutionContext& scriptExecutionContext)
+ {
+-    return ImageBuffer::create(size, RenderingMode::Accelerated, RenderingPurpose::Canvas, 1, DestinationColorSpace::SRGB(), PixelFormat::BGRA8, scriptExecutionContext.graphicsClient());
++    auto renderingMode = RenderingMode::Accelerated;
++#if PLATFORM(GTK) || ENABLE(WPE_PLATFORM)
++    // As in CanvasBase::shouldAccelerate(). A page that the processor draws would have to read the buffer back too.
++    if (!scriptExecutionContext.settingsValues().hardwareAccelerationEnabled)
++        renderingMode = RenderingMode::Unaccelerated;
++#endif
++    return ImageBuffer::create(size, renderingMode, RenderingPurpose::Canvas, 1, DestinationColorSpace::SRGB(), PixelFormat::BGRA8, scriptExecutionContext.graphicsClient());
++}
++
++static bool canUseAgain(ImageBuffer* buffer, IntSize size)
++{
++#if USE(SKIA)
++    // An image of the buffer, for example in a recorded painting, keeps a reference to the surface.
++    return buffer && buffer->hasOneRef() && buffer->backendSize() == size && buffer->surface() && buffer->surface()->unique();
++#else
++    UNUSED_PARAM(buffer);
++    UNUSED_PARAM(size);
++    return false;
++#endif
+ }
+ 
+ RefPtr<ImageBuffer> WebGLRenderingContextBase::surfaceBufferToImageBuffer(SurfaceBuffer sourceBuffer)
+@@ -794,7 +819,10 @@
+     } else {
+         if (m_readDisplayBuffer)
+             return m_readDisplayBuffer;
+-        m_readDisplayBuffer = createImageBufferForWebGLContextReads(size, *scriptExecutionContext);
++        // New memory for each picture costs time. Use the previous picture's again when nobody holds it.
++        m_readDisplayBuffer = std::exchange(m_previousDisplayBuffer, nullptr);
++        if (!canUseAgain(m_readDisplayBuffer.get(), size))
++            m_readDisplayBuffer = createImageBufferForWebGLContextReads(size, *scriptExecutionContext);
+         updateMemoryCost();
+         buffer = m_readDisplayBuffer;
+     }
+@@ -808,6 +836,8 @@
+     // Avoid leaking the WebGL content in the cases where a WebGL canvas element is drawn to a Context2D
+     // canvas element repeatedly.
+     buffer->flushDrawingContext();
++    if (sourceBuffer == SurfaceBuffer::DisplayBuffer && protect(graphicsContextGL())->copyDisplayBufferTo(*buffer))
++        return buffer;
+     RefPtr image = protect(graphicsContextGL())->copyNativeImageYFlipped(toGCGLSurfaceBuffer(sourceBuffer));
+     if (!image)
+         return buffer;
+@@ -895,6 +925,7 @@
+     if (isContextLost()) {
+         m_readDrawingBuffer = nullptr;
+         m_readDisplayBuffer = nullptr;
++        m_previousDisplayBuffer = nullptr;
+         updateMemoryCost();
+         return;
+     }
+@@ -905,6 +936,7 @@
+ 
+     m_readDrawingBuffer = nullptr;
+     m_readDisplayBuffer = nullptr;
++    m_previousDisplayBuffer = nullptr;
+ 
+     m_defaultFramebuffer->reshape(newSize);
+     updateMemoryCost();
+@@ -5688,7 +5720,7 @@
+     m_defaultFramebuffer->markAllUnpreservedBuffersDirty();
+ 
+     m_compositingResultsNeedUpdating = false;
+-    m_readDisplayBuffer = nullptr;
++    m_previousDisplayBuffer = std::exchange(m_readDisplayBuffer, nullptr);
+     m_readDrawingBuffer = nullptr;
+     updateMemoryCost();
+ 
+--- a/Source/WebCore/html/canvas/WebGLRenderingContextBase.h
++++ b/Source/WebCore/html/canvas/WebGLRenderingContextBase.h
+@@ -719,6 +719,7 @@
+     bool m_compositingResultsNeedUpdating { false };
+     RefPtr<ImageBuffer> m_readDrawingBuffer;
+     RefPtr<ImageBuffer> m_readDisplayBuffer;
++    RefPtr<ImageBuffer> m_previousDisplayBuffer;
+ 
+     // Enabled extension objects.
+     // FIXME: Move some of these to WebGLRenderingContext, the ones not needed for WebGL2

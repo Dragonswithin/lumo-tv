@@ -16,7 +16,8 @@ mkdir "$1"
 clang --target=$v -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard --sysroot="$sdk" \
     --gcc-toolchain="$sdk/usr" -fuse-ld=lld -std=gnu11 -O2 -Wall -Wextra -Werror -DEGL_NO_X11 \
     -I"$PWD/mesa/include" -fPIC -shared -fvisibility=hidden "$here/front.c" "$here/driver.c" \
-    -Wl,--gc-sections,-z,relro,-z,now,-z,noexecstack,-z,defs,-soname,libEGL.so.1 -s \
+    "$here/picture.c" \
+    -Wl,--gc-sections,-Bsymbolic-functions,-z,relro,-z,now,-z,noexecstack,-z,defs,-soname,libEGL.so.1 -s \
     -o "$1/libEGL.so.1"
 # The engine's library folder has no separate parts of the C library. The window library names two.
 for name in librt.so.1 libpthread.so.0; do install -m644 "$sdk/usr/lib/$v/$name" "$1/"; done

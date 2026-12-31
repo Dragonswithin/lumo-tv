@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The TV's own graphics driver inside a page's process. driver.c maps the file, front.c hands its
-// functions to WebKit under the names of libEGL and libGLESv2.
+// functions to WebKit under the names of libEGL and libGLESv2. picture.c brings finished pictures to
+// the page.
 #pragma once
+#include <stdbool.h>
 #include <stddef.h>
 
 // Map and start the driver once. Returns NULL, or what went wrong as a constant text.
@@ -15,3 +17,8 @@ struct piece {
     size_t bytes;
 };
 unsigned driver_memory(struct piece *out, unsigned most);
+// Show these pieces to `look`, the newest first, until it answers true. None goes away meanwhile, and
+// `look` must not call the driver. Returns whether one was right.
+bool driver_search(bool (*look)(const struct piece *, void *), void *argument);
+
+int lumo_take_picture(unsigned texture, int w, int h, int straight, void *out, size_t out_stride);

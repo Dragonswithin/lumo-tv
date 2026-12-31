@@ -8,7 +8,10 @@
 // name but can do the same: it has one display, and contexts draw into pictures of their own. So
 // this file offers the platform and answers with the driver's only display. ANGLE sees from the
 // display's own extensions that a context still needs a small surface in memory, and makes one.
-// WebKit does the same since web/gpu/tests/wpe-build/webkit-webgl.patch. No window, no layer and no screen memory is asked for here.
+// WebKit does the same since web/gpu/tests/wpe-build/webkit-webgl.patch. No window, no layer and no
+// screen memory is asked for here.
+//
+// One function is new: lumoTakePicture (picture.c) brings a finished picture to the page.
 //
 // Without the driver every call answers 0. WebKit then says that there is no display and ends.
 // LUMO_GL_DRIVER names another file for the driver.
@@ -63,6 +66,8 @@ EXPORT __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *na
         return (__eglMustCastToProperFunctionPointerType)eglQueryString;
     if (!strcmp(name, "eglGetPlatformDisplayEXT"))
         return (__eglMustCastToProperFunctionPointerType)eglGetPlatformDisplayEXT;
+    if (!strcmp(name, "lumoTakePicture"))
+        return (__eglMustCastToProperFunctionPointerType)lumo_take_picture;
     void *found = driver_find(name);
     if (found)
         return (__eglMustCastToProperFunctionPointerType)found;
