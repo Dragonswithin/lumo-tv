@@ -112,7 +112,7 @@ extern "C" fn plays_video(codec: i32, profile: i32, level: i32) -> bool {
 unsafe extern "C" fn plays_audio(config: *const [i32; 2]) -> bool {
     // SAFETY: an AudioConfig begins with the number of the stream and that of the codec.
     let codec = unsafe { *config }[1];
-    // AAC, plain samples, Dolby Digital Plus and Dolby Digital. What this library does not take cannot
+    // AAC, MP3, plain samples, Dolby Digital Plus and Dolby Digital. What this library does not take cannot
     // play, because the browser may not decode it, see `BROWSER_DECODES` in `cast/src/media/audio.rs`.
-    matches!(codec, 1 | 3 | 7 | 8)
+    matches!(codec, 1..=3 | 7 | 8)
 }

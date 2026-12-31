@@ -10,10 +10,13 @@
 //! it is one; the older browser of `streaming/media` does. The seals of both come through `decryptor`.
 //!
 //! That older browser, Chrome 72 as the TV has it, must never decode sound itself, see
-//! `BROWSER_DECODES`. All of its AAC goes to the TV's decoder, and other codes are refused for good.
+//! `BROWSER_DECODES`. All of its AAC goes to the TV's decoder, `Mp3` decodes that code here, and others
+//! are refused for good.
 //!
 //! `Plain` turns samples of every form into pairs of signed 16-bit ones at 48 kHz, as on the HDMI
 //! path. `Rate` changes the rate, and `Peaks` makes room for more channels than two.
+#[cfg(chrome_72)]
+use super::mp3::Mp3;
 use super::{Bytes, peaks::Peaks, protected, rate::Rate};
 use lumo_line::cast::sound::{Code, SEALED_DOLBY};
 use std::f32::consts::FRAC_1_SQRT_2 as HALF_POWER;
@@ -21,6 +24,8 @@ use std::ops::RangeInclusive;
 
 /// The receiver's numbers for the codes that count here.
 const AAC: i32 = 1;
+#[cfg(chrome_72)]
+const MP3: i32 = 2;
 pub(super) const PCM: i32 = 3;
 const DOLBY_DIGITAL_PLUS: i32 = 7;
 const DOLBY_DIGITAL: i32 = 8;
@@ -171,6 +176,8 @@ impl Audio {
         let by_itself = by_itself && c.encryption == 0;
         let is_for_the_tv = match (c.codec, c.channels) {
             (PCM, _) => return Plain::open(c).map(Self::Plain),
+            #[cfg(chrome_72)]
+            (MP3, _) => return Plain::open_mp3(c).map(Self::Plain),
             (AAC, 1 | 2) if !BROWSER_DECODES => {
                 ANY_AAC.contains(&c.rate) && is_usual_aac(description)
             }
@@ -192,6 +199,8 @@ impl Audio {
     /// Whose work it is, for the log.
     pub fn decoder(&self) -> &'static str {
         match self {
+            #[cfg(chrome_72)]
+            Self::Plain(plain) if plain.mp3.is_some() => "Lumo",
             Self::Plain(_) => "the receiver",
             Self::Frames(_) => "the TV",
         }
@@ -223,6 +232,9 @@ fn is_usual_aac(description: &[u8]) -> bool {
 }
 
 pub(super) struct Plain {
+    /// Makes the samples of what the browser brings, if that is MP3.
+    #[cfg(chrome_72)]
+    mp3: Option<Box<Mp3>>,
     sample: Sample,
     /// Each channel has its samples in one piece.
     planar: bool,
@@ -236,6 +248,21 @@ pub(super) struct Plain {
 }
 
 impl Plain {
+    #[cfg(chrome_72)]
+    fn open_mp3(c: &Config) -> Option<Self> {
+        let samples = Config {
+            codec: PCM,
+            format: 4,
+            width: 4,
+            extra: Bytes::default(),
+            ..*c
+        };
+        let mp3 = Mp3::open(c.rate.try_into().ok()?, c.channels.try_into().ok()?)?;
+        let mut plain = Self::open(&samples).filter(|_| c.channels <= 2)?;
+        plain.mp3 = Some(Box::new(mp3));
+        Some(plain)
+    }
+
     fn open(c: &Config) -> Option<Self> {
         if c.encryption != 0 || !(8_000..=192_000).contains(&c.rate) {
             return None;
@@ -261,6 +288,8 @@ impl Plain {
         // stereo packets at 48 kHz contain 3,840 bytes. Read the format.
         let converted_opus = c.format == 2 && c.width == 4;
         (c.width == sample.width() as i32 || converted_opus).then(|| Self {
+            #[cfg(chrome_72)]
+            mp3: None,
             sample,
             planar: c.format >= 5,
             mix,
@@ -271,6 +300,10 @@ impl Plain {
     }
 
     fn reset(&mut self) {
+        #[cfg(chrome_72)]
+        if let Some(mp3) = &mut self.mp3 {
+            mp3.reset();
+        }
         if let Some(rate) = &mut self.rate {
             rate.reset();
         }
@@ -295,6 +328,16 @@ impl Plain {
     }
 
     pub fn convert(&mut self, data: &[u8], volume: f32) -> Option<Vec<u8>> {
+        #[cfg(chrome_72)]
+        let decoded;
+        #[cfg(chrome_72)]
+        let data = match &mut self.mp3 {
+            Some(mp3) => {
+                decoded = mp3.decode(data)?;
+                &decoded[..]
+            }
+            None => data,
+        };
         let (sample, mix) = (self.sample, self.mix);
         let frame = mix.len() * sample.width();
         let count = data.len() / frame;
@@ -655,8 +698,9 @@ mod tests {
         );
         // Mono in AAC, for the TV only if nobody else can.
         assert_eq!(opens(1, 1).is_none(), BROWSER_DECODES);
-        // MP3, Vorbis, Opus, DTS, FLAC and MPEG-H.
-        for (codec, channels) in [(2, 2), (5, 2), (6, 6), (9, 6), (10, 2), (11, 6)] {
+        assert_eq!(opens(2, 2).is_none(), BROWSER_DECODES);
+        // MP3 with more channels, Vorbis, Opus, DTS, FLAC and MPEG-H.
+        for (codec, channels) in [(2, 6), (5, 2), (6, 6), (9, 6), (10, 2), (11, 6)] {
             assert!(opens(codec, channels).is_none(), "{codec}, {channels}");
         }
         assert!(matches!(opens(PCM, 2), Some(Audio::Plain(_))));

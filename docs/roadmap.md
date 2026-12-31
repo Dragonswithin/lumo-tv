@@ -506,8 +506,9 @@ Nobody has started a film there yet. PBS Kids ended the browser with the first s
 
 **Sound that the original's browser decodes itself** was the reason. The browser loses parts of what
 it decodes and can crash, so [Lumo's media library](../cast/src/media/audio.rs) no longer lets it. AAC in
-one channel or at unusual rates goes to the TV's decoder like that of films. A page hears that MP3,
-Vorbis and Opus cannot play. Checked in a closed guest, and not on the TV yet.
+one channel or at unusual rates goes to the TV's decoder like that of films, and the library decodes
+MP3 with [Player's decoder](../cast/src/media/mp3.rs). A page hears that Vorbis and Opus cannot play.
+Checked in a closed guest, and not on the TV yet.
 
 **Handing over a single film** is the owner's idea for services with open and protected films.
 The service's page runs in the Web Engine, and only a protected film opens in the original's

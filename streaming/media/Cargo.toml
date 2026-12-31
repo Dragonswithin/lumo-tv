@@ -12,6 +12,9 @@ crate-type = ["cdylib"]
 [dependencies]
 libc = "0.2"
 lumo-line = { path = "../../line" }
+# MP3, as in Player. The browser itself loses parts of what it decodes, see cast/src/media/mp3.rs.
+symphonia-bundle-mp3 = { version = "0.6.1", default-features = false, features = ["mp3"] }
+symphonia-core = "0.6.1"
 
 [profile.release]
 panic = "abort"

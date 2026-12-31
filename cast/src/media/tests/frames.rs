@@ -286,5 +286,5 @@ fn an_app_hears_yes_to_what_the_tv_or_the_receiver_decodes() {
     assert_eq!(yes, [1, 2, 3, 4, 5, 7, 8]);
     // Without those that only the browser's own decoder has.
     #[cfg(chrome_72)]
-    assert_eq!(yes, [1, 3, 7, 8]);
+    assert_eq!(yes, [1, 2, 3, 7, 8]);
 }

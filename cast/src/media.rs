@@ -14,6 +14,8 @@ pub(crate) mod decryptor;
 #[cfg(no_chromium)]
 pub(crate) mod direct;
 mod lead;
+#[cfg(chrome_72)]
+mod mp3;
 mod output;
 mod peaks;
 mod protected;
