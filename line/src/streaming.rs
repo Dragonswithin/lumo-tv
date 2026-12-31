@@ -11,7 +11,8 @@
 //!
 //! Base starts `lumo-streaming open ID` as root with an empty environment but `MEDIA` and
 //! `PICTURES`, the numbers of two open files: the connection to the TV's player, in the form of
-//! `cast::media`, and the memory that decoded pictures are shared in. Standard input has a letter
+//! `cast::media`, and the memory that decoded pictures are shared in. `OPENER` names a third, over
+//! which Base has the pictures of protected films opened, as `cast::seal` says. Standard input has a letter
 //! for each press of a key, like `web::Input::Key`. On standard output comes `web::Message::Below`
 //! once the first picture is on the screen. The end of the input or SIGTERM ends the app. If it
 //! has closed itself, the exit status is 0.

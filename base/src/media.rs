@@ -279,7 +279,8 @@ impl Player {
         }
     }
 
-    /// `opener` is the way to have the pictures of a protected movie opened. No app has one.
+    /// `opener` is the way to have the pictures of a protected movie opened. Only the receiver and
+    /// a streaming app have one.
     pub fn connect(
         &mut self,
         source: MovieSource,
@@ -772,8 +773,8 @@ impl Player {
             | Kind::KeyExpired => {
                 return Err(ErrorKind::InvalidData.into());
             }
-            // The keys are those of the receiver.
-            _ if m.is_sealed && sender != Input::CAST => {
+            // The keys are those of the receiver, or of its Widevine part in a streaming app.
+            _ if m.is_sealed && !self.is_receiver(sender) => {
                 return Err(ErrorKind::Unsupported.into());
             }
             _ => {}
@@ -1211,7 +1212,7 @@ mod tests {
     }
 
     #[test]
-    fn a_streaming_app_has_the_receivers_player_but_no_key() {
+    fn a_streaming_app_has_the_receivers_player_and_its_keys() {
         let mut player = Player::new(None);
         let (a, b) = UnixStream::pair().unwrap();
         player.connect(MovieSource::Streaming, Link::new(a).unwrap(), None, None);
@@ -1230,7 +1231,7 @@ mod tests {
         assert!(player.has(Input::APP) && player.cast_event().is_none());
         app.send(&Message::of_code(2, Code::H264).sealed()).unwrap();
         player.follow(Some(Input::APP), None);
-        assert!(player.movie.is_none());
+        assert!(player.has(Input::APP));
     }
 
     #[test]

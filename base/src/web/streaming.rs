@@ -10,7 +10,8 @@ use lumo_base::note;
 use lumo_base::worker::{Job, MovieSource};
 use lumo_line::cast::media::Link;
 use lumo_line::cast::memory::Memory;
-use lumo_line::streaming::{MEDIA, OPEN, PICTURES, PROGRAM};
+use lumo_line::cast::seal::Opener;
+use lumo_line::streaming::{MEDIA, OPEN, OPENER, PICTURES, PROGRAM};
 use lumo_line::web::{App, Message};
 use std::io::{Error, ErrorKind, Read, Result};
 use std::os::fd::{AsRawFd, RawFd};
@@ -83,10 +84,18 @@ pub(super) fn visit(
     let (base, media) = UnixStream::pair()?;
     let (memory, pictures) = Memory::new()?;
     let link = Link::new(base)?.sharing(memory);
-    let job = Job::Media(MovieSource::Streaming, link, None);
+    // The way to have the pictures of a protected movie opened, as for the Cast receiver.
+    let (opener, helpers) = match Opener::pair() {
+        Ok((opener, file)) => (Some(opener), Some(file)),
+        Err(error) => {
+            note!("Streaming app: no protected movies: {error}");
+            (None, None)
+        }
+    };
+    let job = Job::Media(MovieSource::Streaming, link, opener);
     let sent = chips.jobs.send(job);
     sent.map_err(|_| ErrorKind::BrokenPipe)?;
-    let files = [media.as_raw_fd(), pictures.as_raw_fd()];
+    let mut files = vec![media.as_raw_fd(), pictures.as_raw_fd()];
     let mut command = Command::new(PROGRAM);
     command
         .args([OPEN, id])
@@ -97,11 +106,15 @@ pub(super) fn visit(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
+    if let Some(file) = &helpers {
+        command.env(OPENER, file.as_raw_fd().to_string());
+        files.push(file.as_raw_fd());
+    }
     child::end_with_us(&mut command);
     leave_open(&mut command, files);
     let mut child = command.spawn()?;
     // The program has them now, so the player can see its end.
-    drop((media, pictures));
+    drop((media, pictures, helpers));
     let input = child.stdin.take().ok_or(ErrorKind::BrokenPipe)?;
     let output = child.stdout.take().ok_or(ErrorKind::BrokenPipe)?;
     let events = events.clone();
@@ -126,11 +139,11 @@ pub(super) fn visit(
 }
 
 /// These files keep their numbers in the program. No other one that starts in this moment gets them.
-fn leave_open(command: &mut Command, files: [RawFd; 2]) {
+fn leave_open(command: &mut Command, files: Vec<RawFd>) {
     // SAFETY: the new process only asks the kernel for something and uses no memory.
     unsafe {
         command.pre_exec(move || {
-            for file in files {
+            for &file in &files {
                 if libc::fcntl(file, libc::F_SETFD, 0) < 0 {
                     return Err(Error::last_os_error());
                 }
@@ -201,7 +214,7 @@ mod tests {
     }
 
     #[test]
-    fn the_program_gets_both_files_and_nobody_else_does() {
+    fn the_program_gets_its_files_and_nobody_else_does() {
         let (media, other) = UnixStream::pair().unwrap();
         let files = [media.as_raw_fd(), other.as_raw_fd()];
         let look = format!(
@@ -212,7 +225,7 @@ mod tests {
             let mut command = Command::new("/bin/sh");
             command.args(["-c", &look]);
             if leave {
-                leave_open(&mut command, files);
+                leave_open(&mut command, files.to_vec());
             }
             command.status().unwrap().success()
         };
