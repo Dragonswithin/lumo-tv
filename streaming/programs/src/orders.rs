@@ -232,8 +232,8 @@ unsafe extern "C" fn OEMCrypto_DecryptWidevineQueue(question: *const [u32; 2]) -
 /// Have the next order opened in the list with this address. The context of a key and what else the
 /// program brings are not needed: the base asks for the key by its name. A list that cannot be read is
 /// passed as a whole, because the program would ask for the same order forever. An order that is refused is
-/// passed too, with the answer that the maker's library has for a key without a licence. So does every
-/// later one get, once the base could not have a picture opened. The program then ends the film.
+/// passed too, with PlayReady's general failure, and so is every later one once the base could not have a
+/// picture opened. The program asks only whether the answer is negative, and writes it into its messages.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn Drm_Reader_DecryptOpaque(
     _context: usize,
