@@ -57,10 +57,10 @@ fn call(question: Writer) -> (i32, Vec<u8>) {
     }
 }
 
-/// The library's number as the player wants to hear it. What is not in the list it only reports.
+/// The library's number as the player wants to hear it. What is not in the list stays as it is, as
+/// with the player's own library: it only reports it.
 fn told(result: i32) -> i32 {
     match result as u32 {
-        0..0x8000_0000 => 0,
         0x8004_c013 => 1,
         0x8004_c006 => 2,
         0x8004_c009 => 3,
@@ -191,7 +191,8 @@ pub unsafe extern "C" fn amazon_playready_getKID(name: *mut u8) -> i32 {
     0
 }
 
-/// `to` is where the service is, which the page knows better, and `made` the question for it.
+/// `to` is where the service is, which the page knows better, and `made` the question for it. A
+/// buffer that is null has no room, and the answer then says how much it would take.
 ///
 /// # Safety
 /// Both have as many bytes as the number says that goes with them.
@@ -202,11 +203,16 @@ pub unsafe extern "C" fn amazon_playready_generate_challenge(
     made: *mut u8,
     length: *mut u32,
 ) -> i32 {
-    if to.is_null() || to_length.is_null() || made.is_null() || length.is_null() {
+    if to_length.is_null() || length.is_null() {
         return FAILED;
     }
     // SAFETY: as above.
-    let rooms = unsafe { [*to_length, *length] };
+    let rooms = unsafe {
+        [
+            if to.is_null() { 0 } else { *to_length },
+            if made.is_null() { 0 } else { *length },
+        ]
+    };
     let question = with_right(Writer::new(ask::USUAL_CHALLENGE));
     let (result, answer) = call(question.word(rooms[0]).word(rooms[1]));
     let mut answer = Reader(&answer);
@@ -221,7 +227,9 @@ pub unsafe extern "C" fn amazon_playready_generate_challenge(
         // SAFETY: as above, and no more than the room is written.
         unsafe {
             number.write(needed);
-            place.copy_from_nonoverlapping(part.as_ptr(), part.len().min(room as usize));
+            if !place.is_null() {
+                place.copy_from_nonoverlapping(part.as_ptr(), part.len().min(room as usize));
+            }
         }
     }
     say("question for a licence", result)

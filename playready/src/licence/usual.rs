@@ -5,9 +5,9 @@
 //! key. Here the library takes the key from the header that `ask::PROPERTY` gave it last, and `key`
 //! asks it for that key's name, because the player names it with each packet.
 //!
-//! The policy of a licence is heard and accepted, as the player's own library does with each one.
-//! What that says about the outputs of the TV reaches nobody there, so nothing of it is passed on.
-use super::{CONTEXT_WORDS, Heard, Licences, Policy, Right, Rights, hear};
+//! The policy of a licence is accepted, as the player's own library does with each one, see `accept`.
+//! Nothing of it is kept: what a licence restricts is enforced by the maker's library and the chip.
+use super::{CONTEXT_WORDS, Licences, Policy, Right, Rights};
 use crate::wire::{self, Reader, Writer, ask};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
@@ -21,6 +21,12 @@ const NO_SIGNATURE: u32 = 1;
 /// The domain that a licence is asked for: none. Two names of 16 bytes and a revision, all zero, as
 /// the player's library passes them.
 static NO_DOMAIN: [u32; 9] = [0; 9];
+
+/// The policy callback of a bind. The player's library answers 0 to every call, however many a
+/// licence brings.
+unsafe extern "C" fn accept(_: *const c_void, _: u32, _: *const c_void) -> i32 {
+    0
+}
 
 /// The maker's functions, by what the player calls them for.
 pub struct Usual {
@@ -81,6 +87,11 @@ impl Licences<'_> {
                 let [mut to, mut made] = [question.word()?, question.word()?]
                     .map(|room| vec![0u8; (room as usize).min(wire::LONGEST / 4)]);
                 let (mut to_length, mut length) = (to.len() as u32, made.len() as u32);
+                // Without room the player asks for the lengths only, and has no buffer.
+                let buffer = |room: &mut Vec<u8>| match room.is_empty() {
+                    true => null_mut(),
+                    false => room.as_mut_ptr(),
+                };
                 // SAFETY: see above. The rights live in `rights`.
                 let result = unsafe {
                     (calls.challenge)(
@@ -90,11 +101,11 @@ impl Licences<'_> {
                         NO_DOMAIN.as_ptr().cast(),
                         null(),
                         0,
-                        to.as_mut_ptr(),
+                        buffer(&mut to),
                         &mut to_length,
                         null_mut(),
                         null_mut(),
-                        made.as_mut_ptr(),
+                        buffer(&mut made),
                         &mut length,
                     )
                 };
@@ -125,15 +136,14 @@ impl Licences<'_> {
                 let slot = question.word()?;
                 let rights = Rights::read(question)?;
                 let context = self.context(slot)?;
-                let mut heard: Vec<Heard> = Vec::new();
                 // SAFETY: see above. The context stays until it is unbound.
                 let result = unsafe {
                     (self.calls.usual.bind)(
                         self.state,
                         rights.pointers.as_ptr(),
                         rights.pointers.len() as u32,
-                        Some(hear),
-                        (&raw mut heard).cast_const().cast(),
+                        Some(accept),
+                        null(),
                         context,
                     )
                 };
