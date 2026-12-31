@@ -353,6 +353,8 @@ the second. [`usb.rs`](src/usb.rs) has both, with the reasons in their exit stat
 
 - The page takes the screen to be 1280 × 720 or 1920 × 1080, as the list says. WebKit draws a
   smaller page with every pixel of the TV, so its letters stay sharp.
+- Where the page draws nothing it is black, not white. These pages write in white, and an old film
+  leaves room at its sides.
 - It hears the words of the TV's first browser at the end of the name, after `LumoTV/1`, and finds
   Lumo's [helper script](../streaming/src/answers.js) at the address where it looks for it. No serial
   number, no address and no number for advertisements is given.

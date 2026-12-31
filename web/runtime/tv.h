@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // What the page of a streaming service finds in the view that no other website does. The service
 // made this page for this TV: it lays itself out for one size, goes by the words that the TV's first
-// browser added to its name, moves its own focus, waits for one key as Back, and closes the app by
-// itself. It may also keep something until the next visit. service.h has the size and the words.
+// browser added to its name, moves its own focus, waits for one key as Back, closes the app by
+// itself, and has black where it draws nothing. It may also keep something until the next visit. service.h has the size and the words.
 // Included by view.c alone.
 #ifndef LUMO_TV_H
 #define LUMO_TV_H
@@ -33,7 +33,7 @@ static WebKitNetworkSession *keeping(void) {
 }
 
 // Call this after everything else has been said about the browser's name.
-static void be_a_tv(WebKitSettings *settings, WebKitUserContentManager *manager) {
+static void be_a_tv(WebKitWebView *web, WebKitSettings *settings, WebKitUserContentManager *manager) {
     char *name = g_strconcat(webkit_settings_get_user_agent(settings), tv_marks, NULL);
     webkit_settings_set_user_agent(settings, name);
     g_free(name);
@@ -42,6 +42,10 @@ static void be_a_tv(WebKitSettings *settings, WebKitUserContentManager *manager)
         WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
     webkit_user_content_manager_add_script(manager, script);
     webkit_user_script_unref(script);
+    // A page has white where it draws nothing, and these write in white. It would show beside an old
+    // film, and behind the text of a page that expects its preview there.
+    WebKitColor black = {0, 0, 0, 1};
+    webkit_web_view_set_background_color(web, &black);
 }
 
 // The page lays itself out for its own size, and WebKit draws it with every pixel of the TV. Returns

@@ -751,7 +751,7 @@ int main(int argc, char **argv) {
         // Not every website is made for a remote control. A page that moves the focus itself still does.
         webkit_settings_set_enable_spatial_navigation(settings, !tv_width);
         if (tv_width)
-            be_a_tv(settings, manager);
+            be_a_tv(web, settings, manager);
         else
             g_signal_connect(webkit_web_view_get_back_forward_list(web), "changed",
                              G_CALLBACK(history), web);
