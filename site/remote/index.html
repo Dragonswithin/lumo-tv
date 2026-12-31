@@ -31,7 +31,7 @@
 
   <div class="status">
     <strong><a href="https://github.com/Dragonswithin/lumo-remote/releases/latest/download/Lumo-Remote.apk">Download Lumo Remote from GitHub</a></strong><br>
-    Version 1.7.0 · Android 10 or newer. Open the downloaded APK on your phone to install it.
+    Version 1.9.0 · Android 10 or newer. Open the downloaded APK on your phone to install it.
     If you installed an earlier version from GitHub, choose <strong>Update</strong> to keep your pairings and saved settings.
     <p class="links">
       <a href="https://github.com/Dragonswithin/lumo-remote/releases/latest">Release notes and checksum</a>
@@ -43,10 +43,10 @@
     Lumo Remote should work with any Vizio TV that has SmartCast or Vizio OS. The M60-D1 and
     V555-H1 are confirmed so far. The other models in the guide are untested, so please tell us how yours does.</p>
 
-  <h2>Version 1.7.0</h2>
+  <h2>The app</h2>
   <div class="phones">
     <figure>
-      <a href="./screenshots/remote.png"><img src="./screenshots/remote.png" width="720" height="1600" loading="lazy" alt="TV remote with the current input, six shortcut buttons, soundbar volume, direction pad and keyboard"></a>
+      <a href="./screenshots/playing.png"><img src="./screenshots/playing.png" width="720" height="1600" loading="lazy" alt="TV remote with shortcut buttons, soundbar volume, direction pad, keyboard and a bar for the episode playing in Jellyfin"></a>
       <figcaption>The remote</figcaption>
     </figure>
     <figure>
@@ -64,7 +64,44 @@
   </div>
   <p>The pictures on this page show a simulated TV and soundbar.</p>
 
-  <h2>Recent changes</h2>
+  <h2>New in version 1.9.0</h2>
+  <ul>
+    <li><strong>Shortcuts</strong> lists the apps the TV reports. SmartCast TVs may report only some of them.</li>
+    <li><strong>Cast an app</strong> can send sound with the picture. This needs Android 17.</li>
+    <li>Casting lowers and raises the picture quality to suit your phone and network.</li>
+    <li>If the TV stops answering while you type, the unsent part of your text stays on the phone.</li>
+  </ul>
+  <h3>On a TV that runs Lumo TV</h3>
+  <p>These need <a href="/">Lumo TV</a>, which has no public installer yet. Most of them have been tried only
+    with simulated TVs. Setting up a TV by scanning a code is turned off in public versions.</p>
+  <div class="phones">
+    <figure>
+      <a href="./screenshots/lumo-playing.png"><img src="./screenshots/lumo-playing.png" width="720" height="1600" loading="lazy" alt="Remote with a bar for the film playing in Lumo Player and a Bluetooth symbol on the Settings button"></a>
+      <figcaption>What’s playing in Lumo Player</figcaption>
+    </figure>
+    <figure>
+      <a href="./screenshots/lumo-touchpad.png"><img src="./screenshots/lumo-touchpad.png" width="720" height="1600" loading="lazy" alt="Remote with a touchpad in place of the direction pad"></a>
+      <figcaption>Touchpad</figcaption>
+    </figure>
+    <figure>
+      <a href="./screenshots/lumo-desktop.png"><img src="./screenshots/lumo-desktop.png" width="720" height="1600" loading="lazy" alt="Touchpad, a row of computer keys and the phone keyboard for Lumo Desktop"></a>
+      <figcaption>Keyboard for Lumo Desktop</figcaption>
+    </figure>
+    <figure>
+      <a href="./screenshots/lumo-bluetooth.png"><img src="./screenshots/lumo-bluetooth.png" width="720" height="1600" loading="lazy" alt="Settings with Control without Wi-Fi turned on and using Bluetooth"></a>
+      <figcaption>Control without Wi-Fi</figcaption>
+    </figure>
+  </div>
+  <ul>
+    <li>See what’s playing in Lumo Player, pause and seek. You can also browse the player’s library
+      after allowing it on the TV.</li>
+    <li>Move a pointer in Lumo Hub and the TV’s menus with the touchpad.</li>
+    <li>Use Lumo Desktop with the touchpad and a keyboard that has Ctrl, Alt and function keys.</li>
+    <li>Keep control over Bluetooth when Wi-Fi stops working. This needs Android 14 or newer.</li>
+    <li>Accept or withdraw Google’s terms for Chromecast in <strong>Settings → TV privacy</strong>.</li>
+  </ul>
+
+  <h2>Earlier changes</h2>
   <ul>
     <li>Version 1.7.0 can turn your TV and soundbar on and off together. Hold <strong>Power</strong> on the
       remote to link them, or to turn a device on when Lumo opens. Lumo can only turn on a device that stays
@@ -100,46 +137,6 @@
     <li>Pins without a downloaded icon show just the app’s name. <strong>App download settings</strong>
       appears after you download the full app list, because TV app icons come from that list.</li>
   </ul>
-
-  <h2>In the next version</h2>
-  <p><strong>None of this is in the 1.7.0 download.</strong> Most of it is for TVs that run
-    <a href="/">Lumo TV</a>, and most of it has been tried only with simulated TVs.</p>
-  <div class="phones">
-    <figure>
-      <a href="./screenshots/next-playing.png"><img src="./screenshots/next-playing.png" width="720" height="1600" loading="lazy" alt="Next version: remote with a bar for the film playing in Lumo Player and a Bluetooth symbol on the Settings button"></a>
-      <figcaption>What’s playing in Lumo Player</figcaption>
-    </figure>
-    <figure>
-      <a href="./screenshots/next-touchpad.png"><img src="./screenshots/next-touchpad.png" width="720" height="1600" loading="lazy" alt="Next version: remote with a touchpad in place of the direction pad"></a>
-      <figcaption>Touchpad</figcaption>
-    </figure>
-    <figure>
-      <a href="./screenshots/next-desktop.png"><img src="./screenshots/next-desktop.png" width="720" height="1600" loading="lazy" alt="Next version: touchpad, a row of computer keys and the phone keyboard for Lumo Desktop"></a>
-      <figcaption>Keyboard for Lumo Desktop</figcaption>
-    </figure>
-    <figure>
-      <a href="./screenshots/next-bluetooth.png"><img src="./screenshots/next-bluetooth.png" width="720" height="1600" loading="lazy" alt="Next version: Settings with Control without Wi-Fi turned on and using Bluetooth"></a>
-      <figcaption>Control without Wi-Fi</figcaption>
-    </figure>
-  </div>
-  <h3>On any supported TV</h3>
-  <ul>
-    <li><strong>Shortcuts</strong> lists the apps the TV reports. SmartCast TVs may report only some of them.</li>
-    <li><strong>Cast an app</strong> can send sound with the picture. This needs Android 17.</li>
-    <li>Casting lowers and raises the picture quality to suit your phone and network.</li>
-    <li>If the TV stops answering while you type, the unsent part of your text stays on the phone.</li>
-  </ul>
-  <h3>On a TV that runs Lumo TV</h3>
-  <ul>
-    <li>See what’s playing in Lumo Player, pause and seek. You can also browse the player’s library
-      after allowing it on the TV.</li>
-    <li>Move a pointer in Lumo Hub and the TV’s menus with the touchpad.</li>
-    <li>Use Lumo Desktop with the touchpad and a keyboard that has Ctrl, Alt and function keys.</li>
-    <li>Keep control over Bluetooth when Wi-Fi stops working. This needs Android 14 or newer.</li>
-    <li>Accept or withdraw Google’s terms for Chromecast in <strong>Settings → TV privacy</strong>.</li>
-  </ul>
-  <p>Control without Wi-Fi works only with Lumo TV, which has no public installer yet, and setting up a TV
-    by scanning a code is turned off in public versions.</p>
 
   <h2>Did Lumo work with your TV?</h2>
   <p>Open <strong>Settings → Feedback</strong> or <strong>? → Give feedback</strong>.

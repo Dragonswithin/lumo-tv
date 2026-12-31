@@ -18,7 +18,7 @@
 <main>
   <p><a href="/remote/">← Lumo Remote</a></p>
   <h1>Privacy policy</h1>
-  <p class="tagline">Last updated December 29, 2026 at 4:45 a.m. Pacific</p>
+  <p class="tagline">Last updated December 30, 2026</p>
 
   <p>Lumo Remote collects no personal information automatically. The app contains no analytics, ads,
     crash reporting, or tracking SDK. You can use the remote without an account.</p>
@@ -31,7 +31,24 @@
     Remove a device in Paired devices to delete its saved pairing. Clearing app storage deletes all local
     data. The TV may retain its own authorized-device entry, which you can remove in its settings.</p>
 
+  <p>If you turn on <strong>Control without Wi-Fi</strong> for a paired TV running Lumo TV, the app saves
+    that TV’s Bluetooth address and channel number in app-private storage. It gets them from the TV over
+    your home network. Turn the switch off in <strong>Settings → Control without Wi-Fi</strong> to remove
+    those details while keeping your Wi-Fi pairing.</p>
+
   <p>Group names, membership and the last selected group stay on this phone. Removing a pairing removes it from all groups.</p>
+
+  <p>Browsing the <strong>Player library</strong> on Lumo TV requires separate permission on the TV for each
+    paired phone. You can revoke it in Player settings. The phone sends searches and playback choices to the
+    selected TV. The TV returns the permitted titles, descriptions and resume positions. Small preview
+    images travel only over Wi-Fi. Server credentials and file paths stay on the TV. The app keeps this view
+    in memory, clears it when you leave or put the app in the background, and saves no library or search
+    history.</p>
+
+  <p>Text you type with the remote’s keyboard goes only to the selected TV. This includes what you type for
+    Lumo Desktop. Lumo does not log it or save it on the phone. While something plays in <strong>Lumo
+    Player</strong>, the remote reads its title, description, length and position from the TV and keeps them
+    in memory.</p>
 
   <p>If a TV reports that its SmartCast terms are pending, Lumo remembers this with the pairing so it can disable TV
     app launches. It clears the reminder when the TV confirms acceptance. You review and accept the SmartCast terms
@@ -104,6 +121,12 @@
       TVs and soundbars. Pairing and controls communicate with the device you select. Turning on a Samsung TV
       sends a wake-up packet with that TV’s hardware address to every device on your local network. A Wi-Fi password
       entered during TV or soundbar setup is sent only to the selected device and is never saved by the app.</li>
+    <li><strong>Bluetooth control</strong> — On Android 14 or newer, Lumo can use Nearby devices access to
+      connect directly to the selected Lumo TV when Wi-Fi is unavailable. This requires your opt-in for that
+      TV. Lumo checks the TV’s saved certificate before sending the pairing token and controls over the
+      encrypted connection. It closes the connection when you leave the app, turn off the screen or switch
+      devices. Lumo does not scan for Bluetooth devices, advertise your phone or request location
+      access.</li>
     <li><strong>scfs.vizio.com</strong> — The built-in app list works offline. Only when you confirm a
       download does the phone request the U.S. app list and launch instructions from Vizio. Vizio can see
       your public IP address. Lumo sends no pairing credentials or viewing history. There are no automatic
@@ -117,9 +140,9 @@
       redirects. The TV receives the separate HTTPS player URL you entered. Older HTTP connections remain on the
       phone for editing or removal. Lumo won’t use them. Removing a server shortcut deletes its saved connection
       from the phone. You can revoke the key in the server dashboard.</li>
-    <li><strong>GitHub</strong> — tapping the optional TV helper guide, or <strong>Lumo TV on GitHub</strong> in a
-      TV model’s setup note, opens a fixed link in your browser or GitHub app. The links contain no device
-      details, Jellyfin settings or credentials.</li>
+    <li><strong>GitHub</strong> — tapping the optional TV helper guide, or <strong>Lumo TV on
+      GitHub</strong> in a TV model's setup note, opens a fixed link in your browser or GitHub app. The
+      links contain no device details, Jellyfin settings or credentials.</li>
     <li><strong>policies.google.com</strong> — tapping Review Google’s Privacy Policy opens
       https://policies.google.com/privacy in your phone browser. Lumo adds no device information or
       credentials to the link. Opening the page leaves your TV settings unchanged. For a TV that runs
@@ -144,17 +167,25 @@
       other apps. Lumo buffers video and sound briefly in memory and never saves them. Closing the page,
       leaving Lumo or switching TVs ends direct casting. If you use Android’s display picker, Lumo shows
       the picture only. Android controls the display selection and when sharing ends.</li>
-    <li><strong>Cast an app</strong> — Android asks you to select and approve one app each time. Lumo uses a
-      foreground service to send the app’s picture over an encrypted connection to the selected TV’s
-      verified Cast receiver. Anyone watching that TV can see what you do in the shared app. Lumo
-      requests neither full-screen sharing nor audio. Sound stays on your phone. Lumo buffers frames in
-      memory without saving them. It keeps no list of installed or shared apps. To stop, use Android’s
-      sharing indicator or Stop casting in Lumo. Switching TVs or closing Lumo from Recents also ends
-      sharing.</li>
+    <li><strong>Cast an app</strong> — Android asks you to select and approve one app’s picture each time.
+      Anyone watching the TV can see what you do in that app. If you allow sound, Lumo shows this notice
+      before you share. <strong>The TV plays all music, video and game sound from your phone while you
+      share.</strong> This includes other apps in your Android profile. Apps can block their audio. Calls,
+      notification sounds and audio outside Android’s media and game categories are excluded. Android
+      requires its audio recording permission for playback capture. Lumo never uses the microphone. Your
+      phone keeps playing at its current volume. If you decline, sharing continues with the picture only.
+      Lumo remembers your choice on this phone. To change it, open Settings → App → Offer sound when casting
+      an app.</li>
   </ul>
-  <p>Those destinations receive ordinary network information, including the connecting IP address. Their
-    operators have their own privacy practices. Pairing tokens are sent only to the pinned TV that issued
-    them. Each Jellyfin API key is sent only to its configured API server.</p>
+  <p>Lumo uses a foreground service to send the shared picture and any approved playback audio over an
+    encrypted connection only to the chosen TV’s verified Cast receiver on your home network. It buffers
+    them briefly in memory and saves no recording. It keeps no list of installed or shared apps. To stop,
+    use Android’s sharing indicator or Stop casting in Lumo. Switching TVs or closing Lumo from Recents also
+    ends sharing. The grant expires with the share.</p>
+
+  <p>Internet and local network destinations receive ordinary network information, including the connecting
+    IP address. Their operators have their own privacy practices. Pairing tokens are sent only to the pinned
+    TV that issued them. Each Jellyfin API key is sent only to its configured API server.</p>
 
   <h2>TV privacy settings</h2>
 
