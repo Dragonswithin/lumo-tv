@@ -69,34 +69,40 @@ fn version(text: &str, name: &str) -> String {
     value.unwrap_or_default().into()
 }
 
-/// Answer on the loopback until the program ends.
-pub fn start(versions: &Versions) -> Result<()> {
-    let tv = format!(
-        r#"{{"model": "{MODEL}", "year": {YEAR}, "firmware": "{}"}}"#,
-        versions.firmware
-    );
+/// `lumo-streaming answers FIRMWARE`: answer on the loopback until somebody ends this process. It is
+/// one of its own, because the launcher cannot start threads once the browser's namespace is there.
+pub fn run(firmware: &str) -> Result<()> {
+    let tv = format!(r#"{{"model": "{MODEL}", "year": {YEAR}, "firmware": "{firmware}"}}"#);
     let script = include_str!("answers.js").replace("__TV__", &tv);
+    let mut servers = Vec::new();
     for port in PORTS {
         let both: [SocketAddr; 2] = [
             (Ipv4Addr::LOCALHOST, port).into(),
             (Ipv6Addr::LOCALHOST, port).into(),
         ];
         for address in both {
-            let server = match TcpListener::bind(address) {
-                Ok(server) => server,
-                Err(error) => {
-                    eprintln!("lumo-streaming: no answers at {address}: {error}");
-                    continue;
-                }
-            };
+            match TcpListener::bind(address) {
+                Ok(server) => servers.push((server, port)),
+                Err(error) => eprintln!("lumo-streaming: no answers at {address}: {error}"),
+            }
+        }
+    }
+    crate::cage::change_user(crate::cage::ANSWERING)?;
+    crate::cage::end_with_parent()?;
+    let threads: Vec<_> = servers
+        .into_iter()
+        .map(|(server, port)| {
             let script = script.clone();
             thread::spawn(move || {
                 for asked in server.incoming().flatten() {
                     // A page that hangs up early is its own matter.
                     let _ = serve(asked, port, &script);
                 }
-            });
-        }
+            })
+        })
+        .collect();
+    for thread in threads {
+        let _ = thread.join();
     }
     Ok(())
 }

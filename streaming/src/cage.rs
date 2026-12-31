@@ -18,6 +18,9 @@ const USER: u32 = 26203;
 const DEVICES: [&str; 6] = ["null", "zero", "full", "random", "urandom", "mali"];
 /// The one device of the helper that shows the pictures.
 pub const SCREEN_DEVICE: &str = "hidtv2dge";
+/// Who answers the pages: not the browser's user, whose packets the filter would hold back on the way
+/// to the browser.
+pub const ANSWERING: u32 = 26204;
 /// The first to go when memory runs out, so that the TV itself goes on.
 const GO_FIRST: &str = "800";
 /// Where FOLDER appears. It is inside the new `/system`, so no folder has to exist for it.
@@ -95,14 +98,16 @@ pub fn cover_the_rest() -> Result<()> {
 }
 
 /// The helper gets no network, only the screen, and no rights.
-pub fn screen_space(number: u64, keys: libc::c_int) -> Result<()> {
+pub fn screen_space(number: u64, browsers: [libc::c_int; 3]) -> Result<()> {
     // SAFETY: the call only changes what this process sees.
     check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWNET) })?;
     let quiet = libc::MS_NOSUID | libc::MS_NOEXEC;
     mount("tmpfs", "/dev", "tmpfs", quiet, "size=64k,mode=755")?;
     device(&format!("/dev/{SCREEN_DEVICE}"), number)?;
-    // SAFETY: the helper has no use for the browser's keys.
-    unsafe { libc::close(keys) };
+    // SAFETY: the helper has no use for the browser's files. Those that are not open stay so.
+    for file in browsers {
+        unsafe { libc::close(file) };
+    }
     drop_rights()?;
     end_with_parent()
 }
@@ -113,11 +118,16 @@ pub fn give_up_rights() -> Result<()> {
 }
 
 pub fn drop_rights() -> Result<()> {
+    change_user(USER)
+}
+
+/// The kernel forgets `end_with_parent` with a change of the user, so that comes after.
+pub fn change_user(user: u32) -> Result<()> {
     // SAFETY: these calls only take rights away from this process.
     unsafe {
         check(libc::setgroups(0, null()))?;
-        check(libc::setgid(USER))?;
-        check(libc::setuid(USER))?;
+        check(libc::setgid(user))?;
+        check(libc::setuid(user))?;
         check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))
     }
 }

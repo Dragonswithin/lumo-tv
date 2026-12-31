@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Build the two parts of the streaming apps for the TV into a folder:
-# libstreaming.so for the TV's browser and lumo-streaming, its launcher.
+# Build the parts of the streaming apps for the TV into a folder: libstreaming.so and
+# libstreaming_media.so for the TV's browser and lumo-streaming, its launcher.
 #
 #   tools/streaming.sh OUT CAST_LIB
 #
@@ -30,7 +30,10 @@ export CARGO_HOME=$work/cargo CARGO_TARGET_DIR=$work/target
 common="-C linker=ld.lld -C linker-flavor=ld.lld -C link-arg=-zmax-page-size=4096"
 CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="--sysroot $work/arm $common -L native=$work/link -C link-arg=-lc++abi" \
     cargo build -j8 --offline --locked --release --target $gnu --lib --manifest-path "$root/streaming/Cargo.toml"
+CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="--sysroot $work/arm $common -L native=$work/link -C link-arg=-lc++abi" \
+    cargo build -j8 --offline --locked --release --target $gnu --manifest-path "$root/streaming/media/Cargo.toml"
 CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="--sysroot $work/static $common -C link-self-contained=yes" \
     cargo build -j8 --offline --locked --release --target $musl --bin lumo-streaming --manifest-path "$root/streaming/Cargo.toml"
 install -D -m 644 "$work/target/$gnu/release/libstreaming.so" "$out/libstreaming.so"
+install -D -m 644 "$work/target/$gnu/release/libstreaming_media.so" "$out/libstreaming_media.so"
 install -D -m 755 "$work/target/$musl/release/lumo-streaming" "$out/lumo-streaming"

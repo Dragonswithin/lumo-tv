@@ -16,8 +16,9 @@
 //! runs as a user without rights in mounts of its own, see `cage`. Its own sandbox is off, as the
 //! original started it. `answers` gives its pages what they ask about the TV.
 //!
-//! Three processes: this one mounts and watches, a helper shows the finished pictures on the screen
-//! layer, with the only other device, see `cast/src/screen.rs`, and the first process in a namespace
+//! Four processes: this one mounts and watches, a helper shows the finished pictures on the screen
+//! layer, with the only other device, see `cast/src/screen.rs`, one answers the pages, see `answers`, and
+//! the first process in a namespace
 //! of its own starts the browser and waits for it. When that one ends, the kernel ends every process
 //! of the browser.
 /// The parts of the Cast receiver's program that this one shares. They are declared inside one
@@ -38,20 +39,33 @@ use shared::names::Names;
 use shared::{frames, screen};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Result, Write};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-/// Where the browser's end of the pipe for keys is, `keys::FILE` of the library.
-const KEYS: libc::c_int = 5;
+/// The files that the browser's libraries find at these numbers. The media library has the base's
+/// connection and, if there is one, its memory for pictures (`lumo_line::cast::media`). The keys are
+/// `keys::FILE` of the other library.
+const MEDIA: libc::c_int = 5;
+const PICTURES: libc::c_int = 6;
+const KEYS: libc::c_int = 7;
+/// The base leaves those two open for this program and names their numbers here. Without them the
+/// numbers are taken all the same, or the browser would open something of its own there, which the
+/// media library would take for the base.
+const HANDED: [(&str, libc::c_int); 2] = [
+    ("LUMO_STREAMING_MEDIA", MEDIA),
+    ("LUMO_STREAMING_PICTURES", PICTURES),
+];
 /// The letters that are passed on.
 const LETTERS: &[u8] = b"UDLROB";
 /// The argument that makes this program the first process of the browser's namespace.
 const FIRST: &str = "first";
 const MYSELF: &str = "/proc/self/exe";
+/// The argument that makes this program the server of `answers`.
+const ANSWERS: &str = "answers";
 /// Without the first, the browser drops every key. The second keeps the server for developer tools shut,
 /// which would answer the whole network: only root may open port 1, and the browser is not root. (0 does
 /// not mean none, but any free port.) The third keeps reports of crashes on the TV.
@@ -79,6 +93,9 @@ fn main() -> ExitCode {
     let end = match args.split_first() {
         Some((word, _)) if word == screen::ARGUMENT => screen::run(),
         Some((word, rest)) if word == FIRST && std::process::id() == 1 => first(rest),
+        Some((word, rest)) if word == ANSWERS => {
+            answers::run(rest.first().map_or("", String::as_str))
+        }
         _ => match args.as_slice() {
             [folder, seconds, address, options @ ..] => match seconds.parse() {
                 Ok(seconds) => trial(folder, Duration::from_secs(seconds), address, options),
@@ -104,8 +121,14 @@ fn usage() -> ExitCode {
 fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Result<()> {
     // SAFETY: the call changes one number of this process.
     unsafe { libc::umask(0o022) };
-    // Before anything else is open, so that `KEYS` is free.
+    // Before anything else is open, so that the numbers are free.
+    let handed = for_the_media_library()?;
     let mut keys = key_pipe()?;
+    for (file, place) in &handed {
+        // SAFETY: nothing of this program uses the number. The copy stays open over `exec`.
+        check(unsafe { libc::dup2(file.as_raw_fd(), *place) })?;
+    }
+    drop(handed);
     let screen_number = fs::metadata(format!("/dev/{SCREEN_DEVICE}"))?.rdev();
     let mut names = Names::find();
     // SAFETY: this program has one thread. The call only changes what it and its children see.
@@ -124,8 +147,14 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
         .stdin(Stdio::from(helper_end))
         .stdout(Stdio::from(for_screen));
     // SAFETY: only system calls in the child, and this program has one thread.
-    unsafe { helper.pre_exec(move || cage::screen_space(screen_number, KEYS)) };
+    unsafe { helper.pre_exec(move || cage::screen_space(screen_number, [MEDIA, PICTURES, KEYS])) };
     let mut helper = helper.spawn()?;
+    let mut answering = Command::new(MYSELF)
+        .arg(ANSWERS)
+        .arg(&versions.firmware)
+        .env_clear()
+        .stdin(Stdio::null())
+        .spawn()?;
     // From here on, the next process is the first one in a namespace of its own.
     // SAFETY: as above.
     check(unsafe { libc::unshare(libc::CLONE_NEWPID) })?;
@@ -146,8 +175,6 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
     // SAFETY: one system call in the child.
     unsafe { first.pre_exec(cage::end_with_parent) };
     let mut first = first.spawn()?;
-    // After the helpers, because a program with threads cannot start them.
-    answers::start(&versions)?;
 
     let mut words = File::from(words);
     words.write_all(&[1])?;
@@ -167,9 +194,33 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
     // A trial has nothing to keep, so there is no polite end.
     first.kill()?;
     first.wait()?;
+    answering.kill()?;
+    answering.wait()?;
     drop(words);
     helper.wait()?;
     Ok(())
+}
+
+/// What goes to `MEDIA` and `PICTURES`, as copies above all the numbers that are used here, because
+/// the base's files can have any number now. A missing one is a connection whose other end is closed:
+/// nothing can be sent into it, and it is no memory.
+fn for_the_media_library() -> Result<Vec<(OwnedFd, libc::c_int)>> {
+    let mut files = Vec::new();
+    for (name, place) in HANDED {
+        let from = match std::env::var(name) {
+            Ok(number) => number.parse().map_err(|_| ErrorKind::InvalidInput)?,
+            Err(_) => pair()?.0.into_raw_fd(),
+        };
+        // SAFETY: the calls make one more number for a file that is open here, and close the old.
+        let copy = unsafe {
+            let copy = libc::fcntl(from, libc::F_DUPFD_CLOEXEC, KEYS + 1);
+            check(copy)?;
+            libc::close(from);
+            OwnedFd::from_raw_fd(copy)
+        };
+        files.push((copy, place));
+    }
+    Ok(files)
 }
 
 /// The pipe through which the browser gets its keys. The end it reads stays open at `KEYS`.
@@ -255,6 +306,8 @@ fn first(args: &[String]) -> Result<()> {
     };
     let browser = browser.spawn()?.id();
     cage::drop_rights()?;
+    // Again, because the change of the user forgot it.
+    cage::end_with_parent()?;
     loop {
         let mut status = 0;
         // SAFETY: the kernel writes one number to `status`.
