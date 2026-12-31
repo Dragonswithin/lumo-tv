@@ -1800,6 +1800,24 @@ The second column of results carries forward the other 17 checks.
 | Sample table | 1 | 1 |
 | Sound and picture interleave | 0 | 1 |
 
+The file headers of the 23 titles with a wrong width, height or
+rotation were read in a later visit, without playing them:
+
+| Reason | Coded size | Titles | Pictures per second |
+| --- | --- | ---: | ---: |
+| Width | 2224×1088 | 8 | 10–15 |
+| Width | 3840×2160 | 4 | 59–60 |
+| Rotation | 1440×1088 | 4 | 15 |
+| Rotation | 1920×1088 | 5 | 30–58 |
+| Height | 720×1280 | 1 | 30 |
+| Height | 1920×1440 | 1 | 30 |
+
+All eight of 2224×1088 and two of the four in 4K also need a turn.
+A generated film of 2224×1088 at 15 per second then went to the
+decoder on the TV. Of 46 pictures sent it decoded one and showed none.
+The chip's program only sets up H.264 of up to 120 by 68 blocks of 16
+dots, so 1920×1088 is its limit and not just the largest size tried.
+
 Median selection to title was 418.5 ms in the first group of
 checks and 418 ms in the second. Back always restored the tile.
 The second visit reached a resident high water of 10,112 KiB.

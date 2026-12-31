@@ -623,11 +623,12 @@ The shares come from a [2025 survey](https://selfh.st/survey/2025-results/) of
      TV. Base copies the decoder's pictures and
      [the GPU turns them](../player/README.md#films-filmed-upright). On the TV
      check how smooth it is, the colors, and a seek and a pause.
-   * **Taller than 1088 rows.** The decoder gives no picture. Cast already
-     draws 720×1280 with the processor. Player does not yet.
-   * **Larger, such as 4K.** The decoder gives no picture. By its measured
-     speed at 1080p, the processor would be far too slow as well. Player has
-     to say so plainly.
+   * **Upright, up to 1280 rows.** The decoder gives no picture above 1088
+     rows. Cast [draws 720×1280](changes/cast-portrait.md) at 30 pictures per
+     second with the processor. Player could do the same and does not yet.
+   * **Larger, up to 4K.** The decoder gives no picture, and Player says so. In
+     4K the processor would be far too slow as well. What to do about the sizes
+     in between is [open](issues.md#release-blockers-and-hardware-limits).
 5. **Keep the sign-in on the TV,** where only Lumo can read it. The owner can
    add several servers, sign out and remove each one.
 
