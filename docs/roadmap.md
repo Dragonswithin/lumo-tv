@@ -476,11 +476,12 @@ the first 8 s, and 4.6 s with the engine's script compiler on, which is off on t
 compiler would save about a tenth. Pluto TV ended with an error there, and it isn't known
 yet whether its films are protected.
 
-**Nineteen more services** are in [the list](../streaming/apps) for the original's browser since
-December 31, 2026, from Acorn TV to Spectrum TV. On the TV each showed its real first page or its
-sign-in there. Nobody signed in, so whether their films play is not known. Thirteen others with
-mostly protected films did not get that far yet and are not in the list for that browser: AMC+, DAZN,
-DirecTV, FOX One, Hallmark+, Hulu, NBA, NBC News, NFL, Philo, Sling TV, STARZ and Sundance Now.
+**Twenty-seven more services** are in [the list](../streaming/apps) for the original's browser since
+December 31, 2026, from Acorn TV to Sundance Now. On the TV each showed its real first page or its
+sign-in there, eight of them in a second round with a minute for each. Nobody signed in, so whether
+their films play is not known. NFL opened there too and stays with Lumo's own engine. Four others with mostly protected
+films are not in the list: AMC+ is to be tried again with a later package, DirecTV and FOX One ask
+for a device number, which stays empty, and NBC News stops at its logo.
 
 **Handing over a single film** is the owner's idea for services with open and protected films.
 The service's page runs in the Web Engine, and only a protected film opens in the original's
