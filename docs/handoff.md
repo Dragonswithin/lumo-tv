@@ -1,8 +1,9 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed**: `4a6ae3f56fa0`, for `2f38f24bd713`, with the new Web Engine `8916d705ab14`. Built from `576f92e4`. Only for the reference TV,
-because it has Add a Phone. New since `2f38f24bd713`:
+**On the TV and kept** since December 31: `4a6ae3f56fa0`, before it `2f38f24bd713`, with the new Web Engine `8916d705ab14`. Built from `576f92e4`. Only for the
+reference TV, because it has Add a Phone. Netflix shows its complete start page there and wants to play a preview, Amazon's server runs, and Pluto TV gets the
+keys for its films. New since `2f38f24bd713`:
 
 - A streaming app can open in [Lumo's own engine](../web/README.md), which has WebGL, lets a page load its helper script from the TV itself and keeps
   a page's timers running while it draws.
@@ -11,8 +12,8 @@ because it has Add a Phone. New since `2f38f24bd713`:
   What the library writes stays in the folder `home-playready`. No update touches it, and Lumo's reset removes it.
 - `lumo-start parts` knows `libcutils.so`, which Amazon's server needs, and gives that server the right to start, also if it is there already.
 
-Base, `lumo-start`, `lumo-streaming` and `lumo-web` changed. Everything else is byte for byte as installed. Install it without `--from`, then the engine with
-`web/install.py root@TV FOLDER --upgrade`. The folder `streaming` comes along as before. Lumo Remote up to 1.9.0 refuses a list with more than 21 entries.
+Base, `lumo-start`, `lumo-streaming` and `lumo-web` changed. Everything else is byte for byte the same. The folder `streaming` comes along as before.
+Lumo Remote up to 1.9.0 refuses a list with more than 21 entries.
 Player and web apps count too, so the folder for the reference TV has 18 services.
 
 In one closed guest `lumo-start parts` brought the open parts back on a cleaned system, and a second run gave Amazon's server its right to start again. The server
@@ -22,7 +23,7 @@ service did not work because of a mistake in the test, so the page had no addres
 installed engine to the new one, because the guest had none before, a protected film, a page of a service, Netflix and YouTube. The guest had none of
 the maker's signed programs.
 
-**On the TV and kept** since December 31: `2f38f24bd713`, before it `0941c4bf5fe8`, with the same Web Engine `1f6ad788b166`. Built from `cbf8dc7b`. Only for the
+**Replaced** `2f38f24bd713`, on the TV since December 31, before it `0941c4bf5fe8`, with the same Web Engine `1f6ad788b166`. Built from `cbf8dc7b`. Only for the
 reference TV, because it has Add a Phone. YouTube, Pluto TV and Tubi open there, films in the browser play without a dropped picture, and the keys and
 Home work. New since `0941c4bf5fe8`:
 
@@ -79,6 +80,9 @@ Seen on the TV with the page of each service, without an account: Prime Video ha
 own player at port 4567, which nothing serves yet. Tubi had its first picture after 3.3 s, played its opening video (720p, 24 pictures per
 second, 71 of 72 shown) and, after OK, a second one at 480p, with the keys of the remote. Changing the input ended it and Cast came back. What
 the pages look like was not seen, because nobody was at the TV and Lumo has no picture of its screen.
+
+**Switch the TV on before every update**, with `lumo-cli key power-on`. In standby the release stays on trial, and `web/install.py` then refuses the
+engine with "expected the matching settled Hub release".
 
 A release with a new engine goes on with `start/alone.sh root@TV update FOLDER`, without `--from`, and then `web/install.py root@TV FOLDER
 --upgrade`. Without a new engine it is `start/alone.sh root@TV update FOLDER --from INSTALLED/release.tar`, where `INSTALLED` is the folder of the
