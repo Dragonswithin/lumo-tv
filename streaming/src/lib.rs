@@ -42,10 +42,13 @@ mod refuse;
 
 use shared::cxx::This;
 // The shared parts name each other from the root.
-use shared::{cxx, frames, licence, straight};
+use shared::{cxx, directfb, frames, licence, straight};
 // Only the TV has the part of it that names this one from the root.
 #[cfg(target_arch = "arm")]
 use shared::sealed;
+
+/// This program opens no window of its own, see `directfb`.
+const WINDOW_MORE: &[(usize, directfb::Call)] = &[];
 
 fn say(text: &str) {
     eprintln!("lumo-streaming: {text}");

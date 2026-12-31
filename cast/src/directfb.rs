@@ -11,7 +11,8 @@
 //! library about the three frames and nothing else. That works because the receiver names this
 //! library before the C library. Every other call goes on to the kernel.
 //!
-//! The thread of the graphics chip makes all calls. There is one window at a time.
+//! The thread of the graphics chip makes all calls. There is one window at a time with pictures. A
+//! program that opens one of its own, for keys alone, gets the same window with `crate::WINDOW_MORE`.
 //!
 //! Over a movie that needs most of the TV, the page gets 30 pictures per second instead of 60, see
 //! `Pace`.
@@ -34,24 +35,34 @@ const TRIPLE: u32 = 0x200;
 
 /// A function by the number of its arguments. Each argument is one word.
 #[derive(Clone, Copy)]
-union Call {
-    one: unsafe extern "C" fn(This) -> i32,
-    two: unsafe extern "C" fn(This, *mut u32) -> i32,
-    three: unsafe extern "C" fn(This, *mut u32, *mut u32) -> i32,
-    four: unsafe extern "C" fn(This, u32, *mut *mut u32, *mut u32) -> i32,
-    give: unsafe extern "C" fn(This, u32, *mut This) -> i32,
-    give_first: unsafe extern "C" fn(This, *mut This) -> i32,
+pub union Call {
+    pub one: unsafe extern "C" fn(This) -> i32,
+    pub two: unsafe extern "C" fn(This, *mut u32) -> i32,
+    pub three: unsafe extern "C" fn(This, *mut u32, *mut u32) -> i32,
+    pub four: unsafe extern "C" fn(This, u32, *mut *mut u32, *mut u32) -> i32,
+    pub give: unsafe extern "C" fn(This, u32, *mut This) -> i32,
+    #[allow(
+        dead_code,
+        reason = "only a program with a window of its own waits for events"
+    )]
+    pub wait: unsafe extern "C" fn(This, u32, u32) -> i32,
+    pub give_first: unsafe extern "C" fn(This, *mut This) -> i32,
 }
 
 #[repr(C)]
-struct Thing<const CALLS: usize> {
+pub struct Thing<const CALLS: usize> {
     own: [usize; 2],
     calls: [Call; CALLS],
 }
 
 /// Lets a table be written with the places that the header gives a function, in bytes.
-const fn thing<const CALLS: usize>(known: &[(usize, Call)]) -> Thing<CALLS> {
-    let mut calls = [Call { one: unknown }; CALLS];
+pub const fn thing<const CALLS: usize>(known: &[(usize, Call)]) -> Thing<CALLS> {
+    let mut calls = [Call { one: fine }; CALLS];
+    let mut i = 0;
+    while i < CALLS {
+        calls[i] = UNKNOWN[i];
+        i += 1;
+    }
     // Every object can be held and let go. All of them stay.
     calls[0] = Call { one: fine };
     calls[1] = Call { one: fine };
@@ -63,6 +74,16 @@ const fn thing<const CALLS: usize>(known: &[(usize, Call)]) -> Thing<CALLS> {
     Thing { own: [0; 2], calls }
 }
 
+/// The same table with some more places filled.
+const fn with<const CALLS: usize>(mut thing: Thing<CALLS>, more: &[(usize, Call)]) -> Thing<CALLS> {
+    let mut i = 0;
+    while i < more.len() {
+        thing.calls[more[i].0 / 4 - 2] = more[i].1;
+        i += 1;
+    }
+    thing
+}
+
 static MAIN: Thing<28> = thing(&[
     (0x34, Call { give: get_layer }),
     (0x6c, Call { one: fine }), // WaitIdle
@@ -72,18 +93,21 @@ static LAYER: Thing<40> = thing(&[
     (0x2c, Call { two: get_form }),
     (0x78, Call { give: make_window }),
 ]);
-static WINDOW: Thing<55> = thing(&[
-    (
-        0x24,
-        Call {
-            give_first: get_surface,
-        },
-    ),
-    (0x40, Call { one: fine }), // SetOptions
-    (0x44, Call { two: get_zero }),
-    (0x54, Call { one: fine }), // SetOpacity
-    (0x70, Call { one: fine }), // SetBounds
-]);
+static WINDOW: Thing<55> = with(
+    thing(&[
+        (
+            0x24,
+            Call {
+                give_first: get_surface,
+            },
+        ),
+        (0x40, Call { one: fine }), // SetOptions
+        (0x44, Call { two: get_zero }),
+        (0x54, Call { one: fine }), // SetOpacity
+        (0x70, Call { one: fine }), // SetBounds
+    ]),
+    crate::WINDOW_MORE,
+);
 static SURFACE: Thing<68> = thing(&[
     (0x10, Call { two: get_abilities }),
     (0x18, Call { three: get_size }),
@@ -95,17 +119,32 @@ static SURFACE: Thing<68> = thing(&[
     (0x114, Call { two: get_place }),
 ]);
 
-fn object<const CALLS: usize>(thing: &'static Thing<CALLS>) -> This {
+pub fn object<const CALLS: usize>(thing: &'static Thing<CALLS>) -> This {
     (&raw const *thing).cast_mut().cast()
 }
 
-unsafe extern "C" fn fine(_: This) -> i32 {
+pub unsafe extern "C" fn fine(_: This) -> i32 {
     OK
 }
-unsafe extern "C" fn unknown(_: This) -> i32 {
-    say("the graphics library asks DirectFB for something new");
+/// Stands in every place that nobody has needed so far. Each of them knows its own.
+unsafe extern "C" fn unknown<const PLACE: usize>(this: This) -> i32 {
+    let object = match this {
+        it if it == object(&MAIN) => "DirectFB",
+        it if it == object(&LAYER) => "the layer",
+        it if it == object(&WINDOW) => "the window",
+        it if it == object(&SURFACE) => "the surface",
+        _ => "another object",
+    };
+    say(&format!("nothing is at {PLACE:#x} of {object}"));
     UNSUPPORTED
 }
+macro_rules! unknown {
+    ($($number:literal)*) => { [$(Call { one: unknown::<{ $number * 4 + 8 }> }),*] };
+}
+/// As many as the longest table has.
+const UNKNOWN: [Call; 68] = unknown![
+    0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41 42 43 44 45 46 47 48 49 50 51 52 53 54 55 56 57 58 59 60 61 62 63 64 65 66 67
+];
 
 #[unsafe(no_mangle)]
 extern "C" fn DirectFBInit(_: This, _: This) -> i32 {

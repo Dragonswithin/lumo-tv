@@ -6,7 +6,8 @@ license = "GPL-2.0-or-later"
 
 # The optional streaming apps in the TV's own browser. The library is for the
 # browser and its C library (gnueabihf), the program for any system (musleabihf).
-# The media library is its own crate in media/.
+# The media library is its own crate in media/, and the library for the TV's YouTube and Netflix
+# programs in programs/.
 [lib]
 name = "streaming"
 crate-type = ["cdylib"]
@@ -27,7 +28,7 @@ panic = "abort"
 strip = true
 
 [workspace]
-exclude = ["media"]
+exclude = ["media", "programs"]
 
 # The screen helper is the Cast receiver's, which has features that this crate does not.
 [lints.rust]

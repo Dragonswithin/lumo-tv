@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Build the parts of the streaming apps for the TV into a folder: libstreaming.so and
-# libstreaming_media.so for the TV's browser and lumo-streaming, its launcher. OUT/folder is what
-# goes to /data/lumo-extras/streaming, links and all.
+# libstreaming_media.so for the TV's browser, lumo-streaming, its launcher, and libprograms.so for
+# the TV's YouTube and Netflix programs. OUT/folder is what goes to /data/lumo-extras/streaming,
+# links and all. libprograms.so is not in it yet.
 #
 #   tools/streaming.sh OUT CAST_LIB
 #
@@ -33,10 +34,13 @@ CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="--sysroot $work/arm $commo
     cargo build -j8 --offline --locked --release --target $gnu --lib --manifest-path "$root/streaming/Cargo.toml"
 CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="--sysroot $work/arm $common -L native=$work/link -C link-arg=-lc++abi" \
     cargo build -j8 --offline --locked --release --target $gnu --manifest-path "$root/streaming/media/Cargo.toml"
+CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_RUSTFLAGS="--sysroot $work/arm $common -L native=$work/link" \
+    cargo build -j8 --offline --locked --release --target $gnu --manifest-path "$root/streaming/programs/Cargo.toml"
 CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUSTFLAGS="--sysroot $work/static $common -C link-self-contained=yes" \
     cargo build -j8 --offline --locked --release --target $musl --bin lumo-streaming --manifest-path "$root/streaming/Cargo.toml"
 install -D -m 644 "$work/target/$gnu/release/libstreaming.so" "$out/libstreaming.so"
 install -D -m 644 "$work/target/$gnu/release/libstreaming_media.so" "$out/libstreaming_media.so"
+install -D -m 644 "$work/target/$gnu/release/libprograms.so" "$out/libprograms.so"
 install -D -m 755 "$work/target/$musl/release/lumo-streaming" "$out/lumo-streaming"
 
 # The extra's folder, /data/lumo-extras/streaming on the TV. All of it is Lumo's or open: its list

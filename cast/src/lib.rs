@@ -34,6 +34,9 @@ mod sys_info;
 use cxx::This;
 use std::sync::Mutex;
 
+/// This program opens no window of its own, see `directfb`.
+const WINDOW_MORE: &[(usize, directfb::Call)] = &[];
+
 fn say(text: &str) {
     eprintln!("lumo-cast: {text}");
 }

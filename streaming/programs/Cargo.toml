@@ -1,0 +1,19 @@
+[package]
+name = "lumo-programs"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+
+# What the TV's YouTube and Netflix programs need of the libraries around them, see src/lib.rs.
+[lib]
+name = "programs"
+crate-type = ["cdylib"]
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+panic = "abort"
+strip = true
+
+[workspace]
