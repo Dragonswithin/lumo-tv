@@ -284,10 +284,10 @@ gh release upload web-apps "$OUT/release/lumo-web-apps.bin" --clobber
 ```
 
 The list has only apps that do something [Lumo Player](../docs/lumo-player.md) doesn't, and that run
-unchanged. Litefin and Immich Lite are not in it, because Player does Jellyfin and Immich itself. If an app
-would need our own changes, Lumo gets a part of its own instead. The package has to contain the text of the
-license. A changed package needs a new version, because the TV offers an update only then. A list without
-any app, made with `list.sh` and no package, takes both rows away again.
+unchanged. If an app would need our own changes, Lumo gets a part of its own instead. The package has to
+contain the text of the license, and [licenses](licenses) has the common ones. A changed package needs a new
+version, because the TV offers an update only then. A list without any app, made with `list.sh` and no
+package, takes both rows away again. They are also missing while `list.pub` is empty, and then no TV asks.
 
 ### Install an app from a USB drive
 
