@@ -381,12 +381,11 @@ comes from the list that the TV's first system downloaded, which the cleaner now
 [streaming_addresses.py](../tools/streaming_addresses.py) takes the addresses out of the owner's saved
 copy, before `tools/streaming_put.sh` brings the folder. A service without an address stays hidden.
 
-[The list](../streaming/apps) has 92 services for this engine, as seen on a PC on December 31, 2026.
+[The list](../streaming/apps) has 95 services for this engine, as seen on a PC on December 31, 2026.
 None of them has run on the TV yet.
 
-- **35 play** a film, a live channel, radio or a game without an account. NFL got as far as its first
-  advert.
-- **57 open** their first page, their sign-in or their terms. In 51 of them the arrows work there. The
+- **35 play** a film, a live channel, radio or a game without an account.
+- **60 open** their first page, their sign-in or their terms. In 54 of them the arrows work there. The
   other six, Amazon Music, Blackdove, CNN, Passionflix, PBS and ZEE5, only have one button or a code for
   a phone, so there was nothing for the arrows to do. What comes after an account, terms or an age is
   not known, because only the person at the TV can answer that. Their films may be protected, and then

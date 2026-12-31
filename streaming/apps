@@ -115,3 +115,6 @@
 {"id":"pbs","name":"PBS","number":"129","browser":"lumo","size":"1920x1080"}
 {"id":"very-local","name":"Very Local","number":"181","browser":"lumo","size":"1920x1080"}
 {"id":"zee5","name":"ZEE5","number":"354","browser":"lumo","size":"1920x1080"}
+{"id":"fox-local","name":"FOX LOCAL","number":"266","browser":"lumo","size":"1920x1080"}
+{"id":"cnbc","name":"CNBC","number":"426","browser":"lumo","size":"1920x1080"}
+{"id":"sensical","name":"Sensical","number":"148","browser":"lumo","size":"1920x1080"}
