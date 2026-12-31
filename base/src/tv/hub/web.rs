@@ -567,11 +567,13 @@ impl Tv {
         Some((web.ticket, &web.id, web.key.take()))
     }
 
-    /// Whether the app of this visit may play films: it is open, and somebody has pressed OK in it.
-    /// So no app can begin by itself.
+    /// Whether the app of this visit may play films. In a web app somebody has to press OK first, so
+    /// that no page begins by itself. To open a service of the streaming list, from Hub or a phone, is
+    /// such a choice already: many of them load their first film together with the page, and ask only once.
     pub fn web_may_play(&self, ticket: u64) -> bool {
         let web = self.hub.as_ref().and_then(|visit| visit.web.as_ref());
-        web.is_some_and(|web| web.ticket == ticket && web.is_used)
+        web.is_some_and(|web| web.ticket == ticket)
+            && (self.service_open().is_some() || web.is_some_and(|web| web.is_used))
     }
 
     /// Applied once by the local launcher. A web page cannot request it.

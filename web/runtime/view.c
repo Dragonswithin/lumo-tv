@@ -674,8 +674,8 @@ int main(int argc, char **argv) {
     // Only the pages of the streaming services keep something, such as who is signed in.
     WebKitNetworkSession *session = tv_width ? keeping() : webkit_network_session_new_ephemeral();
     webkit_network_session_set_tls_errors_policy(session, WEBKIT_TLS_ERRORS_POLICY_FAIL);
-    // A film starts when its address has arrived, which can be long after the key. The base
-    // accepts none before the first key, so the page itself needs no such rule.
+    // A film starts when its address has arrived, which can be long after the key. The base decides
+    // from when on it accepts one (`web_may_play`), so the page itself needs no such rule.
     WebKitWebsitePolicies *policies =
         webkit_website_policies_new_with_policies("autoplay", WEBKIT_AUTOPLAY_ALLOW, NULL);
     WebKitWebView *web = WEBKIT_WEB_VIEW(g_object_new(WEBKIT_TYPE_WEB_VIEW, "display", display,

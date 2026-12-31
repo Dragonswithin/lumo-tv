@@ -9,7 +9,7 @@
 //! An app in the TV's own browser draws on the layer below the menu, like the Cast receiver, so Base
 //! only keeps its own layer clear. The receiver uses the same layer and the same frames, so it rests
 //! as long as `streaming_open` says so, see `parts`. An app in the Web Engine sends its pictures like
-//! any web app, and the receiver stays.
+//! any web app, and the receiver stays. It may play films from its opening on, see `web_may_play`.
 use super::{Row, Tv, Value};
 use lumo_line::streaming::{App, Browser};
 
@@ -293,6 +293,16 @@ pub(super) mod tests {
         failed.web_stopped(failed.web_visit().unwrap(), now);
         assert_eq!(scene(&failed, false).notice.as_deref(), Some(CLOSED));
         assert!(!failed.may_close_itself());
+    }
+
+    #[test]
+    fn a_service_may_play_before_any_key_and_the_same_page_elsewhere_may_not() {
+        let (mut tv, ticket) = open(Instant::now());
+        tv.streaming[0].browser = Browser::Lumo;
+        assert!(tv.web_may_play(ticket) && !tv.web_may_play(ticket + 1));
+        // The list decides, not the name or the page.
+        tv.streaming.clear();
+        assert!(!tv.web_may_play(ticket));
     }
 
     #[test]
