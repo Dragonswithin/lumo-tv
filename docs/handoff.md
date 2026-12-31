@@ -1,26 +1,27 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed**: `c2598d0851e8`, for `4a6ae3f56fa0`, with the new Web Engine `7ed80c9e455b`. Built from `49399051`. Only for the reference TV,
-because it has Add a Phone. `ef2b76496bc4` is skipped. New since `4a6ae3f56fa0`:
+**On the TV and kept** since December 31, 04:17: `c2598d0851e8`, before it `4a6ae3f56fa0`, with the new Web Engine `7ed80c9e455b`. Built from `49399051`. Only for
+the reference TV, because it has Add a Phone. `ef2b76496bc4` was skipped. There Netflix's own program plays its preview in 1080p at 24 pictures a second with
+Dolby Digital Plus, Pluto TV plays a protected channel, and CBS News plays in Lumo's own engine up to 768 x 432 with no picture left out. New since `4a6ae3f56fa0`:
 
 - Netflix's films get the keys of PlayReady for their pictures, and Dolby sound. Netflix opens the first time, and draws its pages in the size of the picture.
 - Amazon's server gets a network interface that leads nowhere, without which its player does not start, and an empty ID.
 - Pages in [Lumo's own engine](../web/README.md) are black where they draw nothing, and WebGL pictures are copied faster.
 
 Base, `lumo-streaming` and `lumo-web` changed. Everything else is byte for byte as installed. **The media library in the folder `streaming` beside this package
-must not go on the TV.** It takes encrypted sound for clear. The folder for the TV needs the library from `75c2b952`, with which Pluto TV has played a protected channel there.
+must not go on the TV.** It takes encrypted sound for clear. The folder on the TV has the library from `75c2b952`.
 
 In one closed guest a phone went from a page of our own in the TV's browser to one in Lumo's own engine, over HTTPS with a name, and back. Each time nothing of
 the other app was left, and Home closed the last one. The clear film with a silent sound track played in the TV's browser. In Lumo's own engine it did not: the test's
-page loads its film with the page, and Base [lets no page play](../base/src/tv/hub/web.rs) before somebody has pressed OK in it. That fits what was seen, but no
-run has yet loaded the film after OK. The guest's engine differed from this one in its list of certificates, for the test's own page. Not shown: the step from the
+page loads its film with the page, and Base in this package lets no page play before somebody has pressed OK in it. On main
+[a service may](../base/src/tv/hub/web.rs) as soon as it is open. The guest's engine differed from this one in its list of certificates, for the test's own page. Not shown: the step from the
 installed engine to the new one, a protected film, Cast, a page of a service, and WebGL. The guest had none of the maker's signed programs.
 
-The way back, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
+The way back to `4a6ae3f56fa0`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`.
 
-**On the TV and kept** since December 31: `4a6ae3f56fa0`, before it `2f38f24bd713`, with the new Web Engine `8916d705ab14`. Built from `576f92e4`. Only for the
+**Replaced** `4a6ae3f56fa0`, on the TV since December 31, before it `2f38f24bd713`, with the new Web Engine `8916d705ab14`. Built from `576f92e4`. Only for the
 reference TV, because it has Add a Phone. Netflix shows its complete start page there and wants to play a preview, Amazon's server runs, and Pluto TV gets the
 keys for its films. New since `2f38f24bd713`:
 
