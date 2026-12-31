@@ -1,8 +1,15 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed**: `9a8113f3b03d`, for `97cd415e6e64`, with the new Web Engine `c1bcf7017a35`. Built from `2d7bbb7e`. Only for the reference TV,
-because it has Add a Phone. New since `97cd415e6e64`:
+**On the TV and kept** since December 31, 08:15: `9a8113f3b03d`, before it `97cd415e6e64`, with the new Web Engine `c1bcf7017a35`. Built from `2d7bbb7e`. Only for the
+reference TV, because it has Add a Phone. Seen there:
+
+- Player showed 418 pictures of a 4K HDR10 film with 24 pictures a second from a USB drive before a jump and 68 after it, with none left out.
+- Plex's logo is gone after 17 s and its home page is there after 38 s. With `97cd415e6e64` that took 58 and 95 s, and with Web Engine `394ba9627308` about 118 s and
+  over 3 minutes.
+- CBS News, started once, went from 288p to 960 x 540 with none left out. The page itself had paused for 4.8 s before that.
+
+New since `97cd415e6e64`:
 
 - After a stop with late pictures, a film's clock goes on only when the decoder has the next picture, or after half a second. Before, the sound ran on and pictures were
   left out. This is in Base, so it is for every film that Base plays.
@@ -17,13 +24,13 @@ protected film, Cast, a page of a service, and the step from the installed engin
 
 In a second guest Player played a 4K HDR10 film of 60 s from a USB drive. Right jumped from 0:13 to 0:23, the film went on and ended by itself on its page. The guest's display
 left out 55 of 357 pictures before the jump and 166 of 887 after it. Package `fa57049fe8f5` had left out none of 285 in the same film. Base handed over as many pictures in the
-same time as then, but the emulated decoder took them later. The computer was busy with a video conversion during the film. Whether that is the cause is not known, so the TV has
-to show a 4K film in Player.
+same time as then, but the emulated decoder took them later. The computer was busy with a video conversion during the film. Whether that is the cause is not known. The TV
+left out none, see above.
 
 The way back to `97cd415e6e64`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
 
-**On the TV and kept** since December 31, 06:38: `97cd415e6e64`, before it `58a96029a09d`, with the new Web Engine `546bf1dd238a`. Built from `1a17797f`. Only for the
+**Replaced** `97cd415e6e64`, on the TV since December 31, 06:38, before it `58a96029a09d`, with the new Web Engine `546bf1dd238a`. Built from `1a17797f`. Only for the
 reference TV, because it has Add a Phone. The clocks are right there in both browsers, seen in Plex and Prime Video. Plex's logo is gone after 58 s instead of about
 118 s, and its rows are there after 95 s. PBS Kids plays its live programme at 768 x 432 with none left out. A phone's list has 21 entries. New since `58a96029a09d`:
 
