@@ -1,8 +1,34 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed**: `9c61df31690f`, for `c2598d0851e8`, with the new Web Engine `394ba9627308`. Built from `d1792b1b`. Only for the reference TV,
-because it has Add a Phone. `3a65571bba8e` was only for a guest. New since `c2598d0851e8`:
+**Ready, not installed**: `58a96029a09d`, for `9c61df31690f`, with the new Web Engine `fe9857518c56`. Built from `39d0ef56`. Only for the reference TV,
+because it has Add a Phone. New since `9c61df31690f`:
+
+- [Lumo's own engine](../web/README.md) brings random numbers of its own, because the TV's kernel has no `getrandom`. Without them the page's process ended as soon as
+  a page encrypted something. ViX closed that way after OK.
+- No picture is lost there when a page changes the quality of what waits. Four [film](../web/movie/README.md) repairs of December 28 reach the TV for the first time,
+  because every engine recipe had left the film part out.
+- The TV's browser stays up when Prime Video's page asks it for PlayReady. This needs both the package and the folder `streaming`.
+- The TV's browser no longer decodes sound by itself, which had lost a third to a half of it. Lumo decodes MP3 for it.
+- AMC+ is in the list.
+
+`lumo-streaming` and `lumo-web` changed. Everything else is byte for byte as installed, Base too. The folder of the streaming apps has to be put on the TV as well. The
+one for the reference TV has 19 services with AMC+. With Player and one web app that makes 21 entries on a phone, the most that Lumo Remote 1.9.0 takes. No new parts
+of the original are needed.
+
+In one closed guest with the TV's own kernel 3.10, which has no `getrandom`, a page of our own in Lumo's own engine made keys with ECDH and AES and a digest, and
+played its film of 60 s by itself, before any key: all 1440 pictures were shown. A film with a silent sound track played in the TV's browser. A phone went from one
+app to the other and back, each time nothing of the other one was left, and Home closed the last. The guest's engine differed from this one in its list of
+certificates, for the test's own page. Not shown: the crash of Prime Video, whose signed programs the guest does not have, sound that can be heard, MP3, AMC+ or
+another real service, ViX after OK, a protected film, Cast, and the step from the installed engine to the new one.
+
+The way back to `9c61df31690f`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
+`start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
+
+**On the TV and kept** since December 31, 04:55: `9c61df31690f`, before it `c2598d0851e8`, with the new Web Engine `394ba9627308`. Built from `d1792b1b`. Only for
+the reference TV, because it has Add a Phone. `3a65571bba8e` was only for a guest. There Prime Video shows its start page and the whole shop, but its browser crashed
+when the page asked for PlayReady. CBS News played for a minute with no picture left out, CBS Sports and ViX show their pages, and `look` works for Lumo's own engine.
+ViX ended after OK, see above. Netflix has its complete start page and plays its preview in 720p. New since `c2598d0851e8`:
 
 - Amazon's server plays the films of Prime Video, with the keys of PlayReady, and stays for the page's second question. Its player reaches the internet through a
   small process with a user of its own, so `lumo-net` has a rule for that one.
@@ -23,7 +49,7 @@ does not have, a protected film, Cast, a page of a service, a long script beside
 The way back to `c2598d0851e8`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
 
-**On the TV and kept** since December 31, 04:17: `c2598d0851e8`, before it `4a6ae3f56fa0`, with the new Web Engine `7ed80c9e455b`. Built from `49399051`. Only for
+**Replaced** `c2598d0851e8`, on the TV since December 31, 04:17, before it `4a6ae3f56fa0`, with the new Web Engine `7ed80c9e455b`. Built from `49399051`. Only for
 the reference TV, because it has Add a Phone. `ef2b76496bc4` was skipped. There Netflix's own program plays its preview in 1080p at 24 pictures a second with
 Dolby Digital Plus, Pluto TV plays a protected channel, and CBS News plays in Lumo's own engine up to 768 x 432 with no picture left out. New since `4a6ae3f56fa0`:
 
