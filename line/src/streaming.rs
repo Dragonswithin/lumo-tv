@@ -89,6 +89,15 @@ fn read(path: &Path) -> Result<String> {
 }
 
 impl App {
+    /// This app with `address` as its start page, if one of its hosts has it.
+    pub fn at(&self, address: &str) -> Option<Self> {
+        let app = Self {
+            start: address.into(),
+            ..self.clone()
+        };
+        app.is_valid().then_some(app)
+    }
+
     fn read(line: &str) -> Option<Self> {
         let mut fields = crate::json::read(line)?;
         let mut take = |name: &str| {
@@ -168,6 +177,15 @@ mod tests {
             assert!(TEST.contains(good), "{good}");
             assert_eq!(App::read(&TEST.replacen(good, bad, 1)), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn another_start_page_has_to_be_at_one_of_the_hosts() {
+        let app = App::read(TEST).unwrap();
+        let other = app.at("https://a.example/film/7").unwrap();
+        assert_eq!(other.start, "https://a.example/film/7");
+        assert_eq!(app.at("https://b.example/"), None);
+        assert_eq!(app.at("https://a.example.b/"), None);
     }
 
     #[test]

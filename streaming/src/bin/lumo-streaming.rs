@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Runs the TV's own browser, shut in: `lumo-streaming FOLDER SECONDS ADDRESS [OPTION...]`.
+//! Runs the TV's own browser, shut in.
 //!
-//! This is a trial at the login, not yet the extra that a person turns on. It shows one page and
-//! ends after the seconds. Each of the letters `UDLROB` on standard input is one press of an arrow,
-//! OK or Back, which the page receives through `keys` in the library. FOLDER is what the browser sees of the TV:
+//! - `lumo-streaming open ID [ADDRESS]` is how `lumo-base` starts it, see `lumo_line::streaming`: one
+//!   app of the list in the extra's folder, at its own start page or at ADDRESS on one of its hosts.
+//! - `lumo-streaming FOLDER SECONDS ADDRESS [OPTION...]` is a trial at the login, which ends after
+//!   the seconds.
+//!
+//! Each of the letters `UDLROB` on standard input is one press of an arrow, OK or Back, which the page
+//! receives through `keys` in the library. `watch` passes them on and ends the visit. FOLDER, or the
+//! extra's folder, is what the browser sees of the TV:
 //!
 //! - `browser` is the folder of the TV's browser, unchanged. It appears at `/system/bin/chromium`,
 //!   where the program looks for its own files.
@@ -27,6 +32,8 @@
 mod answers;
 #[path = "../cage.rs"]
 mod cage;
+#[path = "../watch.rs"]
+mod watch;
 #[path = "../../../cast/src"]
 mod shared {
     pub mod frames;
@@ -35,6 +42,7 @@ mod shared {
 }
 
 use cage::{HERE, HOME, SCREEN_DEVICE, check, mount};
+use lumo_line::streaming::{self, FOLDER, OPEN};
 use shared::names::Names;
 use shared::{frames, screen};
 use std::fs::{self, File};
@@ -42,8 +50,8 @@ use std::io::{ErrorKind, Result, Write};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, ExitCode, Stdio};
-use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 /// The files that the browser's libraries find at these numbers. The media library has the base's
@@ -59,8 +67,6 @@ const HANDED: [(&str, libc::c_int); 2] = [
     ("LUMO_STREAMING_MEDIA", MEDIA),
     ("LUMO_STREAMING_PICTURES", PICTURES),
 ];
-/// The letters that are passed on.
-const LETTERS: &[u8] = b"UDLROB";
 /// The argument that makes this program the first process of the browser's namespace.
 const FIRST: &str = "first";
 const MYSELF: &str = "/proc/self/exe";
@@ -97,8 +103,13 @@ fn main() -> ExitCode {
             answers::run(rest.first().map_or("", String::as_str))
         }
         _ => match args.as_slice() {
+            [word, id] if word == OPEN => open(id, None),
+            [word, id, address] if word == OPEN => open(id, Some(address)),
             [folder, seconds, address, options @ ..] => match seconds.parse() {
-                Ok(seconds) => trial(folder, Duration::from_secs(seconds), address, options),
+                Ok(seconds) => {
+                    let time = Duration::from_secs(seconds);
+                    show(folder, Some(time), address, options)
+                }
                 Err(_) => return usage(),
             },
             _ => return usage(),
@@ -114,16 +125,34 @@ fn main() -> ExitCode {
 }
 
 fn usage() -> ExitCode {
-    eprintln!("lumo-streaming FOLDER SECONDS ADDRESS [OPTION...]");
+    eprintln!("lumo-streaming open ID [ADDRESS] | FOLDER SECONDS ADDRESS [OPTION...]");
     ExitCode::from(2)
 }
 
-fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Result<()> {
+/// A visit of the base to one app of the list.
+fn open(id: &str, address: Option<&str>) -> Result<()> {
+    let listed = streaming::apps(Path::new(FOLDER));
+    let app = listed.into_iter().find(|app| app.id == id);
+    let app = app.ok_or(ErrorKind::NotFound)?;
+    let app = match address {
+        Some(address) => app.at(address).ok_or(ErrorKind::PermissionDenied)?,
+        None => app,
+    };
+    // A start page without TLS is one of Lumo's own, for tests. The browser then asks there whether
+    // it is connected, so that such a test needs no Internet.
+    let check = app.start.starts_with("http://");
+    let check = check.then(|| format!("--connectivity-check-url={}", app.start));
+    show(FOLDER, None, &app.start, check.as_slice())
+}
+
+/// Run the browser on `address` until the visit ends, after `time` if it is a trial.
+fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String]) -> Result<()> {
+    watch::watch_for_the_end();
     // SAFETY: the call changes one number of this process.
     unsafe { libc::umask(0o022) };
     // Before anything else is open, so that the numbers are free.
     let handed = for_the_media_library()?;
-    let mut keys = key_pipe()?;
+    let keys = key_pipe()?;
     for (file, place) in &handed {
         // SAFETY: nothing of this program uses the number. The copy stays open over `exec`.
         check(unsafe { libc::dup2(file.as_raw_fd(), *place) })?;
@@ -143,6 +172,7 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
     let mut helper = Command::new(MYSELF);
     helper
         .arg(screen::ARGUMENT)
+        .arg(screen::TELL)
         .env_clear()
         .stdin(Stdio::from(helper_end))
         .stdout(Stdio::from(for_screen));
@@ -154,6 +184,7 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
         .arg(&versions.firmware)
         .env_clear()
         .stdin(Stdio::null())
+        .stdout(Stdio::null())
         .spawn()?;
     // From here on, the next process is the first one in a namespace of its own.
     // SAFETY: as above.
@@ -171,34 +202,28 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
         .args(name.iter().flatten())
         .args(options)
         .env_clear()
-        .stdin(Stdio::from(browser_end));
+        .stdin(Stdio::from(browser_end))
+        // Standard output is for the base alone.
+        .stdout(Stdio::null());
     // SAFETY: one system call in the child.
     unsafe { first.pre_exec(cage::end_with_parent) };
     let mut first = first.spawn()?;
 
     let mut words = File::from(words);
     words.write_all(&[1])?;
-    let end = Instant::now() + time;
-    let mut typed = true;
-    while Instant::now() < end && first.try_wait()?.is_none() {
-        names.follow()?;
-        if typed {
-            typed = pass_keys(&mut keys)?;
-        } else {
-            sleep(Duration::from_millis(200));
-        }
-    }
-    if let Some(status) = first.try_wait()? {
-        eprintln!("lumo-streaming: the browser ended by itself: {status}");
-    }
-    // A trial has nothing to keep, so there is no polite end.
+    let visit = watch::Visit {
+        keys,
+        screen: words.try_clone()?,
+        until: time.map(|time| Instant::now() + time),
+    };
+    let end = watch::run(visit, &mut first);
     first.kill()?;
     first.wait()?;
     answering.kill()?;
     answering.wait()?;
     drop(words);
     helper.wait()?;
-    Ok(())
+    end
 }
 
 /// What goes to `MEDIA` and `PICTURES`, as copies above all the numbers that are used here, because
@@ -243,30 +268,6 @@ fn key_pipe() -> Result<File> {
     Ok(File::from(write))
 }
 
-/// Wait a moment for letters and pass them on. False when no more can come.
-fn pass_keys(keys: &mut File) -> Result<bool> {
-    let mut wait = libc::pollfd {
-        fd: 0,
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    // SAFETY: one entry is given.
-    if unsafe { libc::poll(&raw mut wait, 1, 200) } <= 0 {
-        return Ok(true);
-    }
-    let mut typed = [0; 64];
-    // Not through `stdin()`, which would read ahead of what `poll` sees.
-    // SAFETY: at most as many bytes are written as `typed` has.
-    let count = unsafe { libc::read(0, typed.as_mut_ptr().cast(), typed.len()) };
-    check(count as libc::c_int)?;
-    let count = count as usize;
-    for letter in typed[..count].iter().filter(|it| LETTERS.contains(it)) {
-        keys.write_all(&[*letter, 1])?;
-        keys.write_all(&[*letter, 0])?;
-    }
-    Ok(count > 0)
-}
-
 /// The first process of the browser's namespace. It must have one thread only: Linux 3.10 did not get
 /// to the end of a namespace whose first process had many, see `cast/src/main.rs`.
 fn first(args: &[String]) -> Result<()> {
@@ -305,6 +306,7 @@ fn first(args: &[String]) -> Result<()> {
             .pre_exec(cage::end_with_parent)
     };
     let browser = browser.spawn()?.id();
+    watch::pass_the_end_to(browser);
     cage::drop_rights()?;
     // Again, because the change of the user forgot it.
     cage::end_with_parent()?;
@@ -314,7 +316,11 @@ fn first(args: &[String]) -> Result<()> {
         let ended = unsafe { libc::wait(&raw mut status) };
         if ended < 0 || ended as u32 == browser {
             eprintln!("lumo-streaming: the browser ended with status {status}");
-            return Ok(());
+            // `watch` takes the end of this process for the browser's.
+            return match status {
+                0 => Ok(()),
+                _ => Err(ErrorKind::Other.into()),
+            };
         }
     }
 }

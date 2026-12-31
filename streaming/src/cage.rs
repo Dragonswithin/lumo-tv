@@ -108,8 +108,8 @@ pub fn screen_space(number: u64, browsers: [libc::c_int; 3]) -> Result<()> {
     for file in browsers {
         unsafe { libc::close(file) };
     }
-    drop_rights()?;
-    end_with_parent()
+    // It does not end with the launcher, but with its connection, so that it hides the layer first.
+    drop_rights()
 }
 
 pub fn give_up_rights() -> Result<()> {

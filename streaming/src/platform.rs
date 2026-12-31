@@ -71,6 +71,13 @@ unsafe extern "C" fn nothing(_: This) -> usize {
 unsafe extern "C" fn yes(_: This) -> bool {
     true
 }
+/// A page has closed itself, as with `window.close()`. There is nothing else to go back to, so the
+/// browser ends, in the way that writes what a service keeps in it.
+unsafe extern "C" fn close(_: This) -> usize {
+    // SAFETY: the signal goes to this process, which has a handler for it.
+    unsafe { libc::raise(libc::SIGTERM) };
+    0
+}
 /// The browser asks for the screen and the sound of an app that wants to start.
 unsafe extern "C" fn grant_resources(_: This) -> bool {
     post(GRANT_RESOURCE);
@@ -131,7 +138,7 @@ static PLATFORM: Table<Platform> = Table {
         notifier,
         take,
         enable_ui: nothing,
-        confirm_close: nothing,
+        confirm_close: close,
         language,
         time_zone: empty,
         instance_name: empty,

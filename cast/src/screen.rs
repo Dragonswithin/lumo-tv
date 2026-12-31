@@ -26,6 +26,9 @@ use unseen::Unseen;
 
 /// What makes `lumo-cast` this program.
 pub const ARGUMENT: &str = "pictures";
+/// After `ARGUMENT`: send one byte over the standard output when the layer is first shown. The
+/// launcher of the streaming apps shares this program and wants to know.
+pub const TELL: &str = "tell";
 const DEVICE: &str = "/dev/hidtv2dge";
 /// The layer above the picture and below the menu.
 const LAYER: u32 = 1;
@@ -271,11 +274,17 @@ pub fn run() -> Result<()> {
     let mut receiver = File::from(std::io::stdin().as_fd().try_clone_to_owned()?);
     let words = File::from(std::io::stdout().as_fd().try_clone_to_owned()?);
     let mut layer = Layer::open()?;
-    let result = listen(&mut layer, &mut receiver, Some(words));
+    let tell = std::env::args().any(|argument| argument == TELL);
+    let result = listen(&mut layer, &mut receiver, Some(words), tell);
     result.and(layer.drain_display()).and(layer.show(false))
 }
 
-fn listen(layer: &mut Layer, receiver: &mut File, mut words: Option<File>) -> Result<()> {
+fn listen(
+    layer: &mut Layer,
+    receiver: &mut File,
+    mut words: Option<File>,
+    mut tell: bool,
+) -> Result<()> {
     let mut said = false;
     let (mut frame, mut wanted) = ([0], [0]);
     // Withhold the page acknowledgement while its slot is being read.
@@ -287,6 +296,11 @@ fn listen(layer: &mut Layer, receiver: &mut File, mut words: Option<File>) -> Re
     // The answer for a page that nobody sees, and when the receiver gets it.
     let mut late: Option<(u8, Instant)> = None;
     loop {
+        if tell && layer.is_shown {
+            // A launcher that has gone needs no word.
+            let _ = words.as_mut().map(|words| words.write_all(&[1]));
+            tell = false;
+        }
         let reading = layer.reading();
         let left = |(_, due): (u8, Instant)| due.saturating_duration_since(Instant::now());
         let timeout = reading
@@ -691,7 +705,12 @@ mod tests {
         std::os::unix::net::UnixStream::from(other).shutdown(std::net::Shutdown::Write)?;
         // Both descriptors are ready. Showing even once would attempt
         // an ioctl on the sparse file and fail this check.
-        listen(&mut layer, &mut File::from(receiver), Some(words.into()))?;
+        listen(
+            &mut layer,
+            &mut File::from(receiver),
+            Some(words.into()),
+            false,
+        )?;
         assert!(layer.is_wanted && !layer.is_shown);
         Ok(())
     }
@@ -734,7 +753,12 @@ mod tests {
             Ok(times)
         });
         // The sparse file refuses the exchange. That is an answer, too, and the layer stays hidden.
-        listen(&mut layer, &mut File::from(receiver), Some(words.into()))?;
+        listen(
+            &mut layer,
+            &mut File::from(receiver),
+            Some(words.into()),
+            false,
+        )?;
         far.join().unwrap()
     }
 
