@@ -320,6 +320,32 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_starts_an_app_that_is_not_on_the_first_page() {
+        let now = Instant::now();
+        for from_page in [false, true] {
+            let mut tv = tv(some(), now);
+            if from_page {
+                press(&mut tv, &[Key::Right, Key::Right, Key::Ok], now);
+            } else {
+                tv.press(Key::Socket(crate::input::Input::HDMI_1), now);
+            }
+            tv.presented(&scene(&tv, false));
+            assert!(tv.prepare_shortcut("web.arte", now), "{from_page}");
+            let ticket = tv.shortcut().unwrap().0.to_string();
+            first_page(&mut tv, now);
+            assert_eq!(focus(&tv), "web.arte");
+            tv.presented(&scene(&tv, false));
+            assert!(tv.take_shortcut("web.arte", &ticket, now));
+            assert_eq!(tv.web_command().unwrap().1, "arte");
+            assert!(tv.streaming_open());
+            // Its card was there for the start only.
+            tv.web_left(tv.web_visit().unwrap());
+            tv.web_offers(Some(&[]));
+            assert!(!rows(&tv).contains(&"web.arte".to_owned()));
+        }
+    }
+
+    #[test]
     fn an_app_opens_from_the_page_and_leads_back_to_its_tile() {
         let now = Instant::now();
         let mut tv = tv(some(), now);

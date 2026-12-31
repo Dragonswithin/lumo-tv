@@ -2,7 +2,7 @@
 //! A paired shortcut can point at one enabled row of Apps. It cannot
 //! supply an action, a page address or permission. A second request
 //! can press that row once, after the display confirms this ticket.
-use super::{Move, PATIENCE, ROOT, Tv, Value, Visit, hub, player};
+use super::{Move, PATIENCE, ROOT, Tv, Value, Visit, hub, player, services};
 use lumo_line::player::ID;
 use std::time::Instant;
 
@@ -12,7 +12,7 @@ pub(super) struct Shortcut {
     pub(super) until: Instant,
     pub(super) frame: u64,
     id: String,
-    // Only the home page or Manage apps can be here. Never put a second shortcut,
+    // Only the home page, Manage apps or the page with all streaming apps can be here. Never put a second shortcut,
     // a keyboard, a movie or an account in the saved page.
     previous: Option<Box<Visit>>,
 }
@@ -72,7 +72,7 @@ impl Tv {
             || self.foreground().is_none()
             || self.hub.as_ref().is_some_and(|v| {
                 v.shortcut.is_some()
-                    || !matches!(v.name.as_str(), ROOT | "apps")
+                    || !matches!(v.name.as_str(), ROOT | "apps" | services::ALL)
                     || v.player.is_some()
                     || v.has_app()
                     || v.read_web
