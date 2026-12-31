@@ -492,16 +492,17 @@ the first 8 s, and 4.6 s with the engine's script compiler on, which is off on t
 compiler would save about a tenth. Pluto TV ended with an error there, and it isn't known
 yet whether its films are protected.
 
-**Twenty-seven more services** are in [the list](../streaming/apps) for the original's browser since
+**Twenty-eight more services** are in [the list](../streaming/apps) for the original's browser since
 December 31, 2026, from Acorn TV to Sundance Now. On the TV each showed its real first page or its
-sign-in there, eight of them in a second round with a minute for each. Nobody signed in, so whether
-their films play is not known. NFL opened there too and stays with Lumo's own engine. Four others with mostly protected
-films are not in the list: AMC+ is to be tried again with a later package, DirecTV and FOX One ask
+sign-in there, eight of them in a second round with a minute for each, and AMC+ in a third. Nobody
+signed in, so whether their films play is not known. NFL opened there too and stays with Lumo's own
+engine. Three others with mostly protected films are not in the list: DirecTV and FOX One ask
 for a device number, which stays empty, and NBC News stops at its logo.
 
 **FreeTV, Fawesome and PBS Kids** moved there from the Web Engine's part of the list on the same day.
 In the Web Engine on a computer the films of the first two and the live channel of PBS Kids turned out
-to be protected. Nobody has tried them in the original's browser yet.
+to be protected. In the original's browser on the TV, FreeTV and Fawesome showed their start pages.
+Nobody has started a film there yet. PBS Kids ended the browser with the first sound of its page.
 
 **Handing over a single film** is the owner's idea for services with open and protected films.
 The service's page runs in the Web Engine, and only a protected film opens in the original's
