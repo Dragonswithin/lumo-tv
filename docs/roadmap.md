@@ -501,8 +501,10 @@ for a device number, which stays empty, and NBC News stops at its logo.
 
 **FreeTV, Fawesome and PBS Kids** moved there from the Web Engine's part of the list on the same day.
 In the Web Engine on a computer the films of the first two and the live channel of PBS Kids turned out
-to be protected. In the original's browser on the TV, FreeTV and Fawesome showed their start pages.
-Nobody has started a film there yet. PBS Kids ended the browser with the first sound of its page.
+to be protected. In the original's browser on the TV, a protected episode of FreeTV played in 720p with
+25 pictures per second and none left out, and its sound arrived too. Fawesome played 80 seconds in 1080p
+with 30, without protection. Whether that was the film or an advertisement is not known. PBS Kids ended
+the browser with the first sound of its page.
 
 **Sound that the original's browser decodes itself** was the reason. The browser loses parts of what
 it decodes and can crash, so [Lumo's media library](../cast/src/media/audio.rs) no longer lets it. AAC in
