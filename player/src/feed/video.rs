@@ -116,7 +116,9 @@ fn admission(
                     u16::try_from(w).map_err(|_| limit(display))?,
                     u16::try_from(h).map_err(|_| limit(display))?,
                 ];
-                if code.rate(coded).is_none() || !matches!(depth, [8, 8] | [10, 10]) {
+                // Base asks the same two questions. Some encoders fill 2160 rows up to 2176.
+                let fits = code.holds(coded) && code.rate(set.visible).is_some();
+                if !fits || !matches!(depth, [8, 8] | [10, 10]) {
                     return Err(limit(display));
                 }
                 size.get_or_insert(display);
@@ -262,6 +264,31 @@ mod tests {
         assert!(convert.recorded(&packet, true).is_none());
         let bad_header = admission(Code::H264, &[0, 0, 1, 103, 0, 0, 1, 101], None, 0).unwrap_err();
         assert!(!bad_header.get_ref().is_some_and(|e| e.is::<DecoderLimit>()));
+    }
+
+    #[test]
+    fn rows_that_only_fill_the_last_blocks_do_not_make_a_picture_too_high() {
+        // Main 10 from x265 with `min-cu-size=32`, 3840x2160 coded as 3840x2176.
+        const UHD: [u8; 45] = [
+            66, 1, 1, 2, 32, 0, 0, 3, 0, 144, 0, 0, 3, 0, 0, 3, 0, 150, 160, 1, 224, 32, 2, 32,
+            124, 75, 101, 149, 149, 169, 48, 188, 5, 160, 32, 0, 0, 3, 0, 32, 0, 0, 3, 3, 1,
+        ];
+        // The same with 4096 columns, which the decoder does not have.
+        const WIDER: [u8; 46] = [
+            66, 1, 1, 2, 32, 0, 0, 3, 0, 144, 0, 0, 3, 0, 0, 3, 0, 150, 160, 0, 128, 8, 0, 136, 31,
+            18, 217, 101, 101, 106, 76, 47, 1, 104, 8, 0, 0, 3, 0, 8, 0, 0, 3, 0, 192, 64,
+        ];
+        let read = |set: &[u8]| {
+            // The set, and then a slice of a key picture.
+            let data = [&[0, 0, 0, 1], set, &[0, 0, 0, 1, 38, 1, 175]].concat();
+            let coded = hevc::headers(&data).next().unwrap().unwrap().coded;
+            (coded, admission(Code::Hevc, &data, None, 0))
+        };
+        let (coded, size) = read(&UHD);
+        assert_eq!((coded, size.unwrap()), ([3840, 2176], Some([3840, 2160])));
+        let (coded, refused) = read(&WIDER);
+        assert_eq!(coded, [4096, 2176]);
+        assert!(refused.unwrap_err().get_ref().unwrap().is::<DecoderLimit>());
     }
 
     #[test]
