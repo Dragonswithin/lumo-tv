@@ -5,7 +5,10 @@
 //! FILE is made on a PC from the owner's own saved copy of this TV, see `tools/streaming_parts.py`.
 //! It is never part of Git, a release or a download. Only names, sizes and SHA-256 sums are here,
 //! of the files that `lumo_line::streaming` names and those for protected films, for firmware
-//! 11.0.120.1-1. Nothing of them is in Lumo. None of them is a certificate or a key.
+//! 11.0.120.1-1. Nothing of them is in Lumo. Among them are signed programs of the maker for the
+//! sealed part of the chip: two listed here, for Widevine and PlayReady, and one inside the
+//! browser's image, for Apple's protection, which Lumo never starts. So FILE goes only to the TV
+//! that it came from and never into a guest. None of them is a certificate or a key.
 //!
 //! FILE is the line `HEADER` and then, for each part, a line `path size` and the bytes. The whole
 //! file is checked before anything is written, and so is the free space. A path that is there

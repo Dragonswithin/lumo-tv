@@ -9,7 +9,10 @@ a Git repository.
 
 usage: streaming_parts.py SAVED OUT [--without-films]
 
---without-films leaves out the libraries and signed programs for protected films, as a guest must.
+The browser's image has a signed program of the maker in it, for Apple's protection, and the
+list has two more, for Widevine and PlayReady. So OUT is for the TV that it came from and never
+for a guest. --without-films leaves out the two and the libraries for protected films, but not
+the image.
 """
 import hashlib
 import re
