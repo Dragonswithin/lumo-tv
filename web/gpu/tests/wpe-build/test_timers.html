@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- Counts timers while the page draws without a pause and needs 20 ms for each picture, as a slow TV does.
+     Without webkit-timers.patch WPE WebKit 2.54.6 shows 0 timers. With it there are about 8 in a second.
+     window.count() gives the same numbers to a test. -->
+<meta charset="utf-8">
+<body style="background: #123; color: #fff; font: 60px sans-serif"><p id="says">...</p>
+<script>
+const COST = 20, began = performance.now();
+let pictures = 0, timers = 0;
+window.count = () => JSON.stringify({ seconds: Math.round((performance.now() - began) / 1000), pictures, timers });
+const draw = () => {
+  const end = performance.now() + COST;
+  while (performance.now() < end);
+  pictures++;
+  says.textContent = `${timers} timers, ${pictures} pictures`;
+  requestAnimationFrame(draw);
+};
+requestAnimationFrame(draw);
+setInterval(() => timers++, 100);
+</script>

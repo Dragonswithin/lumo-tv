@@ -1,0 +1,26 @@
+Keep a page without layers when elements lie behind each other.
+
+Applies to WPE WebKit 2.54.6 after webkit-timers.patch, as listed in prepare.py.
+Lumo draws web pages with the processor and switches WebKit's layers off, see view.c. If an
+element with a negative z-index holds another one, WebKit still gives the outer one a layer. The
+simple renderer has none to give, so the web process ends (FrameRenderer::graphicsLayerFactory).
+It takes a video, a canvas or a 3D effect on the page to start this calculation.
+
+The start page of SundanceNOW does it with html, body and a background at z-index -2, -2 and -1.
+Any other website can too. The smallest page that shows it is test_layers.html.
+
+* canBeComposited() is what the other places in this function ask before they add a layer, and what
+  WebKit's own check at its end asks (needsToBeComposited).
+* With layers on, nothing changes for an element that can have one.
+
+--- a/Source/WebCore/rendering/RenderLayerCompositor.cpp
++++ b/Source/WebCore/rendering/RenderLayerCompositor.cpp
+@@ -1456,7 +1456,7 @@
+             if (didSpeculativelyPushOverlapContainer) {
+                 if (overlapMap.maybePopSpeculativeCompositingContainer())
+                     didPushOverlapContainer = false;
+-                else if (!willBeComposited) {
++                else if (!willBeComposited && canBeComposited(layer)) {
+                     layer.setIndirectCompositingReason(IndirectCompositingReason::BackgroundLayer);
+                     layerWillComposite();
+                 }

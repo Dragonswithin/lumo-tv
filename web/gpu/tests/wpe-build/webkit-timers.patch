@@ -1,0 +1,33 @@
+Let the timers of a page run while it draws without a pause.
+
+Applies to WPE WebKit 2.54.6 after webkit-loopback.patch, as listed in prepare.py.
+GLib's main loop takes work of rank 10 only when nothing of rank 0 waits. In WPE the timers of a
+page, setTimeout and setInterval, have rank 10, and the message that the next picture is due has
+rank 0. If a page draws all the time and one picture takes longer than a sixtieth of a second, the
+next one is always due already, and no timer ever runs. Such a page stops at its logo. The TV often
+needs that long for a picture.
+
+* Timers and pictures now have the same rank and take turns. WebKit for GTK does it the same way,
+  there both have 100.
+* A picture waits for one round of timers at most. WebKit ends a round after 16 ms, or when the
+  function that is running then returns (ThreadTimers.h). Only a page whose timers have that much to
+  do draws fewer pictures.
+* A page that draws quickly behaves as before.
+* The timers of the garbage collector stay at rank 10. A page that is busy without a pause collects
+  when it asks for memory, as before.
+
+Seen on a PC with test_timers.html, 20 ms for each picture: 0 timers in ten seconds before, 82
+after, with 490 and 492 pictures. Stingray Karaoke, PAC-MAN, Pixel Dash and Family Feud stopped at
+their logo or without pictures, and start with it.
+
+--- a/Source/WTF/wtf/glib/RunLoopSourcePriority.h
++++ b/Source/WTF/wtf/glib/RunLoopSourcePriority.h
+@@ -70,7 +70,7 @@
+     MemoryPressureHandlerTimer = -10,
+ 
+     JavascriptTimer = 10,
+-    MainThreadSharedTimer = 10,
++    MainThreadSharedTimer = 0,
+ 
+     ReleaseUnusedResourcesTimer = 0,
+ 

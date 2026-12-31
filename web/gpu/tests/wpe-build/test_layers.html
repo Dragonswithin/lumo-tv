@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- Ends the web process of WebKit 2.54.6 without webkit-layers.patch when layers are off, as in view.c.
+     With the patch the green box stays and "still here" appears after two seconds. No address is loaded: port 9 has no server. -->
+<meta charset="utf-8">
+<style>
+html, body { position: relative; z-index: -2; overflow: hidden; background: #123; color: #fff; min-height: 400px; }
+.behind { position: absolute; z-index: -1; width: 300px; height: 200px; background: #3c3; }
+video { position: fixed; }
+</style>
+<body><div style="overflow: hidden"><p id="says">...</p><div class="behind"></div><video id="film"></video></div>
+<script>
+setTimeout(() => { film.src = "http://127.0.0.1:9/none.mp4"; film.play().catch(() => 0); }, 800);
+setTimeout(() => { says.textContent = "still here"; }, 2000);
+</script>

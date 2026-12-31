@@ -12,12 +12,14 @@ Engine. The TV still has the ones before.
 
 | | On the TV in engine `1f6ad788b166` | Next |
 | --- | --- | --- |
-| Library, WPE WebKit 2.54.6 | `39709566…` | `1780bbf2…` |
+| Library, WPE WebKit 2.54.6 | `39709566…` | `8b9dcb2f…` |
 | Debian's `find-gstreamer.patch` | yes | yes |
 | [webkit.patch](../../../movie/webkit.patch), films | yes | yes |
 | [webkit-vision.patch](../../../movie/webkit-vision.patch), limit of Dolby Vision profile 5 | yes | yes |
 | [webkit-network.patch](webkit-network.patch), start of the network process | yes | yes |
 | [webkit-loopback.patch](webkit-loopback.patch), a page with https may load its helper script from the TV itself | no | yes |
+| [webkit-timers.patch](webkit-timers.patch), the timers of a page run while it draws without a pause, tried with [test_timers.html](test_timers.html) | no | yes |
+| [webkit-layers.patch](webkit-layers.patch), a page with elements behind each other and a video goes on, tried with [test_layers.html](test_layers.html) | no | yes |
 | WebGL with [webkit-webgl.patch](webkit-webgl.patch), which the viewer turns on [for some apps](../../../README.md#webgl) only | no | yes |
 | Drawing with the NEON instructions of the processor | yes | yes |
 

@@ -23,6 +23,8 @@ PATCHES = {
     WEB / "movie/webkit-vision.patch": "748e89786068eb79f41e61cacf6f320e810c3b9195e9f27ea7d2b506b4ff2497",
     HERE / "webkit-network.patch": "2d8553a32b9160ce7d5b069e614790803ebf2efcb1761d85fc4c40a1a0b119ca",
     HERE / "webkit-loopback.patch": "c7627dac37fce1981d66034d5eaee0cd998a911b72133acbbddc05d36b4ca2ef",
+    HERE / "webkit-timers.patch": "1375117363a3f47858af2cf4ef45059cb7341485617a038b67cfc72ce2f13182",
+    HERE / "webkit-layers.patch": "cb5d471d7f922234a7b8ccf94c28e1d318ad0b3013e1d6c59be6a4d957399c8d",
     HERE / "webkit-webgl.patch": "de65c392618df9338ecf2a7427d269d8978d4719a11c96a66cdaf11382701673",
 }
 
