@@ -42,9 +42,10 @@ for name, directory in files.items():
     if (src.is_symlink() or not src.is_file() or not 0 < src.stat().st_size <= 96 * 1024 * 1024
             or not dest.is_file() or dest.is_symlink() or not dest.resolve().is_relative_to(root)):
         raise SystemExit("Unexpected private WPE input " + name)
-    shutil.copyfile(src, dest)
-    dest.chmod(0o644 if name.startswith("lib") else 0o755)
-    data = dest.read_bytes()
+    data = src.read_bytes()
+    if name.startswith("lib"):  # runtime/worker.c stays in the place of the two programs
+        shutil.copyfile(src, dest)
+        dest.chmod(0o644)
     if hashlib.sha256(data).hexdigest() + "  " + name not in checks:
         raise SystemExit("Changed WPE input " + name)
     # A stale or mixed stage must fail even if its manifest was regenerated.

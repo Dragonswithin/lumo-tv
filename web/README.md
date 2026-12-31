@@ -307,7 +307,20 @@ to the pack command for an app that is still a trial, and `--online` as above.
 An app can also be for the website of a service: `--online --opens https://tv.example.org/live`.
 The address has https, a public name in small letters and no port, `?` or `#`. The package's own
 `index.html` is then for a service that can't be reached. Such an app keeps nothing between visits,
-and the page before the installation names the website. An older `lumo-web` refuses the package.
+and the page before the installation names the website. An older `lumo-web` refuses the package, and
+with an older Web Engine the app doesn't open.
+
+On such a website:
+
+- The page itself stays with the host of its address, also after a redirect. Frames inside it, such as
+  players, may come from other hosts, always with https. New windows, downloads, dialogs and
+  permissions are refused as in every app.
+- The arrows move the focus, unless the page does that itself. Back goes back on the website and
+  closes the app on its first page. Exit always closes it.
+- The app's own page appears if the website has no address, a wrong certificate or no answer, or if it
+  leads to another host at once. A server that accepts and then says nothing takes 10 to 20 s.
+- The website hears `LumoTV/1` at the end of the browser's name, and never the name of another one.
+- Films play as in the other apps. Protected films don't, see [protected films](../docs/drm.md).
 
 1. **Install From USB** checks the signature, the size, the hash and the same limits as
    `install.py`, and writes nothing. The page then shows publisher, version, size, what the

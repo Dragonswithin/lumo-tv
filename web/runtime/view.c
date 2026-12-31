@@ -20,6 +20,7 @@
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include "range.h"
+#include "service.h"
 #ifdef LUMO_MEDIA_RANGE
 #include "../media/range/asset.h"
 #endif
@@ -30,8 +31,13 @@ static char origin[64];
 static char *policy_header;
 static GMainLoop *loop;
 static gboolean ready, presented;
+// Only for an app that opens a website: a page has begun to arrive, and the app's own page is there
+// instead because the website can't be reached.
+static gboolean arrived, fallen;
 
 static gboolean in_bundle(const char *uri) { return uri && g_str_has_prefix(uri, origin); }
+
+static gboolean on_website(void) { return *service && !fallen; }
 
 // Only regular files under the read-only /app mount, with a cap per request.
 // Canonicalize after unescaping. Missing files do not reveal host paths.
@@ -121,14 +127,20 @@ out:
 static gboolean policy(WebKitWebView *view, WebKitPolicyDecision *decision,
                        WebKitPolicyDecisionType type, gpointer unused) {
     if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
+        // Only an answer says whether it is for the page or for a frame. Redirects are over by then.
         WebKitResponsePolicyDecision *response = WEBKIT_RESPONSE_POLICY_DECISION(decision);
-        if (webkit_response_policy_decision_is_mime_type_supported(response))
+        const char *uri =
+            webkit_uri_response_get_uri(webkit_response_policy_decision_get_response(response));
+        gboolean strange =
+            on_website() && !service_page(uri) &&
+            webkit_response_policy_decision_is_main_frame_main_resource(response);
+        if (!strange && webkit_response_policy_decision_is_mime_type_supported(response))
             return FALSE;
     } else if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
         WebKitNavigationAction *action = webkit_navigation_policy_decision_get_navigation_action(
             WEBKIT_NAVIGATION_POLICY_DECISION(decision));
         const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(action));
-        if (in_bundle(uri))
+        if (on_website() ? service_frame(uri) : in_bundle(uri))
             return FALSE;
     }
     webkit_policy_decision_ignore(decision);
@@ -141,6 +153,9 @@ static gboolean refuse(WebKitWebView *view, WebKitPermissionRequest *request, gp
 }
 
 static gboolean no_dialog(WebKitWebView *view, WebKitScriptDialog *dialog, gpointer unused) {
+    // Nobody can answer whether to leave a page, and without a yes it would keep Back for itself.
+    if (webkit_script_dialog_get_dialog_type(dialog) == WEBKIT_SCRIPT_DIALOG_BEFORE_UNLOAD_CONFIRM)
+        webkit_script_dialog_confirm_set_confirmed(dialog, TRUE);
     return TRUE;
 }
 
@@ -169,9 +184,15 @@ static gboolean write_all(const void *start, gsize len) {
 #endif
 #endif
 
+// From now on the page gets the keys.
+static void listens(WebKitWebView *web) {
+    ready = TRUE;
+    wpe_view_focus_in(webkit_web_view_get_wpe_view(web));
+}
+
 // Use the already drawn output. WebKit owns this buffer until release.
 // Never keep its bytes into the next frame or ask for another full paint.
-static void frame(WPEView *view, WPEBuffer *buffer, gpointer unused) {
+static void frame(WPEView *view, WPEBuffer *buffer, gpointer web) {
     gboolean known = begin_page(buffer);
     WPERectangle area = known ? damage : whole;
 #ifdef LUMO_MEDIA_TEST
@@ -216,6 +237,9 @@ static void frame(WPEView *view, WPEBuffer *buffer, gpointer unused) {
             return;
     }
     presented = TRUE;
+    // A website can go on loading for minutes, so what a person sees there takes keys at once.
+    if (!ready && arrived)
+        listens(web);
     gboolean fade = FALSE;
     WPERectangle patch = page_area(pixels, area, known);
     if (!send_motion(area, patch, &fade) || !send_page(pixels, patch))
@@ -230,16 +254,57 @@ static void page(WebKitWebView *web, WebKitLoadEvent event, gpointer unused) {
         ready = FALSE;
         change_document();
     }
-    if (event == WEBKIT_LOAD_FINISHED) {
-        ready = TRUE;
-        wpe_view_focus_in(webkit_web_view_get_wpe_view(web));
-    }
+    if (event == WEBKIT_LOAD_COMMITTED)
+        arrived = *service != 0;
+    // A load that failed ends like this too, with nothing to show as long as no page has arrived.
+    if (event == WEBKIT_LOAD_FINISHED && (!*service || arrived))
+        listens(web);
 }
+
+static void open_own_page(WebKitWebView *web) {
+    char *uri = g_strconcat(origin, "index.html", NULL);
+    webkit_web_view_load_uri(web, uri);
+    g_free(uri);
+}
+
+// The website can't be reached. The app's own page says so.
+static void fall_back(WebKitWebView *web) {
+    fallen = TRUE;
+    arrived = FALSE;
+    if (!write_all("LWB0", 4))
+        g_main_loop_quit(loop);
+    open_own_page(web);
+}
+
+static gboolean is_late(gpointer web) {
+    if (!presented && !arrived && !fallen)
+        fall_back(web);
+    return G_SOURCE_REMOVE;
+}
+
+// The base takes one Back for each LWB1 and closes the app with the next, so say it after every change.
+static void history(WebKitBackForwardList *list, WebKitBackForwardListItem *added, gpointer removed,
+                    gpointer web) {
+    if (on_website() && !write_all(webkit_web_view_can_go_back(web) ? "LWB1" : "LWB0", 4))
+        g_main_loop_quit(loop);
+}
+
 static void died(WebKitWebView *web, WebKitWebProcessTerminationReason code, gpointer unused) {
     g_main_loop_quit(loop);
 }
 static gboolean load_error(WebKitWebView *web, WebKitLoadEvent event, const char *uri,
                            GError *error, gpointer unused) {
+    if (*service && !in_bundle(uri)) {
+        // A page that is there already stays there if it only went nowhere: the load was given up, or
+        // it led to another host or to something that is no page.
+        gboolean nowhere =
+            g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) ||
+            g_error_matches(error, WEBKIT_POLICY_ERROR,
+                            WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE);
+        if (!fallen && !(presented && nowhere))
+            fall_back(web);
+        return TRUE;
+    }
     // A superseded load is allowed to return to the displayed page.
     // A failed first visit has no page to fall back to.
     if (!presented || !g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED))
@@ -385,7 +450,10 @@ static void dispatch_keys(WebKitWebView *web) {
             navigate(web, 114, XKB_KEY_Right);
             break;
         case 'B':
-            navigate(web, 9, XKB_KEY_Escape);
+            if (on_website())
+                webkit_web_view_go_back(web);
+            else
+                navigate(web, 9, XKB_KEY_Escape);
             break;
         case 'O': {
             char script[sizeof examine + 32];
@@ -568,6 +636,8 @@ int main(int argc, char **argv) {
     if (argc != 3 && argc != 4)
         return 4;
     gboolean remember = argc == 4 && !strcmp(argv[3], "--login");
+    if (argc == 4 && !remember && !service_learn(argv[3]))
+        return 4;
     // The existing private photo route permits exactly this app origin.
     // Never give another package the same origin, even one named bundle.
     if (!strcmp(argv[1],"immich-lite"))
@@ -655,6 +725,16 @@ int main(int argc, char **argv) {
     webkit_settings_set_enable_media_stream(settings, FALSE);
     webkit_settings_set_enable_fullscreen(settings, FALSE);
 #endif
+    if (*service) {
+        // Say what this is. WebKit names other browsers to some websites, and that is never wanted here.
+        webkit_settings_set_enable_site_specific_quirks(settings, FALSE);
+        webkit_settings_set_user_agent_with_application_details(settings, "LumoTV", "1");
+        // Not every website is made for a remote control. A page that moves the focus itself still does.
+        webkit_settings_set_enable_spatial_navigation(settings, TRUE);
+        g_signal_connect(webkit_web_view_get_back_forward_list(web), "changed", G_CALLBACK(history), web);
+        // The base gives the first picture 45 s.
+        g_timeout_add_seconds(20, is_late, web);
+    }
     webkit_settings_set_enable_webrtc(settings, FALSE);
     webkit_settings_set_enable_webgl(settings, FALSE);
     webkit_settings_set_enable_developer_extras(settings, FALSE);
@@ -672,11 +752,12 @@ int main(int argc, char **argv) {
         regions(view);
     if (animate)
         last_page = g_try_malloc((gsize)WIDTH * HEIGHT * 4);
-    g_signal_connect(view, "buffer-rendered", G_CALLBACK(frame), NULL);
+    g_signal_connect(view, "buffer-rendered", G_CALLBACK(frame), web);
     g_unix_fd_add(STDIN_FILENO, G_IO_IN | G_IO_HUP | G_IO_ERR, input, web);
-    char *uri = g_strconcat(origin,"index.html",NULL);
-    webkit_web_view_load_uri(web, uri);
-    g_free(uri);
+    if (*service)
+        webkit_web_view_load_uri(web, service);
+    else
+        open_own_page(web);
     g_main_loop_run(loop);
     g_clear_pointer(&opening_login, webkit_user_script_unref);
     g_clear_pointer(&later_login, webkit_user_script_unref);

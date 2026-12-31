@@ -74,7 +74,7 @@ def stage_browser():
     put("bubble-test/bwrap", UI / "usr/bin/bwrap", True)
     put(BASE / "usr/lib/ld-linux-armhf.so.3", UI / "usr/lib/ld-linux-armhf.so.3", True)
     for name in ("WPEWebProcess", "WPENetworkProcess"):
-        put(selected.get(name, BASE / WEBKIT / name), ROOT / "child-bin" / name, True)
+        put("worker", ROOT / "child-bin" / name, True)
         put("relay", UI / WEBKIT / name, True)
     bundle = WEBKIT / "injected-bundle/libWPEInjectedBundle.so"
     put(selected.get(bundle.name, BASE / bundle), UI / bundle)

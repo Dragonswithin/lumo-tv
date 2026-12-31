@@ -154,7 +154,7 @@ elif [[ $mode == autoplug-* ]]; then
         cmp "$sdk/$file" "test/payload/foreground/usr/lib/$v/$file"
     done
     for file in WPEWebProcess WPENetworkProcess; do
-        cmp "$sdk/wpe-webkit-2.0/$file" "test/payload/child-bin/$file"
+        cmp "$normal/worker" "test/payload/child-bin/$file"
     done
     echo "Verified ordinary WPE library, bundle and both child processes."
 fi
