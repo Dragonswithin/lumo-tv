@@ -6,7 +6,7 @@
 //! network. It moves the standard files out of the library's reach, because the library prints what
 //! it does, loads the library, has the kernel refuse all that it does not need, and starts PlayReady
 //! and ends it again. It writes only the names of the steps, their answers and the names of files that
-//! the library asked for.
+//! the library asked for, in a check also the paths that it opened, see `opened`.
 //!
 //! This is no program of its own. The maker's library needs the TV's C library, as this one does, and
 //! the loader of the TV starts a library as well as a program if it has a first step, see `start`.
@@ -18,6 +18,7 @@ mod filter;
 use crate::credential::{self, Folders};
 use crate::licence::Licences;
 use crate::maker::Maker;
+use crate::opened;
 use crate::serve::serve;
 use std::ffi::{CStr, c_char, c_int};
 use std::fmt::Arguments;
@@ -128,6 +129,9 @@ fn run(library: &CStr, is_check: bool) -> Result<bool> {
         true => None,
         false => Some((maker.calls()?, maker.reader()?)),
     };
+    if is_check {
+        opened::on();
+    }
     // From here on the library works with what comes from outside.
     filter::begin_with(&[], &MORE_CALLS)?;
     // SAFETY: the functions are the maker's.

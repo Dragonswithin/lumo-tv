@@ -21,6 +21,7 @@
 pub mod credential;
 pub mod licence;
 pub mod maker;
+pub mod opened;
 pub mod serve;
 pub mod wire;
 
