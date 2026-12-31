@@ -507,7 +507,7 @@ paired virtual phone over its network. The helper of the image was the present o
 | 690 characters in one batch | All there after 0.3 to 1.9 s |
 | Ctrl+C, and Ctrl+Alt with F2, Backspace or Home | Ends a program, and is refused |
 | Right click, then Escape | The menu of the desktop opens and closes |
-| The Start key | Nothing opens. The image has no shortcut for it yet |
+| The Start key | Nothing opened. A later image has a shortcut for it, which hasn't run yet |
 | Menu of the TV over the desktop | The touchpad works the menu, typing is refused |
 | Afterwards | The typed test word is neither in the kernel's log nor in the report of the screen |
 
@@ -553,6 +553,9 @@ kind of guest. The text editor had a text that nobody had saved.
 | Nobody presses a key for ten minutes | The question. Without an answer the screen goes dark, the TV keeps its power and the desktop is frozen |
 | Power afterwards, then the card | The editor with its text |
 | **Close Without Saving** | The TV is off after 2.5 s |
+
+**A known limit:** the image has no font for Chinese, Japanese and Korean or for
+emoji. Programs keep these characters and show boxes.
 
 Not tested: a real keyboard, mouse, phone or Bluetooth radio, the browser's tabs
 from the mounted image, sound, a real power cut, the PIN lock outside the unit
