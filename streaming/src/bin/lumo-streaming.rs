@@ -60,6 +60,13 @@ const LETTERS: &[u8] = b"UDLROB";
 /// The argument that makes this program the first process of the browser's namespace.
 const FIRST: &str = "first";
 const MYSELF: &str = "/proc/self/exe";
+/// Without the first, the browser drops every key. The second closes the port for developer tools, which
+/// is open to the whole network otherwise. The third keeps reports of crashes on the TV.
+const CLOSED: [&str; 3] = [
+    "--enable-input=true",
+    "--remote-debugging-port=0",
+    "--disable-crash-reporter",
+];
 /// Draw with the graphics chip, in the size of the frames in `frames`.
 const PICTURE: [&str; 6] = [
     "--in-process-gpu",
@@ -270,6 +277,7 @@ fn first(args: &[String]) -> Result<()> {
         .args(["--no-sandbox", "--no-zygote"])
         .args(["--enable-logging=stderr", "--v=-1"])
         .args(PICTURE)
+        .args(CLOSED)
         .args(options)
         .arg(address)
         .env_clear()

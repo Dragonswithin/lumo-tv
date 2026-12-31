@@ -9,7 +9,7 @@
 //! - `platform` starts an app and grants it the screen and the sound, and hands it the keys of
 //!   `keys`.
 //! - `graphics` and `directfb` are those of the Cast receiver, `cast/src`, which this browser's
-//!   interface still matches. So is `sys_info`.
+//!   interface still matches. So is `sys_info`. `old_libc` gives Rust what the TV's glibc lacks.
 //! - `av_settings` tells the size of the screen.
 //! - `refuse` answers no to FairPlay, PlayReady, Widevine and the messages. Nothing here reads a
 //!   key, a certificate or an identifier.
@@ -24,6 +24,7 @@ mod shared {
     pub mod directfb;
     pub mod frames;
     pub mod graphics;
+    pub mod old_libc;
     pub mod straight;
     pub mod sys_info;
 }

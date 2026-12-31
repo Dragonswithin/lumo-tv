@@ -20,12 +20,17 @@ use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 /// The browser's numbers for its notifications, as it names them in its log.
 const GRANT_FOCUS: i32 = 0;
 const GRANT_RESOURCE: i32 = 2;
+const FOREGROUND_MODE: i32 = 9;
 
 static WAITING: Mutex<VecDeque<i32>> = Mutex::new(VecDeque::new());
 static NOTIFIER: AtomicI32 = AtomicI32::new(-1);
 
 fn post(number: i32) {
     WAITING.lock().unwrap().push_back(number);
+    wake();
+}
+
+fn wake() {
     let byte = [1u8];
     // SAFETY: the descriptor is the browser's own, which it has given for this.
     unsafe { libc::write(NOTIFIER.load(Relaxed), byte.as_ptr().cast::<c_void>(), 1) };
@@ -71,17 +76,27 @@ unsafe extern "C" fn grant_resources(_: This) -> bool {
     post(GRANT_RESOURCE);
     true
 }
+/// Without the second one, the app stays in the background and its page gets no keys.
 unsafe extern "C" fn grant_focus(_: This) -> bool {
     post(GRANT_FOCUS);
+    post(FOREGROUND_MODE);
     true
 }
 unsafe extern "C" fn notifier(_: This, file: i32) {
     NOTIFIER.store(file, Relaxed);
 }
 unsafe extern "C" fn take(_: This, number: *mut i32, has_more: *mut bool) -> bool {
-    let Some(next) = WAITING.lock().unwrap().pop_front() else {
-        return false;
+    let (next, left) = {
+        let mut waiting = WAITING.lock().unwrap();
+        let Some(next) = waiting.pop_front() else {
+            return false;
+        };
+        (next, !waiting.is_empty())
     };
+    // The browser can empty the pipe for one call, so it is woken again for the next one.
+    if left {
+        wake();
+    }
     // SAFETY: the browser gives a place for each answer.
     unsafe { (*number, *has_more) = (next, false) };
     true
