@@ -578,6 +578,7 @@ impl Player {
         // volume and the sign of life must get a turn even when data never stops.
         let (mut taken, mut bytes) = (0, 0);
         loop {
+            let mut pause = None;
             // Sound and controls can stand behind a picture.
             while taken < PER_LOOK
                 && self.has_room_for(sender)
@@ -585,6 +586,15 @@ impl Player {
             {
                 taken += 1;
                 self.late.arrive(&mut m);
+                let Some(m) = last_pause(&mut pause, m) else {
+                    continue;
+                };
+                let number = m.number;
+                if let Err(error) = self.accept(m, (sender, visible), sound.as_deref_mut(), turn) {
+                    self.fail(link, (sender, number), &error, sound.as_deref_mut())?;
+                }
+            }
+            if let Some(m) = pause {
                 let number = m.number;
                 if let Err(error) = self.accept(m, (sender, visible), sound.as_deref_mut(), turn) {
                     self.fail(link, (sender, number), &error, sound.as_deref_mut())?;
@@ -857,6 +867,18 @@ impl Player {
     }
 }
 
+/// Keep a pause or resume back until everything that has arrived is read. Only the last one counts,
+/// and a movie that has ended meanwhile needs none. Each resume waits 80 ms for the first sound. The
+/// page of AMC+ sends 250 pairs at once before it starts its film again, and the player would give up
+/// on that start after 4 s without a clock.
+fn last_pause(pause: &mut Option<Message>, m: Message) -> Option<Message> {
+    if matches!(m.kind, Kind::Pause | Kind::Resume) {
+        *pause = Some(m);
+        return None;
+    }
+    Some(m)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1106,6 +1128,38 @@ mod tests {
         player.follow(Some(Input::CAST), None);
         assert!(player.movie.is_none());
         assert!(player.cast.is_none());
+    }
+
+    #[test]
+    fn of_many_quick_pauses_only_the_last_one_counts() {
+        let mut pause = None;
+        for _ in 0..250 {
+            for kind in [Kind::Resume, Kind::Pause] {
+                assert!(last_pause(&mut pause, Message::new(2, kind, 0)).is_none());
+            }
+        }
+        let start = || Message::new(3, Kind::Start, 0);
+        assert_eq!(last_pause(&mut pause, start()), Some(start()));
+        assert_eq!(pause, Some(Message::new(2, Kind::Pause, 0)));
+
+        // It counts in the same look, and one of the movie before says nothing about the next.
+        let (mut player, mut sender) = connect(Some(Input::CAST));
+        for (number, kind) in [
+            (2, Kind::Start),
+            (2, Kind::Pause),
+            (2, Kind::Resume),
+            (2, Kind::Pause),
+        ] {
+            sender.send(&Message::new(number, kind, 0)).unwrap();
+        }
+        player.follow(Some(Input::CAST), None);
+        assert!(player.movie.as_ref().unwrap().held());
+        for (number, kind) in [(2, Kind::Resume), (2, Kind::Pause), (3, Kind::Start)] {
+            sender.send(&Message::new(number, kind, 0)).unwrap();
+        }
+        player.follow(Some(Input::CAST), None);
+        let movie = player.movie.as_ref().unwrap();
+        assert!(movie.number == 3 && !movie.held());
     }
 
     #[test]
