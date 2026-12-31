@@ -19,7 +19,7 @@ use crate::frames::{COUNT, FRAME, HEIGHT, MEMORY, OFFSET, ROW, SHOWN, WIDTH};
 use crate::{paint::Movie, pictures::Channel, timing::Display};
 use std::fs::{File, OpenOptions};
 use std::io::{Error, Read, Result, Write};
-use std::os::fd::{AsFd, AsRawFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd};
 use std::os::unix::fs::FileExt;
 use std::time::{Duration, Instant};
 use unseen::Unseen;
@@ -29,6 +29,11 @@ pub const ARGUMENT: &str = "pictures";
 /// After `ARGUMENT`: send one byte over the standard output when the layer is first shown. The
 /// launcher of the streaming apps shares this program and wants to know.
 pub const TELL: &str = "tell";
+/// After `ARGUMENT`: the file at `PICTURE_FILE` gets the page each time `TAKE` comes over the
+/// standard output's connection, see `picture`.
+pub const LOOK: &str = "look";
+pub const PICTURE_FILE: i32 = 9;
+pub const TAKE: u8 = 2;
 const DEVICE: &str = "/dev/hidtv2dge";
 /// The layer above the picture and below the menu.
 const LAYER: u32 = 1;
@@ -51,6 +56,7 @@ const EXCHANGE: (u32, usize) = (0x4633, 8);
 
 #[cfg(feature = "gpu-video")]
 mod exchange;
+mod picture;
 mod unseen;
 
 struct Layer {
@@ -274,8 +280,11 @@ pub fn run() -> Result<()> {
     let mut receiver = File::from(std::io::stdin().as_fd().try_clone_to_owned()?);
     let words = File::from(std::io::stdout().as_fd().try_clone_to_owned()?);
     let mut layer = Layer::open()?;
-    let tell = std::env::args().any(|argument| argument == TELL);
-    let result = listen(&mut layer, &mut receiver, Some(words), tell);
+    let has = |word| std::env::args().any(|argument| argument == word);
+    let tell = has(TELL);
+    // SAFETY: the launcher has put the file there, and nothing else in this process uses it.
+    let look = has(LOOK).then(|| unsafe { File::from_raw_fd(PICTURE_FILE) });
+    let result = listen(&mut layer, &mut receiver, Some(words), tell, look);
     result.and(layer.drain_display()).and(layer.show(false))
 }
 
@@ -284,6 +293,7 @@ fn listen(
     receiver: &mut File,
     mut words: Option<File>,
     mut tell: bool,
+    look: Option<File>,
 ) -> Result<()> {
     let mut said = false;
     let (mut frame, mut wanted) = ([0], [0]);
@@ -334,6 +344,7 @@ fn listen(
         if words.is_some() && ready[1] {
             // Without `main` the layer stays as it is, until the receiver ends, too.
             match words.as_mut().map(|words| words.read(&mut wanted)) {
+                Some(Ok(1)) if wanted == [TAKE] => layer.take(look.as_ref()),
                 Some(Ok(1)) => {
                     layer.want(wanted == [1])?;
                     is_told = true;
@@ -513,6 +524,15 @@ impl Layer {
         let place = MEMORY + offset;
         let words: [u32; EXCHANGE.1] = [LAYER, place, IN_STEP, WIDTH, HEIGHT, DEPTH, ROW, place];
         Self::send(device, EXCHANGE.0, words)
+    }
+
+    /// Write the page into the file, if there is both. A picture that fails changes nothing else.
+    fn take(&self, to: Option<&File>) {
+        if let Some((page, to)) = self.page.zip(to)
+            && let Err(error) = picture::write(&self.device, page.offset(), to)
+        {
+            eprintln!("lumo-cast: no picture of the page: {error}");
+        }
     }
 
     fn want(&mut self, on: bool) -> Result<()> {

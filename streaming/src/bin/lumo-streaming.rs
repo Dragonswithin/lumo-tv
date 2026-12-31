@@ -14,6 +14,7 @@
 //! - `oem` has Lumo's library under the names of the maker's ones.
 //! - `fonts` and `etc/fonts.conf` are what it writes with.
 //! - `home` is made here and stays: what a service keeps in the browser, such as who is signed in.
+//! - `look`, if root has put it there, asks for a view of the page, see `look`.
 //!
 //! Protected films, with Widevine, go the way of the Cast receiver's: the browser asks a process of
 //! its own for every step with a key, see `seal`, and the base has the pictures opened.
@@ -33,6 +34,8 @@
 mod answers;
 #[path = "../cage.rs"]
 mod cage;
+#[path = "../look.rs"]
+mod look;
 #[path = "../seal.rs"]
 mod seal;
 #[path = "../watch.rs"]
@@ -70,6 +73,11 @@ const KEYS: libc::c_int = 8;
 /// The connection to the process with the sealed part, `lumo_line::cast::seal::SOCKET`. Only the
 /// browser gets it, see `seal`.
 const _: () = assert!(LICENCE == PICTURES + 1 && KEYS == LICENCE + 1);
+const _: () = assert!(screen::PICTURE_FILE == KEYS + 1);
+/// The argument that makes this program the writer of `look`'s messages.
+const MESSAGES: &str = "messages";
+/// The user of that process.
+const WRITER: u32 = 26207;
 /// The base leaves those two open for this program and names their numbers here. Without them the
 /// numbers are taken all the same, or the browser would open something of its own there, which the
 /// media library would take for the base.
@@ -106,6 +114,7 @@ fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let end = match args.split_first() {
         Some((word, _)) if word == screen::ARGUMENT => screen::run(),
+        Some((word, _)) if word == MESSAGES => look::keep_messages(),
         Some((word, rest)) if word == FIRST && std::process::id() == 1 => first(rest),
         Some((word, rest)) if word == ANSWERS => {
             answers::run(rest.first().map_or("", String::as_str))
@@ -177,17 +186,22 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     // A connection that nobody answers, so that nothing else gets the number.
     let nobody = above(pair()?.0.into_raw_fd())?;
     let keys = key_pipe()?;
-    for (file, place) in handed.iter().chain([&(nobody.try_clone()?, LICENCE)]) {
+    let taken = [
+        (nobody.try_clone()?, LICENCE),
+        (nobody.try_clone()?, screen::PICTURE_FILE),
+    ];
+    for (file, place) in handed.iter().chain(&taken) {
         // SAFETY: nothing of this program uses the number. The copy stays open over `exec`.
         check(unsafe { libc::dup2(file.as_raw_fd(), *place) })?;
     }
-    drop(handed);
+    drop((handed, taken));
     let screen_number = fs::metadata(format!("/dev/{SCREEN_DEVICE}"))?.rdev();
     let mut names = Names::find();
     // SAFETY: this program has one thread. The call only changes what it and its children see.
     check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWIPC) })?;
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
     let versions = Versions::read();
+    let mut look = look::Look::find(folder);
     // Protected films need the base, which has their pictures opened. The process for them starts
     // here, while the TV's own files can still be seen.
     let mut licence = None;
@@ -217,7 +231,31 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     unsafe {
         helper.pre_exec(move || cage::screen_space(screen_number, [MEDIA, PICTURES, LICENCE, KEYS]))
     };
+    if let Some(look) = &look {
+        helper.arg(screen::LOOK);
+        // SAFETY: the number is taken by a connection of this program. The copy stays open over
+        // `exec`.
+        check(unsafe { libc::dup2(look.picture.as_raw_fd(), screen::PICTURE_FILE) })?;
+    }
     let mut helper = helper.spawn()?;
+    // SAFETY: as above.
+    check(unsafe { libc::dup2(nobody.as_raw_fd(), screen::PICTURE_FILE) })?;
+    // The browser's words go to a process of their own if somebody wants them.
+    let mut writer = None;
+    let mut to_writer = None;
+    if let Some(look) = &look {
+        let (from, to) = pipe()?;
+        let mut command = Command::new(MYSELF);
+        command
+            .arg(MESSAGES)
+            .env_clear()
+            .stdin(Stdio::from(from))
+            .stdout(Stdio::from(look.messages.try_clone()?));
+        // SAFETY: only system calls in the child.
+        unsafe { command.pre_exec(|| cage::change_user(WRITER)) };
+        writer = Some(command.spawn()?);
+        to_writer = Some(to);
+    }
     let mut answering = Command::new(MYSELF)
         .arg(ANSWERS)
         .arg(&versions.firmware)
@@ -246,9 +284,16 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
         .stdout(Stdio::null());
     // SAFETY: one system call in the child.
     unsafe { command.pre_exec(cage::end_with_parent) };
-    if time.is_none() {
-        // The first process and the browser, which writes there too.
-        command.stderr(Stdio::null());
+    // The first process and the browser write there.
+    match to_writer {
+        // Pages' own messages are among the browser's lines from this level on.
+        Some(to) => {
+            command.arg("--v=0").stderr(Stdio::from(to));
+        }
+        None if time.is_none() => {
+            command.stderr(Stdio::null());
+        }
+        None => {}
     }
     // Only now, so that no other helper gets it.
     if let Some(licence) = &licence {
@@ -270,6 +315,7 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     let visit = watch::Visit {
         keys,
         screen: words.try_clone()?,
+        look: look.take(),
         until: time.map(|time| Instant::now() + time),
     };
     let end = watch::run(visit, &mut first);
@@ -281,6 +327,10 @@ fn show(folder: &str, time: Option<Duration>, address: &str, options: &[String])
     helper.wait()?;
     if let Some(seal) = seal {
         seal.end()?;
+    }
+    if let Some(mut writer) = writer {
+        // It ends with the browser, whose processes are gone.
+        writer.wait()?;
     }
     end
 }
@@ -302,7 +352,7 @@ fn base_opener() -> Result<Option<OwnedFd>> {
 fn above(from: libc::c_int) -> Result<OwnedFd> {
     // SAFETY: the calls make one more number for a file that is open here, and close the old.
     unsafe {
-        let copy = libc::fcntl(from, libc::F_DUPFD_CLOEXEC, KEYS + 1);
+        let copy = libc::fcntl(from, libc::F_DUPFD_CLOEXEC, screen::PICTURE_FILE + 1);
         check(copy)?;
         libc::close(from);
         Ok(OwnedFd::from_raw_fd(copy))
@@ -335,7 +385,7 @@ fn key_pipe() -> Result<File> {
     // The writing end must not be in the way of `KEYS`, where a plain copy would go.
     // SAFETY: the call makes one more number for the same pipe, which nobody else has.
     let write = unsafe {
-        let number = libc::fcntl(write.as_raw_fd(), libc::F_DUPFD_CLOEXEC, KEYS + 1);
+        let number = libc::fcntl(write.as_raw_fd(), libc::F_DUPFD_CLOEXEC, screen::PICTURE_FILE + 1);
         check(number)?;
         OwnedFd::from_raw_fd(number)
     };
@@ -398,6 +448,16 @@ fn first(args: &[String]) -> Result<()> {
                 _ => Err(ErrorKind::Other.into()),
             };
         }
+    }
+}
+
+/// A pipe whose ends do not stay open over `exec`: the end to read, and the one to write.
+fn pipe() -> Result<(OwnedFd, OwnedFd)> {
+    let mut ends = [0; 2];
+    // SAFETY: the kernel writes two numbers, and nobody else has these files yet.
+    unsafe {
+        check(libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC))?;
+        Ok((OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1])))
     }
 }
 

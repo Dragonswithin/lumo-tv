@@ -6,6 +6,8 @@
 //! browser then gets SIGTERM and a moment to write what a service keeps in it. A browser that has
 //! crashed, or that leaves a key unread for `STUCK`, ends the visit with an error. A trial from the
 //! login ends after its time only, whether or not there is more input.
+use crate::look::Look;
+use crate::shared::screen::TAKE;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Result, Write};
 use std::os::fd::AsRawFd;
@@ -57,6 +59,8 @@ pub struct Visit {
     pub keys: File,
     /// The connection to the screen helper, which sends a byte with the first picture.
     pub screen: File,
+    /// What somebody who cannot see the TV has asked for.
+    pub look: Option<Look>,
     /// Of a trial: when it ends. A visit of the base has none.
     pub until: Option<Instant>,
 }
@@ -87,6 +91,9 @@ pub fn run(mut visit: Visit, browser: &mut Child) -> Result<()> {
                 std::io::stdout().write_all(b"LWS1")?;
                 std::io::stdout().flush()?;
             }
+        }
+        if visit.look.as_mut().is_some_and(Look::is_asked) {
+            visit.screen.write_all(&[TAKE])?;
         }
         waiting = still_waiting(waiting, unread(&visit.keys)?);
         if shown && waiting.is_some_and(|(_, since): (usize, Instant)| since.elapsed() > STUCK) {
