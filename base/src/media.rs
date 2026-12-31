@@ -44,7 +44,7 @@
 //! - `lumo_line::cast::video::vp9` reads VP9 pictures and tracks the references in the decoder.
 //! - `turn` limits what one look may take, and names a call that never returns.
 //! - `outcome` is what the TV hears of a movie of the receiver.
-//! - `late` tells a person who asks where the packets lose their time.
+//! - `late` tells a person who asks where the packets lose their time, and `watch` how a movie goes.
 mod audio;
 mod backlog;
 mod blank;
@@ -79,6 +79,7 @@ mod turn;
 mod unheard;
 mod video;
 mod vp8;
+mod watch;
 
 use turn::{Turn, observe};
 

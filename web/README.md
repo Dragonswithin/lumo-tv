@@ -409,6 +409,23 @@ drawn with [WebGL](#webgl). These services stay hidden until the engine has it.
 TuneIn, Stingray Karaoke, Curiosity Stream, Filmzie, PAC-MAN and the other games need an engine whose
 WebKit lets the timers of a page run while it draws. Without that they stop at their logo.
 
+### Look at such a page from afar
+
+For somebody who cannot see the TV, root can put an empty file `look` into
+`/data/lumo-extras/streaming` before the app opens. This is the same as for
+[the TV's own browser](../line/src/look.rs), and all of it is for root alone:
+
+- `picture` in that folder gets the page each time `look` is written again. It is a PPM picture of
+  1920 × 1080. Where the page leaves room for a film it is black, because the film never comes there.
+- `messages` gets what the engine says, and the errors, warnings and failed loads of the page.
+  Addresses lose what stands behind `?` or `#`. The page's part needs an engine whose launcher knows
+  `LUMO_WEB_LOOK`.
+- The kernel's log gets a line every ten seconds while a film plays: how far it got, how many
+  pictures were shown and left out, and how often it had to wait.
+
+Only the pages of streaming services can be seen this way, never an app that somebody installed.
+Remove `look`, `picture` and `messages` afterwards.
+
 ### WebGL
 
 About 30 streaming apps draw their menu or their games with WebGL. Without it they show nothing or

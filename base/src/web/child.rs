@@ -31,12 +31,13 @@ pub(super) fn end_with_us(command: &mut Command) {
     }
 }
 
-/// Pass on the keys until the visit ends, the program does, or `is_over` says so.
+/// Pass on the keys until the visit ends, the program does, or `is_over` says so. That one is asked
+/// after each key and at least every 90 ms.
 pub(super) fn pass_keys(
     keys: &Visit,
     mut input: ChildStdin,
     child: &mut Child,
-    is_over: impl Fn() -> bool,
+    mut is_over: impl FnMut() -> bool,
 ) {
     // SAFETY: the pipe belongs to this task and is still open. Dropping
     // input must remain possible even when the renderer has stalled.

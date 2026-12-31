@@ -4,7 +4,7 @@
 //! be at most one unacknowledged frame and sixteen commands waiting here.
 //! The films of an app come through a `door` of their own. `work` installs, updates and
 //! removes apps for the menu, and gets the engine ready while Hub is open. `pace` writes into the
-//! log where the time of a start went.
+//! log where the time of a start went, and `page` gives the page to somebody who asks for it.
 //!
 //! `streaming` has the visits to streaming apps. They run in another program that needs the screen
 //! layer for itself, but take their turn with the web apps here. `child` starts and ends the
@@ -12,6 +12,7 @@
 mod child;
 mod door;
 mod pace;
+mod page;
 mod streaming;
 mod work;
 
@@ -20,7 +21,7 @@ use lumo_base::clients::FOLDER;
 use lumo_base::dolby;
 use lumo_base::note;
 use lumo_base::tv::{Package, PackageEnd, Tv};
-use lumo_line::streaming::Browser;
+use lumo_line::streaming::{self as services, Browser};
 use lumo_line::web::{self, EXTRAS, Input, Message, PROGRAM};
 use std::io;
 use std::os::unix::net::UnixStream;
@@ -344,6 +345,11 @@ fn visit(
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     child::end_with_us(&mut command);
+    // Only the pages of streaming services, and nobody's own apps.
+    let mut page = may_close_itself
+        .then(|| page::Page::find(services::FOLDER))
+        .flatten();
+    let shown = page.as_ref().map(|page| page.last.clone());
     let start = pace::Start::now();
     let mut child = command.spawn()?;
     let launcher = child.id();
@@ -361,6 +367,9 @@ fn visit(
                 let first = start.take_if(|_| is_picture).map(pace::Start::ends);
                 if let Message::Picture(frame) = &message {
                     last = Some(frame.clone());
+                    if let Some(shown) = &shown {
+                        shown.is(frame);
+                    }
                 }
                 if frames
                     .send(super::Event::Web(Event::FromView(
@@ -381,7 +390,12 @@ fn visit(
         });
     let mut end = None;
     if let Ok(reader) = reader {
-        child::pass_keys(&keys, input, &mut child, || reader.is_finished());
+        child::pass_keys(&keys, input, &mut child, || {
+            if let Some(page) = &mut page {
+                page.follow();
+            }
+            reader.is_finished()
+        });
         if may_close_itself && !keys.is_over() {
             end = child::wait(&mut child, streaming::LAST)?;
         }

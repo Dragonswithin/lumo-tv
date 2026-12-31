@@ -5,7 +5,8 @@
 //
 // The page of a streaming service for this TV is one too, with three things more: how wide the page
 // takes the screen to be, whether it is drawn with WebGL, and what the browser adds to its name. All
-// come in one argument, for which tv_learn has to be asked first. See web/src/service.rs.
+// come in one argument, for which tv_learn has to be asked first. See web/src/service.rs. The launcher
+// adds to it if somebody wants to read what the page says, see line/src/look.rs.
 #ifndef LUMO_SERVICE_H
 #define LUMO_SERVICE_H
 #include <string.h>
@@ -20,17 +21,20 @@ static size_t service_root;
 
 #define TV_PAGE "LUMO_TV="
 #define TV_WEBGL ",webgl"
+#define TV_LOOK ",look"
 enum { TV_MARKS_MOST = 160 };
 // 0 for every other app.
 static int tv_width;
 static int tv_webgl;
+static int tv_look;
 static char tv_marks[TV_MARKS_MOST + 1];
 
 static int begins(const char *text, const char *start) {
     return !strncmp(text, start, strlen(start));
 }
 
-// LUMO_TV=1280 or LUMO_TV=1920, then maybe ",webgl", and then the marks, which may be missing.
+// LUMO_TV=1280 or LUMO_TV=1920, then maybe ",webgl", then the marks, which may be missing, and then
+// maybe ",look". No mark has a comma.
 static int tv_learn(const char *argument) {
     if (!argument || !begins(argument, TV_PAGE))
         return 0;
@@ -41,13 +45,16 @@ static int tv_learn(const char *argument) {
     int webgl = begins(marks, TV_WEBGL);
     if (webgl)
         marks += strlen(TV_WEBGL);
-    if ((*marks && *marks != ' ') || strlen(marks) > TV_MARKS_MOST ||
-        marks[strspn(marks, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-                            " ()/._-")])
+    size_t length = strspn(marks, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+                                  " ()/._-");
+    int look = !strcmp(marks + length, TV_LOOK);
+    if ((length && *marks != ' ') || length > TV_MARKS_MOST || (marks[length] && !look))
         return 0;
     tv_width = begins(width, "1280") ? 1280 : 1920;
     tv_webgl = webgl;
-    strcpy(tv_marks, marks);
+    tv_look = look;
+    memcpy(tv_marks, marks, length);
+    tv_marks[length] = 0;
     return 1;
 }
 

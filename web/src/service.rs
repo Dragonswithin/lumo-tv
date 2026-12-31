@@ -8,14 +8,19 @@
 //! serves that script for both browsers. It runs beside the visit, because it has to be on the TV
 //! itself and the engine's processes may not open a port. `net/src/going.rs` lets the engine's
 //! network process reach those ports, and nothing else at home.
+//!
+//! If somebody wants to look, see `lumo_line::look`, `lumo-streaming` also keeps what the engine and
+//! the page say, and an engine that knows `LOOK` passes on the page's console.
 use crate::kept::{self, Kept};
 use crate::visit;
+use lumo_line::look::{Look, MESSAGES, WRITER};
 use lumo_line::marks::Versions;
 use lumo_line::streaming::{ANSWERS, App, Browser, FOLDER, PROGRAM, TV_PAGE, apps};
 use std::fs::OpenOptions;
-use std::io::{Error, Result};
+use std::io::{Error, ErrorKind, Result};
+use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -24,6 +29,10 @@ const TICK: Duration = Duration::from_millis(100);
 const LOOK: Duration = Duration::from_secs(10);
 /// How long the launcher may take to end its processes.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// How `web/runtime/launch.c` hears that somebody wants the page's console.
+const LOOK_TOO: &str = "LUMO_WEB_LOOK";
+/// How long the writer of the messages may take for the last ones.
+const LAST_WORDS: Duration = Duration::from_millis(300);
 
 pub(super) fn find(id: &str) -> Option<App> {
     let mut apps = apps(Path::new(FOLDER)).into_iter();
@@ -51,7 +60,20 @@ pub(super) fn open(mut launch: Command, app: &App) -> Result<()> {
     // Most pages wait for the script in vain without it, but some do not need it.
     let answers = answer(&versions.firmware)
         .inspect_err(|error| eprintln!("Lumo Web Engine: no answers for the page: {error}"));
+    let mut writer = None;
+    if let Some(look) = Look::find(FOLDER) {
+        match write(&look) {
+            Ok((child, words)) => {
+                launch.env(LOOK_TOO, "1").stderr(words);
+                writer = Some(child);
+            }
+            Err(error) => eprintln!("Lumo Web Engine: no messages of the page: {error}"),
+        }
+    }
     let end = visit::start(launch, None).and_then(|child| watch(child, || kept.is_full()));
+    if let Some(writer) = writer {
+        let _ = finish(writer);
+    }
     if let Ok(mut answers) = answers {
         let _ = answers.kill();
         let _ = answers.wait();
@@ -71,6 +93,34 @@ fn answer(firmware: &str) -> Result<Child> {
         .stdout(Stdio::null())
         .stderr(log)
         .spawn()
+}
+
+/// The process that cleans and keeps the messages, and the way to it. It ends when nobody has that
+/// any more, and it has no rights but the open file.
+fn write(look: &Look) -> Result<(Child, ChildStdin)> {
+    let mut child = Command::new(PROGRAM)
+        .arg(MESSAGES)
+        .env_clear()
+        .current_dir("/")
+        .stdin(Stdio::piped())
+        .stdout(look.file(MESSAGES)?)
+        .stderr(Stdio::null())
+        .gid(WRITER)
+        .uid(WRITER)
+        .spawn()?;
+    let words = child.stdin.take().ok_or(ErrorKind::BrokenPipe)?;
+    Ok((child, words))
+}
+
+fn finish(mut writer: Child) -> Result<()> {
+    let late = Instant::now() + LAST_WORDS;
+    while writer.try_wait()?.is_none() {
+        if Instant::now() >= late {
+            writer.kill()?;
+        }
+        sleep(TICK / 10);
+    }
+    Ok(())
 }
 
 fn watch(mut child: Child, is_full: impl Fn() -> bool) -> Result<()> {

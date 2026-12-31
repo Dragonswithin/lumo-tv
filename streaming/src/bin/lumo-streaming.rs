@@ -73,6 +73,7 @@ mod shared {
 
 use cage::{SCREEN_DEVICE, check, mount};
 use lumo_line::cast::seal::{SOCKET as LICENCE, adopt};
+use lumo_line::look::{MESSAGES, WRITER};
 use lumo_line::marks::Versions;
 use lumo_line::streaming::{self, ANSWERS, FOLDER, OPEN, OPENER};
 use program::Program;
@@ -115,10 +116,6 @@ const PROGRAMS: [libc::c_int; 7] = [
     PLAYREADY,
     SIGNED,
 ];
-/// The argument that makes this program the writer of `look`'s messages.
-const MESSAGES: &str = "messages";
-/// The user of that process.
-const WRITER: u32 = 26207;
 /// The base leaves those two open for this program and names their numbers here. Without them the
 /// numbers are taken all the same, or the browser would open something of its own there, which the
 /// media library would take for the base.

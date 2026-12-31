@@ -577,6 +577,8 @@ int main(int argc, char **argv) {
         // lumo-web looks for this name in the launcher too. A page for this TV is in Lumo's list and
         // has no folder of its own, so nothing is there to show without the website.
         tv_page = getenv("LUMO_WEB_TV") ? strdup(getenv("LUMO_WEB_TV")) : NULL;
+        if (tv_page && getenv("LUMO_WEB_LOOK"))
+            CHECK(asprintf(&tv_page, "%s" TV_LOOK, tv_page));
         if (tv_page && (!id || !getenv("LUMO_WEB_OPENS") || !tv_learn(tv_page)))
             return 48;
         if (tv_page)

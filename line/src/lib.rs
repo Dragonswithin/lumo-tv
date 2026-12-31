@@ -20,7 +20,7 @@
 //!
 //! `desktop` has the messages of the optional desktop. They are the only ones that are not lines.
 //! `streaming` has the list of the streaming apps and how Base starts one, and `marks` what such an
-//! app hears about the TV in the browser's name.
+//! app hears about the TV in the browser's name. `look` lets somebody see such an app from afar.
 //!
 //! `wait` sleeps until one of several files has something to read, and a `mailbox` is such
 //! a file for things from another thread.
@@ -36,6 +36,7 @@ pub mod hub;
 pub mod json;
 pub mod language;
 pub mod lines;
+pub mod look;
 pub mod mailbox;
 pub mod marks;
 pub mod page;

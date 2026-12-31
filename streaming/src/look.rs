@@ -1,25 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! A view for somebody who cannot see the TV: what the page says, and what it shows.
+//! What the streaming apps give to a file `look`, see `lumo_line::look`: the two files of a visit to
+//! the TV's own browser, and the writer of `messages` for both browsers.
 //!
-//! Only if a file `look` is in the extra's folder, which only root can put there:
-//!
-//! - `messages` gets what the browser writes, its pages' console among it, from a process of its
-//!   own. Each opening of an app starts it again, and it ends at `MOST` bytes. Addresses
-//!   end at their `?`, long codes are cut, and lines that then speak of cookies, tokens or numbers of
-//!   this TV are left out.
-//! - `picture` gets the page on the screen each time `look` is renewed, see `cast/src/screen/picture.rs`.
-//!
-//! Both are for root alone, because the browser can see the folder. Without `look` nothing of this
-//! happens.
-use std::fs::{self, File, OpenOptions, Permissions};
+//! The writer is a process of its own. It gets what the browser writes, its pages' console among it.
+//! Each opening of an app starts the file again, and it ends at `MOST` bytes. Addresses end at their
+//! `?`, long codes are cut, and lines that then speak of cookies, tokens or numbers of this TV are
+//! left out. Of the console in Lumo's engine only errors and warnings stay.
+use lumo_line::look::{self, MESSAGES, PICTURE};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Result, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-use std::time::SystemTime;
 
-const ASKED: &str = "look";
-const PICTURE: &str = "picture";
-const MESSAGES: &str = "messages";
 /// The most that `messages` gets, in bytes.
 const MOST: usize = 1 << 20;
 /// A longer line is cut there.
@@ -44,9 +34,7 @@ const PRIVATE: [&str; 13] = [
 const NOISE: &str = "chromium_platform_client";
 
 pub struct Look {
-    /// The extra's folder, held from before the browser's cage hides it.
-    folder: File,
-    renewed: Option<SystemTime>,
+    asked: look::Look,
     pub picture: File,
     pub messages: File,
 }
@@ -54,20 +42,10 @@ pub struct Look {
 impl Look {
     /// Nothing without the file `look`, and nothing if the two files cannot be made.
     pub fn find(folder: &str) -> Option<Self> {
-        let folder = File::open(folder).ok()?;
-        let renewed = renewed(&folder)?;
-        let make = |name| {
-            let at = format!("/proc/self/fd/{}/{name}", folder.as_raw_fd());
-            let mut options = OpenOptions::new();
-            options.write(true).create(true).truncate(true).mode(0o600);
-            let file = options.open(at)?;
-            file.set_permissions(Permissions::from_mode(0o600))?;
-            Ok::<_, std::io::Error>(file)
-        };
-        match (make(PICTURE), make(MESSAGES)) {
+        let asked = look::Look::find(folder)?;
+        match (asked.file(PICTURE), asked.file(MESSAGES)) {
             (Ok(picture), Ok(messages)) => Some(Self {
-                folder,
-                renewed: Some(renewed),
+                asked,
                 picture,
                 messages,
             }),
@@ -78,20 +56,9 @@ impl Look {
         }
     }
 
-    /// Whether `look` has been renewed since the last time.
     pub fn is_asked(&mut self) -> bool {
-        let now = renewed(&self.folder);
-        let is_new = now.is_some() && now != self.renewed;
-        self.renewed = now;
-        is_new
+        self.asked.is_asked()
     }
-}
-
-/// When `look` in this folder was written last, or nothing if there is none.
-fn renewed(folder: &File) -> Option<SystemTime> {
-    let at = format!("/proc/self/fd/{}/{ASKED}", folder.as_raw_fd());
-    let about = fs::metadata(at).ok()?;
-    about.is_file().then(|| about.modified().ok())?
 }
 
 /// The process of `messages`: the browser's words come over the standard input, and go to the
@@ -134,7 +101,7 @@ fn keep(mut from: impl BufRead, mut to: impl Write) -> Result<()> {
 /// The line as it may be kept, or nothing.
 fn clean(line: &str) -> Option<String> {
     let line = line.trim_end();
-    if line.is_empty() || line.contains(NOISE) {
+    if line.is_empty() || line.contains(NOISE) || is_chatter(line) {
         return None;
     }
     // An address first: a page that has a private word in its own would lose every line otherwise.
@@ -151,6 +118,17 @@ fn clean(line: &str) -> Option<String> {
         return Some(format!("(a line about {word} is left out)"));
     }
     Some(cut_codes(&line))
+}
+
+/// Whether a page in Lumo's engine says this and it is neither an error nor a warning. The engine
+/// writes `ADDRESS:LINE:COLUMN: CONSOLE`, up to two words for the kind, and the level.
+fn is_chatter(line: &str) -> bool {
+    let Some((before, after)) = line.split_once("CONSOLE ") else {
+        return false;
+    };
+    let mut words = after.split(' ').take(3);
+    let level = words.find(|word| ["LOG", "DEBUG", "INFO", "WARN", "ERROR"].contains(word));
+    (before.is_empty() || before.ends_with(": ")) && !matches!(level, Some("WARN" | "ERROR"))
 }
 
 /// What stands behind the `?` or `#` of an address says who asks, so it goes.
@@ -236,6 +214,35 @@ mod tests {
         assert_eq!(clean("it doesn't load").unwrap(), "it doesn't load");
         assert_eq!(clean("[1:2:INFO:chromium_platform_client.cc] x"), None);
         assert_eq!(clean("  \n"), None);
+    }
+
+    #[test]
+    fn of_a_console_only_errors_and_warnings_stay() {
+        let page = "https://a.example/app.js:12:7: CONSOLE";
+        for (words, stays) in [
+            ("ERROR no film", true),
+            ("WARN LOG is old", true),
+            ("JS ERROR TypeError: a is undefined", true),
+            ("NETWORK ERROR Failed to load resource: 404", true),
+            ("LOG ERROR in words only", false),
+            ("INFO ready", false),
+            ("STORAGE DEBUG opened", false),
+            ("TRACE here", false),
+        ] {
+            assert_eq!(
+                clean(&format!("{page} {words}")).is_some(),
+                stays,
+                "{words}"
+            );
+        }
+        assert!(clean("CONSOLE LOG without an address").is_none());
+        // Others use this word, too.
+        for line in [
+            "[1:2:INFO:CONSOLE(52)] \"ready\"",
+            "the CONSOLE LOG is long",
+        ] {
+            assert_eq!(clean(line).unwrap(), line);
+        }
     }
 
     #[test]

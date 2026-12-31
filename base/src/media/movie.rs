@@ -42,6 +42,7 @@ use super::sound_queue::Lead;
 use super::supply::Supply;
 use super::unheard::{Piece, Unheard};
 use super::video::{Decoder, Form, Video};
+use super::watch::{Counts, Watch};
 use super::{HELD, STALLED, Turn, Work, observe, turn};
 use crate::fit::Frame;
 use crate::sound::Sound;
@@ -182,6 +183,9 @@ pub(super) struct Movie {
     /// How often the clock had to wait for that, and how long until it went on.
     waits: u32,
     waited: Duration,
+    /// How often its sender has held it.
+    pauses: u32,
+    watch: Watch,
     /// Pictures that the decoder is too slow for, how often some of them were left out, and the
     /// first one that anybody sees if it begins with a later one.
     backlog: Backlog,
@@ -390,6 +394,8 @@ impl Movie {
             supply: Supply::default(),
             waits: 0,
             waited: Duration::ZERO,
+            pauses: 0,
+            watch: Watch::new(Instant::now()),
             backlog: Backlog::default(),
             gaps: 0,
             begins_at: None,
@@ -1326,6 +1332,7 @@ impl Movie {
 
     pub fn pause(&mut self, paused: bool, sound: Option<&mut Sound>, turn: Turn) -> Result<()> {
         let was = self.held();
+        self.pauses += u32::from(paused && !self.paused);
         self.paused = paused;
         if was != self.held() {
             self.hold(paused, sound, Instant::now(), turn)?;
@@ -1694,6 +1701,15 @@ impl Movie {
             link.send(&Message::new(self.number, Kind::VideoReady, 0))?;
         }
         self.copy_shown(decoder, now)?;
+        self.watch.look(now, || Counts {
+            size: self.shapes.size_at(self.position),
+            at: self.position.saturating_sub(self.origin) / 1000,
+            shown: self.video.as_ref().map_or(0, |video| video.shown()[0]),
+            left_out: self.video.as_ref().map_or(0, Video::left_out) + self.backlog.left_out(),
+            waits: self.waits,
+            waited: self.waited,
+            pauses: self.pauses,
+        });
         // Keep the receiver informed even when a different input owns the
         // outputs. Mark a held position explicitly so the player can stop
         // interpolating immediately, even before another reading arrives.
