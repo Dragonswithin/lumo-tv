@@ -15,6 +15,7 @@
   // The maker's script first asked the TV a few questions. Some pages begin to listen for its end
   // only once the script itself is there, so ours does not end at once either.
   var PATIENCE = 100;
+  var READY = 'VIZIO_LIBRARY_DID_LOAD';
 
   function nothing() {}
   // Never before the call is over. The maker's script had to ask the TV first, and some pages call
@@ -207,8 +208,22 @@
   });
   // Pages look whether the volume is in here. Lumo tells them nothing about it.
   window.VIZIO_MODULES = {};
+  // Others load much of their own first and listen a second later. The maker's script took longer than
+  // that, so they would wait forever here. Whoever comes too late hears it alone: a second event
+  // would start those again that heard the first one.
+  var listen = document.addEventListener;
+  document.addEventListener = function (name, heard) {
+    listen.apply(document, arguments);
+    if (loaded && name === READY && heard) {
+      setTimeout(function () {
+        var event = new CustomEvent(READY);
+        if (typeof heard === 'function') heard.call(document, event);
+        else heard.handleEvent(event);
+      }, 0);
+    }
+  };
   setTimeout(function () {
     loaded = true;
-    document.dispatchEvent(new CustomEvent('VIZIO_LIBRARY_DID_LOAD'));
+    document.dispatchEvent(new CustomEvent(READY));
   }, PATIENCE);
 }());

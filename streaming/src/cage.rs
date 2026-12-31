@@ -106,7 +106,10 @@ pub fn shut_in(folder: &str, program: Program) -> Result<()> {
     symlink("/proc/self/fd", "/dev/fd")?;
     fs::create_dir("/dev/shm")?;
     let shared = quiet | libc::MS_NODEV;
-    mount("tmpfs", "/dev/shm", "tmpfs", shared, "size=64m,mode=1777")?;
+    // The browser's processes pass pictures on through this memory, 8 MB for one that fills the screen.
+    // When it is full, the next one ends the page with a bus error, as NFL's did with 64 MB. This is a
+    // limit and takes nothing by itself: it leaves room for about 30 of them in the TV's 1.2 GB.
+    mount("tmpfs", "/dev/shm", "tmpfs", shared, "size=256m,mode=1777")?;
     mount("tmpfs", "/tmp", "tmpfs", own, "size=16m,mode=1777")?;
     mount("tmpfs", "/data", "tmpfs", own, "size=100m,mode=755")?;
     let at = program.home();
