@@ -37,7 +37,7 @@ pub const CHECK: &str = "playready-check";
 /// The process's own user. No network rule names it.
 const USER: u32 = 26211;
 /// The maker's libraries that are not in `/lib`, the one with the functions first.
-const LIBRARIES: [&str; 6] = [
+pub const LIBRARIES: [&str; 6] = [
     "libplayready2tee.so",
     "libarmorgate.so",
     "libarmorutil.so",
@@ -46,7 +46,7 @@ const LIBRARIES: [&str; 6] = [
     "libgbus.so",
 ];
 /// Signed by the maker for the sealed part of the chip, which checks that before it runs.
-const PROGRAM: &str = "xtask_playready.aload";
+pub const PROGRAM: &str = "xtask_playready.aload";
 /// Lumo's library, in the extra's folder.
 const OURS: &str = "oem/libplayready_lumo.so";
 /// The TV's PlayReady files, as its owner put them there.

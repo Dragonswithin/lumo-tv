@@ -29,7 +29,7 @@ pub const CHECK: &str = "webcrypto-check";
 /// The helper's own user. No network rule names it.
 const USER: u32 = 26209;
 /// The maker's libraries that are not in `/lib`.
-const LIBRARIES: [&str; 7] = [
+pub const LIBRARIES: [&str; 7] = [
     "libarmorgate.so",
     "libarmorutil.so",
     "librmchannel.so",
@@ -39,7 +39,7 @@ const LIBRARIES: [&str; 7] = [
     "libUtility.so",
 ];
 /// Signed by the maker for the sealed part of the chip, which checks that before it runs.
-const PROGRAM: &str = "xtask_webcrypto_NativeNf.aload";
+pub const PROGRAM: &str = "xtask_webcrypto_NativeNf.aload";
 /// Lumo's library, in the extra's folder.
 const OURS: &str = "oem/libwebcrypto.so";
 /// Where the helper finds the files.

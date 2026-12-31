@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 /// Its own user, so that the browser can neither signal nor look into it.
 const USER: u32 = 26206;
 /// The maker's libraries that are not in `/lib`, the one with the functions first.
-const LIBRARIES: [&str; 6] = [
+pub const LIBRARIES: [&str; 6] = [
     "liboemcrypto_libtee.so",
     "libarmorgate.so",
     "libarmorutil.so",
@@ -42,7 +42,7 @@ const LIBRARIES: [&str; 6] = [
     "librmchannel.so",
 ];
 /// Signed by the maker for the sealed part of the chip, which checks that before it runs.
-const PROGRAM: &str = "xtask_widevine.aload";
+pub const PROGRAM: &str = "xtask_widevine.aload";
 /// Wrapped for this one chip, which alone can open it.
 const KEYS: &str = "/protected/widevine/kbox.bin.enc";
 /// Lumo's library, in the extra's folder.

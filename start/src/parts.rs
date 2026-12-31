@@ -175,6 +175,11 @@ const FILES: &[Part] = &[
         sha256: "4666d2341d6648e0f3f2fe045361c2bcc07274bea8bc13bd045982c0493ea2b7",
     },
     Part {
+        path: "system/lib/libcutils.so",
+        size: 121916,
+        sha256: "60afd6db9b9259050a60278ccdcee0e6435b7f06404bc9de0b0d781ca5f51413",
+    },
+    Part {
         path: "system/lib/libplayready2tee.so",
         size: 1513900,
         sha256: "745e494aae63fbc27f5481e4118a549077eac69d6ef7f041cfe9309e63c78f45",

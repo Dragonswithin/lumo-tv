@@ -10,7 +10,8 @@ a Git repository.
 usage: streaming_parts.py SAVED OUT [--without-films | --netflix PROGRAM_TAR]
 
 The browser's image has a signed program of the maker in it, for Apple's protection, and the
-list has two more, for Widevine and PlayReady. So OUT is for the TV that it came from and never
+list has two more, for Widevine and PlayReady. The open libraries of Amazon's server come along,
+though Netflix's program needs them too: OUT has all that the other apps need. So OUT is for the TV that it came from and never
 for a guest. --without-films leaves out the two and the libraries for protected films, but not
 the image.
 
@@ -31,12 +32,22 @@ def listed():
     return re.findall(entry, text)
 
 
+def table():
+    """Netflix's program and the open libraries that it was built with."""
+    text = (Path(__file__).resolve().parent.parent / "start/src/parts/netflix").read_text()
+    return [(path, size, sha256) for size, sha256, path in map(str.split, text.splitlines())]
+
+
+def of_the_others():
+    """The list, and the open libraries of Amazon's server, which `streaming/src/amazon.rs` names."""
+    amazon = r"system/lib/lib(curl|cares|ssl|crypto|nghttp2|z)\.so"
+    return listed() + [part for part in table() if re.match(amazon, part[0])]
+
+
 def of_netflix():
-    """The table of the program and its libraries, and what it shares with protected films."""
-    table = (Path(__file__).resolve().parent.parent / "start/src/parts/netflix").read_text()
-    rows = [(path, size, sha256) for size, sha256, path in map(str.split, table.splitlines())]
+    """The table, and what its program shares with protected films."""
     shared = r"NativeNf|libMali|armor|gbus|llad|rmchannel|CPUComm|libUtility"
-    return rows + [part for part in listed() if re.search(shared, part[0])]
+    return table() + [part for part in listed() if re.search(shared, part[0])]
 
 
 def main():
@@ -49,7 +60,7 @@ def main():
         sys.exit("The file has the maker's files in it, so it does not go into a repository.")
     parts = []
     archive = tarfile.open(options[1]) if netflix else None
-    for path, size, sha256 in of_netflix() if netflix else listed():
+    for path, size, sha256 in of_netflix() if netflix else of_the_others():
         if not films and re.search(r"xtask|oemcrypto|playready|armor|gbus|llad|rmchannel|CPUComm|libUtility", path):
             continue
         if path.startswith("system/bin/netflix/"):

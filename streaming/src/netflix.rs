@@ -33,7 +33,7 @@ pub const HOME: &str = "/data/tv/netflix";
 const IDENTITY: &str = "/protected/netflix/native_netflix_esn.bin.enc";
 /// An identity has some hundred bytes. More is a wrong file.
 const LONGEST: u64 = 4096;
-const SEALED: &str = "misc/xtask/xtask_webcrypto_NativeNf.aload";
+pub const SEALED: &str = "misc/xtask/xtask_webcrypto_NativeNf.aload";
 /// Identities that came with the program's files. Lumo brings none of them to a TV and shows none.
 const COVERED: &str = "data/credentials";
 /// The pipe on which the program waits for its splash picture, and the name of the program for it.

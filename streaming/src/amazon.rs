@@ -37,11 +37,11 @@ pub const PORT: u16 = 4567;
 /// The users of the server and of the door. No network rule names them.
 const SERVER_USER: u32 = 26212;
 const DOOR_USER: u32 = 26213;
-const PROGRAM: &str = "bin/amazon/amazonHawaiiServer";
+pub const PROGRAM: &str = "bin/amazon/amazonHawaiiServer";
 /// What the server's library reads about this kind of TV.
-const DESCRIPTION: &str = "misc/atsc_system.xml";
+pub const DESCRIPTION: &str = "misc/atsc_system.xml";
 /// The TV's libraries that run as they are.
-const LIBRARIES: [&str; 13] = [
+pub const LIBRARIES: [&str; 13] = [
     "libamazon_player.so",
     "libSigmaMediaPipeline.so",
     "libwebsockets.so.10",
