@@ -70,6 +70,10 @@ const DEVICES: [&str; 4] = ["armorgate", "hidtvreg", "null", "urandom"];
 const LONGEST: Duration = Duration::from_secs(60);
 
 /// Start PlayReady in its own process and wait for it to end it again.
+#[allow(
+    clippy::print_stdout,
+    reason = "somebody at a login asks, not the base"
+)]
 pub fn check(folder: Option<&str>) -> Result<()> {
     // SAFETY: this program has one thread. The calls only change what it and its children see.
     done(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
@@ -172,7 +176,7 @@ fn identity(from: &Path) -> Result<Vec<(String, Vec<u8>)>> {
         let file = match File::open(from.join(name)) {
             Ok(file) => file,
             Err(error) if error.kind() == ErrorKind::NotFound => {
-                println!("not there: {name}");
+                eprintln!("lumo-streaming: not there: {name}");
                 continue;
             }
             Err(error) => return Err(error),

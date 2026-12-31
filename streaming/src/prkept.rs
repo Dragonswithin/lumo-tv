@@ -65,7 +65,7 @@ pub fn ready(home: &Path, first: Option<&[u8]>, user: u32) -> Result<bool> {
         if let Some(around) = home.parent() {
             File::open(around)?.sync_all()?;
         }
-        println!("lumo-streaming: PlayReady's kept files are new, from the owner's {KEYS}");
+        eprintln!("lumo-streaming: PlayReady's kept files are new, from the owner's {KEYS}");
     }
     Ok(true)
 }

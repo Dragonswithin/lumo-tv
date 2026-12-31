@@ -31,6 +31,10 @@ strip = true
 [workspace]
 exclude = ["media", "programs"]
 
+# In a visit, standard output is the connection to the base. A sentence there ends the visit.
+[lints.clippy]
+print_stdout = "deny"
+
 # The screen helper is the Cast receiver's, which has features that this crate does not.
 [lints.rust]
 unexpected_cfgs = { level = "allow", check-cfg = [] }

@@ -127,6 +127,10 @@ fn shut_in(files: &[PathBuf]) -> Result<()> {
 }
 
 /// Load the signed program and take it out again, and print what each step answers.
+#[allow(
+    clippy::print_stdout,
+    reason = "somebody at a login asks, not the base"
+)]
 pub fn check(folder: Option<&str>) -> Result<()> {
     // SAFETY: this program has one thread. The calls only change what it and its children see.
     done(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
