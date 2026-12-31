@@ -118,6 +118,7 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
 | `before` | After an update, the stamp of the image from before, which is still there |
 | `home.ext4` | Home, 512 MB with a journal |
 | `home.failed` | A note that `e2fsck` itself has failed, and in which start of the TV |
+| `health` | How often this image was opened and crashed, for [an assistant](#for-assistants) |
 | `mnt` | Empty. The mounts are visible only to the desktop's own processes |
 
 - **Opening** compares owner, size and stamp. It doesn't read the whole image.
@@ -131,8 +132,8 @@ Everything is in `/data/lumo-extras/desktop`, which only root can enter.
 - **Loop devices 1 and 2** hold the image and Home. Device 0 belongs to the Cast
   receiver. On December 30, 2026 devices 1 to 7 of the reference TV were free.
   Each opening looks again, and if a device is busy, the desktop doesn't open.
-- **A factory reset** deletes Home, the draft of one and the note. Desktop itself
-  stays installed, and the next opening makes an empty Home.
+- **A factory reset** deletes Home, the draft of one, the note and `health`. Desktop
+  itself stays installed, and the next opening makes an empty Home.
 - All other disks are unmounted in the desktop's view. Otherwise a USB drive or
   the Cast receiver's image would stay in use while the desktop is open.
 
@@ -211,7 +212,7 @@ and ends with its client. [`mcp`](../desktop/src/mcp.rs) has three tools:
 | --- | --- |
 | `desktop_status` | Installed or not and what is wrong with it, the version, free space, and whether the desktop is closed, open or paused, or a job from the menu is running |
 | `desktop_verify` | Whether every byte of the image is right. It reads the whole image, about 200 MB |
-| `desktop_health` | Memory of the TV and of an open desktop, and whether a repair of the files has failed. Start times and crashes are `null`, because nothing keeps them yet |
+| `desktop_health` | How long the last five starts took, crashes and failed starts with this image, memory now, and whether a repair of the files has failed |
 
 No answer has window titles, file names, addresses or typed text. The version is
 the beginning of the image's SHA-256. The tools take no lock, so nobody has to
@@ -223,6 +224,13 @@ wait for an assistant to open the desktop.
   installed desktop. It belongs to the person who asks, like the one above it, and
   nobody else can write there. Only the TV has the key, so this can't check the
   signature. What needs a running TV is `null`.
+
+The numbers about starts are in the small file `health` beside the image, without
+dates or names and never more than 256 bytes. `lumo-desktop` writes it once at the
+end of a visit. Base waits for that, so it stays one small write that doesn't wait
+for the card. If it fails, nothing else does. An update starts at zero. A visit isn't
+counted if the TV refused it or `lumo-desktop` itself crashed. If Base crashed, it
+counts like any other visit that had a picture.
 
 Tools that change something come later, with a plan and a confirmation.
 

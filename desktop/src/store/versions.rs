@@ -8,7 +8,7 @@
 //! there was none. `tidy` deletes only images that no stamp names.
 use super::{STAMP, Stamp, Store};
 use crate::trouble::Trouble;
-use lumo_line::desktop::HOME_FILES;
+use lumo_line::desktop::{HEALTH, HOME_FILES};
 use std::fs::{self, DirBuilder, File};
 use std::io::{Error, ErrorKind, Result, Write};
 use std::os::fd::AsRawFd;
@@ -113,7 +113,7 @@ impl Store {
     /// Delete the desktop. Home stays.
     pub fn remove(&self) -> Result<()> {
         // First what makes it an installed one, and the way back so that nothing brings it back.
-        for name in [BEFORE, STAMP] {
+        for name in [BEFORE, STAMP, HEALTH] {
             delete(&self.folder.join(name))?;
             self.sync()?;
         }
@@ -125,7 +125,7 @@ impl Store {
         self.sync()
     }
 
-    /// Delete Home and the notes about it. The next opening makes an empty one.
+    /// Delete Home and what else is about the person's use of it. The next opening makes an empty one.
     pub fn delete_files(&self) -> Result<()> {
         for name in HOME_FILES {
             delete(&self.folder.join(name))?;
@@ -297,7 +297,9 @@ mod tests {
         }
         store.remove().unwrap();
         assert!(matches!(store.image(), Err(Trouble::NotInstalled)));
-        assert_eq!(now(&store), (None, HOME_FILES.len()));
+        // All but the numbers about this desktop, see `health`.
+        assert_eq!(now(&store), (None, HOME_FILES.len() - 1));
+        assert!(!store.folder.join(HEALTH).exists());
         for _ in 0..2 {
             store.delete_files().unwrap();
             store.remove().unwrap();

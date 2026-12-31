@@ -42,12 +42,15 @@ pub const PLACE: &str = "desktop";
 /// In `FOLDER`. The installer writes it last.
 pub const STAMP: &str = "installed";
 /// In `FOLDER` too: everything a person keeps, its draft while it is made, and a note about a
-/// repair that has failed. A reset of the TV deletes all three and leaves the desktop itself
+/// repair that has failed. A reset of the TV deletes `HOME_FILES` and leaves the desktop itself
 /// installed.
 pub const HOME: &str = "home.ext4";
 pub const HOME_DRAFT: &str = "home.new";
 pub const HOME_NOTE: &str = "home.failed";
-pub const HOME_FILES: [&str; 3] = [HOME, HOME_DRAFT, HOME_NOTE];
+/// How often it was opened and crashed, for an assistant. It counts what one person did, so it
+/// goes with the others.
+pub const HEALTH: &str = "health";
+pub const HOME_FILES: [&str; 4] = [HOME, HOME_DRAFT, HOME_NOTE, HEALTH];
 
 pub const WIDTH: u32 = 1920;
 pub const HEIGHT: u32 = 1080;

@@ -219,7 +219,7 @@ fn run(
             Err(_) => return Ok(Finish::Gone),
         }
     }
-    stages::over("there is a wallpaper, Base gets the picture");
+    stages::picture();
     News::Picture(frames.picture()?).write(owner)?;
     News::Changed(vec![Rect {
         x: 0,

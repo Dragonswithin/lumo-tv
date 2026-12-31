@@ -9,6 +9,7 @@
 //!
 //! No answer has a window title, a file name, an address or typed text. A damaged image is an
 //! answer (`verified` is false), and only a check that couldn't be made is an error.
+use crate::health::Health;
 use crate::home;
 use crate::install::{hash, package};
 use crate::session;
@@ -38,7 +39,7 @@ const TOOLS: [(&str, &str); 3] = [
     ),
     (
         "desktop_health",
-        "Read the memory of the TV and of an open desktop, and whether a repair of its files has failed. Start times and crashes aren't kept, so they are null.",
+        "Read how long the last starts took until the first picture, how often the desktop crashed or didn't start, its memory now, and whether a repair of its files has failed. A visit counts when it is over.",
     ),
 ];
 
@@ -179,12 +180,19 @@ impl Scope {
             return Ok(json!({"scope": self.name(), "state": null, "memory": null}));
         };
         let now = running::look(&tv.proc, &self.folder);
+        let visits = match Store::look(&self.folder) {
+            Ok((stamp, _)) => Some(Health::read(&self.folder, &stamp)),
+            Err(trouble) => problem(trouble).map(|_| None)?,
+        };
         Ok(json!({
             "scope": self.name(),
             "state": now.state(),
-            // Nobody keeps these two. `stages` only prints them for somebody at a terminal.
-            "last_starts_ms": null,
-            "crashes": null,
+            "visits_with_this_image": visits.map(|health| json!({
+                "count": health.visits,
+                "crashes": health.crashes,
+                "failed_starts": health.failures,
+                "last_starts_ms": health.starts,
+            })),
             "repair_has_failed": self.folder.join(HOME_NOTE).symlink_metadata().is_ok(),
             "memory": {
                 "available_bytes": session::memory_sample().map(|sample| sample.available),

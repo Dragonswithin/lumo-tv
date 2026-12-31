@@ -17,7 +17,7 @@ use lumo_desktop::session::{self, BROWSER_SESSION_MIB, Folders, PRESSURE_MIB, Se
 use lumo_desktop::stages;
 use lumo_desktop::store::{FOLDER, INTERFACE, Store};
 use lumo_desktop::visit::{self, News};
-use lumo_desktop::{Trouble, browser, home, install, mcp, place::Place, repair};
+use lumo_desktop::{Trouble, browser, health, home, install, mcp, place::Place, repair};
 use lumo_line::desktop::{Job, Outcome, PROTOCOL};
 use std::io::{self, Error, Result, Write};
 use std::os::fd::AsFd;
@@ -130,13 +130,19 @@ fn base() -> Result<UnixStream> {
 }
 
 fn open(owner: &UnixStream, wishes: &[&str]) -> ExitCode {
-    let ended = run(owner, wishes);
+    let mut note = None;
+    let ended = run(owner, wishes, &mut note);
     let why = ended.as_ref().err().map(Trouble::why);
     if let Err(trouble) = &ended {
         eprintln!("{trouble}");
     }
     // Base may be gone. Then nobody needs the reason.
     let _ = News::Ended(why).write(owner);
+    // Nothing depends on these numbers. But Base waits until this program has exited, so
+    // don't add anything here that takes longer than this one small write.
+    if let Some(Err(error)) = note.map(health::Note::write) {
+        eprintln!("the numbers for an assistant: {error}");
+    }
     if why.is_none() {
         ExitCode::SUCCESS
     } else {
@@ -201,7 +207,11 @@ fn work(job: Job) -> std::result::Result<Outcome, Trouble> {
     }
 }
 
-fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> {
+fn run(
+    owner: &UnixStream,
+    wishes: &[&str],
+    note: &mut Option<health::Note>,
+) -> std::result::Result<(), Trouble> {
     stays()?;
     stages::begin();
     let store = Store::open(Path::new(FOLDER))?;
@@ -220,6 +230,7 @@ fn run(owner: &UnixStream, wishes: &[&str]) -> std::result::Result<(), Trouble> 
         }
         _ => {}
     }
+    *note = health::Note::of(&store, stages::until_picture(), &done);
     done
 }
 

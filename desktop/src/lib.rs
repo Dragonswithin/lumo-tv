@@ -5,7 +5,7 @@
 //! put the image and Home together, `session` to run and pause the desktop as its own user,
 //! and `visit` to serve Base. `repair` is for a damaged Home, and `install` takes the desktop
 //! from a USB drive (feature `install`). `mcp` answers an assistant's questions about all that
-//! and changes nothing. `browser` and `network` are for the tabs. Only the helper in the image, `bin/bridge-guest.rs`, uses `bridge`,
+//! and changes nothing, and `health` keeps a few numbers for it. `browser` and `network` are for the tabs. Only the helper in the image, `bin/bridge-guest.rs`, uses `bridge`,
 //! `input`, `layer`, `request`, `window`, `windows` and `wire` (feature `inside`).
 //!
 //! Base never sees the Wayland socket. It gets a read-only picture file, rectangles and
@@ -18,6 +18,7 @@ pub mod channel;
 pub mod disk;
 mod exit;
 pub use exit::RemoteExit;
+pub mod health;
 pub mod home;
 #[cfg(feature = "inside")]
 mod input;

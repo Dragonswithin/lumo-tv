@@ -6,6 +6,7 @@
 //!   stamp with one rename, so a power cut leaves the old desktop or the new one. `versions`
 //!   does that and keeps the way back in `before`.
 //! - `home.ext4` holds the person's files, see `home`.
+//! - `health` counts how the visits went, see `health`.
 //! - `mnt` is the empty mount point of `place`.
 //!
 //! Opening compares owner, size and stamp. It doesn't read 200 MB each time. The full

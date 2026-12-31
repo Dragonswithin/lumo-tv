@@ -148,10 +148,18 @@ fn a_pause_and_the_memory_come_from_the_groups_of_the_session() {
     assert_eq!(found["memory"]["desktop_most_bytes"], 456);
     assert_eq!(found["memory"]["desktop_limit_bytes"], json!(null));
     assert_eq!(found["memory"]["needed_to_open_bytes"], 454 << 20);
+    assert_eq!(found["repair_has_failed"], false);
+    assert_eq!(found["visits_with_this_image"]["count"], 0);
+    let store = Store::open(&folder.0).unwrap();
+    let start = Some(std::time::Duration::from_millis(8123));
+    let note = crate::health::Note::of(&store, start, &Err(Trouble::Crashed));
+    note.unwrap().write().unwrap();
+    let visits = &ask(&scope, "desktop_health")["visits_with_this_image"];
     assert_eq!(
-        (&found["crashes"], &found["repair_has_failed"]),
-        (&json!(null), &json!(false))
+        (&visits["count"], &visits["crashes"]),
+        (&json!(1), &json!(1))
     );
+    assert_eq!(visits["last_starts_ms"], json!([8123]));
     fs::write(folder.0.join(HOME_NOTE), "").unwrap();
     assert_eq!(ask(&scope, "desktop_health")["repair_has_failed"], true);
 
