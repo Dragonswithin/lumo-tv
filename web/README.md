@@ -420,8 +420,8 @@ them, because its own page doesn't let the arrows reach a film. Services with pr
 TV's own browser and stand in the list without this engine.
 
 FilmRise, HappyKids, CoComelon, LEGO TV, Bally Sports, FloSports, Fandor, RetroCrush, Bob Ross, The
-Archive, Midnight Pulp, Screambox, TuneIn, Pixel Dash, Family Feud Game and the games in Free Games are
-drawn with [WebGL](#webgl). These services stay hidden until the engine has it.
+Archive, Midnight Pulp, Screambox, TuneIn, Angel Studios, Pixel Dash, Family Feud Game and the games in
+Free Games are drawn with [WebGL](#webgl). These services stay hidden until the engine has it.
 
 TuneIn, Stingray Karaoke, Curiosity Stream, Filmzie, PAC-MAN and the other games need an engine whose
 WebKit lets the timers of a page run while it draws. Without that they stop at their logo.
@@ -453,8 +453,9 @@ app at all, or could not go on with it.
 ### WebGL
 
 About 30 streaming apps draw their menu or their games with WebGL. Without it they show nothing or
-buttons that nobody can read. 29 of them are in [the list](../streaming/apps). With `"webgl":true`
-there, and only then, the process of the page may use the TV's graphics chip:
+buttons that nobody can read, and Angel Studios closes itself after two seconds. 30 of them are in
+[the list](../streaming/apps). With `"webgl":true` there, and only then, the process of the page may
+use the TV's graphics chip:
 
 - [graphics.h](runtime/graphics.h) makes a second node for the chip that only this process sees and
   may open. The TV's own node stays as it is.

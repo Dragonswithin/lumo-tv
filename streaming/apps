@@ -72,7 +72,7 @@
 {"id":"zoneify","name":"Zoneify","number":"593","browser":"lumo","size":"1920x1080"}
 {"id":"a-and-e-crime-central","name":"A&E Crime Central","number":"453","browser":"lumo","size":"1920x1080"}
 {"id":"accuweather","name":"AccuWeather","number":"476","browser":"lumo","size":"1920x1080"}
-{"id":"angel-studios","name":"Angel Studios","number":"479","browser":"lumo","size":"1920x1080","device":true}
+{"id":"angel-studios","name":"Angel Studios","number":"479","browser":"lumo","size":"1920x1080","webgl":true,"device":true}
 {"id":"arrow","name":"ARROW","number":"571","browser":"lumo","size":"1920x1080"}
 {"id":"b1g-plus","name":"B1G+","number":"565","browser":"lumo"}
 {"id":"bentkey","name":"Bentkey","number":"346","browser":"lumo","size":"1920x1080"}
