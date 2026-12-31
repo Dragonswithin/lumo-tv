@@ -20,6 +20,7 @@
 //!
 //! All times are those of the program, in microseconds. The base starts at `origin`, which the program
 //! sets, and shows nothing of the packets before that.
+use crate::fade::Fade;
 use crate::memory::{Place, Ring};
 use crate::orders::Order;
 use crate::shared::media::direct::{self, Direct, News, Track};
@@ -29,7 +30,7 @@ use lumo_line::cast::seal::KeyName;
 use lumo_line::cast::video::Code;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Condvar, Mutex, Once};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What the program can hear about a track, by the bits that it knows for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +138,8 @@ pub struct Film {
     /// The program lets everything run or nothing, whatever the state of its tracks is.
     pub stands_still: bool,
     area: Option<[i16; 4]>,
+    /// How loud the sound track is.
+    pub fade: Fade,
     /// The key whose time is over, until the program has heard of it.
     pub expired: Option<KeyName>,
     news: Vec<(u32, Event)>,
@@ -175,6 +178,9 @@ impl Film {
         self.cut(id);
         for side in &mut self.sides {
             side.take_if(|side| side.id == id);
+        }
+        if self.sides[Track::Sound as usize].is_none() {
+            self.fade = Fade::default();
         }
         self.stands_still = false;
         self.expired = None;
@@ -364,6 +370,7 @@ impl Player {
             self.start(film);
         }
         let way = self.way.as_mut().filter(|_| self.plays)?;
+        way.volume(film.fade.level(Instant::now()));
         if film.is_paused() != self.is_paused {
             self.is_paused = !self.is_paused;
             way.pause(self.is_paused);

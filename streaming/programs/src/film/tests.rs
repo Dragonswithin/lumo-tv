@@ -2,6 +2,7 @@
 //! A film with both ends in the test: it writes the program's packets and reads what the base gets.
 //! The rings are those of `memory`, so each test holds `alone` while it uses them.
 use super::*;
+use crate::fade::Curve;
 use crate::memory::tests::{alone, map};
 use crate::sound::Aac;
 use lumo_line::cast::media::{Kind, Link, Message};
@@ -194,6 +195,8 @@ fn sound_from_the_program_s_own_memory_comes_back_when_the_base_has_it() {
     let mut frame = vec![0x21; 200];
     assert!(Aac::read(&[0x11, 0x90]).unwrap().complete(&mut frame));
     assert!(film.push(id, 31, START, Source::Memory(&frame)));
+    let (at_once, now) = (Duration::ZERO, Instant::now());
+    film.fade = film.fade.next(0.5, at_once, Curve::Even, now);
     player.step(&mut film);
     assert!(
         film.news.is_empty(),
@@ -203,7 +206,11 @@ fn sound_from_the_program_s_own_memory_comes_back_when_the_base_has_it() {
     player.step(&mut film);
     assert!(film.news.contains(&(id, Event::Taken(31))));
     let messages = received(&mut base);
-    let sent = messages.iter().find(|m| m.kind == Kind::Frame).unwrap();
+    let sent = messages.iter().position(|m| m.kind == Kind::Frame).unwrap();
+    // Half is 6 dB less, and the base hears it first.
+    let volume = &messages[sent - 1];
+    assert_eq!((volume.kind, volume.pts), (Kind::Volume, 24));
+    let sent = &messages[sent];
     assert_eq!((sent.pts, &sent.data), (START, &frame));
     assert_eq!(waits(&mut film, id), 0);
 
@@ -211,6 +218,9 @@ fn sound_from_the_program_s_own_memory_comes_back_when_the_base_has_it() {
     assert!(film.push(id, 30, START, Source::Memory(&[0x21; 200])));
     player.step(&mut film);
     assert!(film.has_failed);
+    // The next track begins as loud as it was made.
+    film.close(id);
+    assert_eq!(film.fade.level(Instant::now()), 1.0);
 }
 
 #[test]

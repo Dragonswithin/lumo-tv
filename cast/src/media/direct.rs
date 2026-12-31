@@ -82,6 +82,12 @@ impl Direct {
         }
     }
 
+    /// How loud the film's own sound is, from 0 to 1. It counts from the next packet of the sound on, for
+    /// all that waits at the base, and stays for the next stream. Set it anew as often as it changes.
+    pub fn volume(&mut self, level: f32) {
+        self.0.volume(level);
+    }
+
     pub fn pause(&mut self, paused: bool) {
         self.0.pause(paused);
     }

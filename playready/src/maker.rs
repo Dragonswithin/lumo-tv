@@ -4,7 +4,7 @@
 //!
 //! What they are, their order and their sizes were read from the calls of the TV's Netflix program,
 //! see `docs/netflix-extra.md` in `lumo-tv-vizio`. An answer below zero is a failure.
-use crate::licence::{Calls, Usual};
+use crate::licence::{Calls, Sessions, Usual};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::io::{Error, Result};
 
@@ -137,7 +137,36 @@ impl Maker {
                 response: function!("Drm_LicenseAcq_ProcessResponse"),
                 bind: function!("Drm_Reader_Bind"),
             },
+            sessions: Sessions {
+                limit: function!("Drm_LicenseAcq_GetLdlSessionsLimit_Netflix"),
+                cancel: function!("Drm_LicenseAcq_CancelChallenge_Netflix"),
+                delete: function!("Drm_StoreMgmt_DeleteLicenses"),
+                clean: function!("Drm_StoreMgmt_CleanupStore"),
+                has_stops: function!("Drm_SupportSecureStop"),
+                turn_stops: function!("Drm_TurnSecureStop"),
+                stop_ids: function!("Drm_GetSecureStopIds"),
+                stop: function!("Drm_GetSecureStop"),
+                commit_stop: function!("Drm_CommitSecureStop"),
+                reset_stops: function!("Drm_ResetSecureStops"),
+                version: self.version(),
+            },
         })
+    }
+
+    /// The text that the library has under this name. Without it the program shows no version.
+    fn version(&self) -> &'static [u16] {
+        const LONGEST: u32 = 64;
+        let Ok(place) = find(self.library, "g_dstrReqTagPlayReadyClientVersionData") else {
+            return &[];
+        };
+        // SAFETY: a text of the library, which is never unloaded.
+        unsafe {
+            let text = &*place.cast::<Text>();
+            match text.letters.is_null() || text.length > LONGEST {
+                true => &[],
+                false => std::slice::from_raw_parts(text.letters, text.length as usize),
+            }
+        }
     }
 
     /// The calls that open pictures, of the same library.

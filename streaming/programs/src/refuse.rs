@@ -36,8 +36,7 @@ refuse! {
 // The decoder: a second sound beside the film's, and numbers for the maker's own tests.
 refuse! {
     Tplf_TDP_AudioES_Remained Tplf_TDP_Buffer_Remained Tplf_TDP_Exit
-    Tplf_TDP_GetDecoderStatistics Tplf_TDP_GetFreeAudioClipCh Tplf_TDP_Init Tplf_TDP_SetAudio
-    Tplf_TDP_SetVolume
+    Tplf_TDP_GetDecoderStatistics Tplf_TDP_GetFreeAudioClipCh Tplf_TDP_Init Tplf_TDP_SetVolume
 }
 
 // Which source the picture and the sound come from.

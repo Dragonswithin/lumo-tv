@@ -6,6 +6,9 @@ use playready_lumo::licence::{Calls, Licences, Policy, Right, Usual};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::ptr::null_mut;
 
+#[path = "../../playready/program/src/tests/sessions.rs"]
+mod maker_sessions;
+
 const NO_LICENCE: i32 = 0x8004_c013_u32 as i32;
 /// The name of the key as a header has it, and as packets have it.
 const LETTERS: &str = "AwIBAAUEBwYICQoLDA0ODw==";
@@ -151,6 +154,7 @@ const CALLS: Calls = Calls {
         response: usual_response,
         bind: usual_bind,
     },
+    sessions: maker_sessions::SESSIONS,
 };
 
 /// `lumo-playready` as far as it answers the player, until the player is gone. The result is its log.

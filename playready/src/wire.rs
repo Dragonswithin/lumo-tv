@@ -5,9 +5,10 @@
 //! and its fields. Words are 32 bits, little endian, and a field of any length has its length first.
 //!
 //! `lumo-playready-program` (`playready/program`) asks, or Amazon's player through
-//! `amazon/src/playready.rs`, and `licence` answers. No key and no credential
-//! goes over this: a challenge and a licence are what the program sends to its service and gets
-//! from it, the licence with its keys closed.
+//! `amazon/src/playready.rs`, and `licence` answers. No key and no private credential goes over this.
+//! A challenge, a licence and a secure stop are what the program sends to its service and gets from
+//! it, the licence with its keys closed. A challenge and a secure stop have the public certificate of
+//! this TV's library in them, so neither goes into a log.
 
 /// The number of the connection in the program. `lumo-streaming` puts it there.
 pub const PROGRAM_FILE: i32 = 10;
@@ -19,6 +20,8 @@ pub const FAILED: i32 = 0x8000_4005_u32 as i32;
 pub const RESPONSE: usize = 924;
 pub const STOP_ID: usize = 16;
 pub const KEY_ID: usize = 16;
+/// The program has room for the names of so many secure stops.
+pub const STOPS: usize = 8;
 /// The part of the output levels that the program's callback reads, from the start.
 pub const LEVELS: usize = 14;
 /// The kind of call of the policy callback that has the output levels.
@@ -44,6 +47,20 @@ pub mod ask {
     pub const USUAL_CHALLENGE: u32 = 13;
     pub const USUAL_RESPONSE: u32 = 14;
     pub const USUAL_BIND: u32 = 15;
+    /// Short licences and the store, see `licence/sessions.rs`.
+    pub const LIMIT: u32 = 16;
+    pub const CANCEL: u32 = 17;
+    pub const DELETE: u32 = 18;
+    pub const CLEAN: u32 = 19;
+    /// The secure stops.
+    pub const HAS_STOPS: u32 = 20;
+    pub const TURN_STOPS: u32 = 21;
+    pub const STOP_IDS: u32 = 22;
+    pub const STOP: u32 = 23;
+    pub const COMMIT_STOP: u32 = 24;
+    pub const RESET_STOPS: u32 = 25;
+    /// The library's version, as it names itself to a service.
+    pub const VERSION: u32 = 26;
 }
 
 /// A message being written.

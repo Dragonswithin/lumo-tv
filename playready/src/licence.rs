@@ -12,10 +12,13 @@
 //! reads, and accepts it, as the program's does with every licence. The program's side then has its
 //! callback hear the same, and takes its answer. Nothing is left out or made softer here.
 //!
-//! Netflix's program makes the calls here, and Amazon's player some of those in `usual`.
+//! Netflix's program makes the calls here and in `sessions`, and Amazon's player some of those in
+//! `usual`.
+mod sessions;
 mod usual;
 
 use crate::wire::{self, FAILED, LEVELS, Reader, Writer, ask};
+pub use sessions::Sessions;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::c_void;
 pub use usual::Usual;
@@ -86,6 +89,7 @@ pub struct Calls {
     pub query: unsafe extern "C" fn(*mut *mut c_void, *const u8, u32) -> i32,
     pub unbind: unsafe extern "C" fn(*mut c_void, *mut c_void) -> i32,
     pub usual: Usual,
+    pub sessions: Sessions,
 }
 
 /// What one call of the policy callback said.
@@ -222,6 +226,7 @@ impl<'a> Licences<'a> {
                 self.note(name);
                 number(FAILED)
             }
+            ask::LIMIT..=ask::VERSION => return self.session(call, question),
             _ => return self.usual(call, question),
         };
         Some(answer.done())

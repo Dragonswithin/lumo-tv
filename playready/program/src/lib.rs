@@ -3,7 +3,8 @@
 //! PlayReady calls go from here to `lumo-playready`, which has the library, see `../src/wire.rs`. The
 //! program has neither the library nor this TV's credentials.
 //!
-//! - The licence calls are passed on and answer with the library's own number. The policy callback
+//! - The licence calls and those of `sessions`, the secure stops among them, are passed on and answer
+//!   with the library's own number. The policy callback
 //!   of the program hears each call that the library made to Lumo's, after the call returns, and if
 //!   it refuses, its number is the call's.
 //! - `Drm_Reader_DecryptOpaque` is not here, so the program finds the one of
@@ -21,6 +22,7 @@ pub mod wire;
 #[cfg(target_arch = "arm")]
 #[path = "../../../cast/src/old_libc.rs"]
 mod old_libc;
+mod sessions;
 
 use std::ffi::{c_char, c_void};
 use std::sync::Mutex;
@@ -43,10 +45,10 @@ pub struct Text {
 
 type Policy = unsafe extern "C" fn(*const c_void, u32, *const c_void) -> i32;
 
-/// Where the program says that its store is, and what it calls itself. It may write both, and nothing
-/// reads them.
+/// Where the program says that its store is. Nothing reads it.
 #[unsafe(no_mangle)]
 pub static mut g_dstrDrmPath: [usize; 4] = [0; 4];
+/// The library's version, a `Text` for the program to read, see `sessions::fetch_version`.
 #[unsafe(no_mangle)]
 pub static mut g_dstrReqTagPlayReadyClientVersionData: [usize; 4] = [0; 4];
 
@@ -147,7 +149,11 @@ unsafe fn replay(answer: &mut Reader, policy: Option<Policy>, heard: *const c_vo
 
 #[unsafe(no_mangle)]
 pub extern "C" fn Drm_Platform_Initialize(_: *const c_void) -> i32 {
-    simple(ask::START)
+    let result = simple(ask::START);
+    if result >= 0 {
+        sessions::fetch_version();
+    }
+    result
 }
 
 /// The library's state, its room and its store are in `lumo-playready`. The program's stay unused.
@@ -363,13 +369,6 @@ pub extern "C" fn Oem_RegisterGetUniqueSerialNumberFunc(_: *const c_char) {}
 #[unsafe(no_mangle)]
 pub extern "C" fn Oem_RegisterAES128ECBEncryptFunc(_: *const c_char) {}
 
-/// A question of yes or no: there are no secure stops.
-#[unsafe(no_mangle)]
-pub extern "C" fn Drm_SupportSecureStop() -> i32 {
-    note("Drm_SupportSecureStop");
-    0
-}
-
 fn note(name: &str) -> i32 {
     call(Writer::new(ask::REFUSED).field(name.as_bytes()));
     FAILED
@@ -387,13 +386,10 @@ macro_rules! refused {
 }
 
 refused! {
-    DRM_HDR_GetHeaderVersion DRM_UTL_DemoteUNICODEtoASCII DRM_UTL_GetZuluTimeFromStringAsUI64
-    Drm_CommitSecureStop Drm_DeleteKeyStore Drm_DeleteSecureStore Drm_GetKeyStoreHash
-    Drm_GetSecureStop Drm_GetSecureStopIds Drm_GetSecureStoreHash
-    Drm_LicenseAcq_CancelChallenge_Netflix Drm_LicenseAcq_GenerateChallenge
-    Drm_LicenseAcq_GetLdlSessionsLimit_Netflix Drm_LicenseAcq_ProcessResponse Drm_Reader_Bind
-    Drm_Reader_Decrypt Drm_Reader_InitDecrypt Drm_ResetSecureStops Drm_SecureClock_GetValue
-    Drm_StoreMgmt_CleanupStore Drm_StoreMgmt_DeleteLicenses Drm_TurnSecureStop
+    DRM_HDR_GetHeaderVersion DRM_UTL_GetZuluTimeFromStringAsUI64 Drm_DeleteKeyStore
+    Drm_DeleteSecureStore Drm_GetKeyStoreHash Drm_GetSecureStoreHash
+    Drm_LicenseAcq_GenerateChallenge Drm_LicenseAcq_ProcessResponse Drm_Reader_Bind
+    Drm_Reader_Decrypt Drm_Reader_InitDecrypt Drm_SecureClock_GetValue
 }
 
 #[cfg(test)]

@@ -58,6 +58,7 @@ mod about;
 mod certificate;
 mod crash;
 mod decoder;
+mod fade;
 mod film;
 mod keys;
 mod manager;

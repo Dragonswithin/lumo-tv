@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The program's calls and Base's questions against `lumo-playready`'s answers, with stand-ins for the
 //! maker's functions.
+use super::sessions::*;
 use super::*;
 use lumo_line::cast::seal::{Open, OpenNamed, Opened, Opener};
 use playready_lumo::licence::{Calls, Licences, Policy as Hear, Right, Usual};
 use playready_lumo::{maker, serve::serve};
 use std::os::fd::{AsFd, AsRawFd, FromRawFd, OwnedFd};
+
+#[path = "tests/sessions.rs"]
+mod maker_sessions;
+use maker_sessions::{SESSIONS, TOO_SMALL};
 
 const LIBRARY_SAYS: i32 = -42;
 
@@ -44,7 +49,7 @@ unsafe extern "C" fn challenge(
         let room = *size;
         *size = 9;
         if buffer.is_null() || room < 9 {
-            return 0x8007_007a_u32 as i32;
+            return TOO_SMALL;
         }
         buffer.copy_from_nonoverlapping(b"challenge".as_ptr(), 9);
     }
@@ -186,6 +191,7 @@ const CALLS: Calls = Calls {
         response: not_response,
         bind: not_bind,
     },
+    sessions: SESSIONS,
 };
 
 /// What the stand-in was asked to open: the context, the list and the word.
@@ -249,6 +255,50 @@ fn answer_of(opener: &mut Opener) -> Opened {
     }
 }
 
+/// Part of the test below, which has the connection.
+unsafe fn the_calls_about_sessions_are_the_library_s() {
+    let null = std::ptr::null_mut::<c_void>();
+    let id: [u8; 16] = std::array::from_fn(|i| i as u8 + 1);
+    // SAFETY, for all calls: the arguments have the sizes that the library would read.
+    unsafe {
+        let mut number = 0;
+        let limit = Drm_LicenseAcq_GetLdlSessionsLimit_Netflix(null, &mut number);
+        assert_eq!((limit, number), (0, 4));
+        assert_eq!(
+            Drm_LicenseAcq_CancelChallenge_Netflix(null, id.as_ptr()),
+            16
+        );
+        assert_eq!(Drm_StoreMgmt_DeleteLicenses(null, null, &mut number), 0);
+        assert_eq!(number, 2);
+        assert_eq!(Drm_StoreMgmt_CleanupStore(null, 3, null, 0, null), 3);
+        assert_eq!((Drm_SupportSecureStop(), Drm_TurnSecureStop(1)), (1, 1));
+
+        let mut ids = [0u8; 16 * wire::STOPS];
+        assert_eq!(Drm_GetSecureStopIds(null, ids.as_mut_ptr(), &mut number), 0);
+        assert_eq!((number, ids[15], ids[16], ids[32]), (2, 6, 7, 0));
+        let (mut stop, mut length) = ([0u8; 8], 0u16);
+        let mut get =
+            |length: &mut u16| Drm_GetSecureStop(null, id.as_ptr(), stop.as_mut_ptr(), length);
+        assert_eq!((get(&mut length), length), (TOO_SMALL, 6));
+        assert_eq!((get(&mut length), length), (1, 6));
+        assert_eq!(&stop, b"signed\0\0");
+        assert_eq!(Drm_CommitSecureStop(null, id.as_ptr()), -1);
+        let mut forgotten = 0u16;
+        assert_eq!(
+            (Drm_ResetSecureStops(null, &mut forgotten), forgotten),
+            (0, 3)
+        );
+
+        let version = (&raw const g_dstrReqTagPlayReadyClientVersionData).cast::<Text>();
+        let mut letters = [9u8; 64];
+        assert_eq!((*version).length, 3);
+        DRM_UTL_DemoteUNICODEtoASCII((*version).letters, letters.as_mut_ptr(), 64);
+        assert_eq!(&letters[..5], b"2.5\0\x09");
+        DRM_UTL_DemoteUNICODEtoASCII((*version).letters, letters.as_mut_ptr().add(4), 2);
+        assert_eq!(&letters[4..7], b"2.\x09");
+    }
+}
+
 #[test]
 fn the_program_gets_what_the_library_says() {
     let (mine, other) = pair();
@@ -277,10 +327,7 @@ fn the_program_gets_what_the_library_says() {
 
         let mut size = 0;
         let mut made = [0u8; 32];
-        for (buffer, expected) in [
-            (std::ptr::null_mut(), 0x8007_007a_u32 as i32),
-            (made.as_mut_ptr(), 0),
-        ] {
+        for (buffer, expected) in [(std::ptr::null_mut(), TOO_SMALL), (made.as_mut_ptr(), 0)] {
             let none = std::ptr::null_mut::<u8>();
             let count = std::ptr::null_mut::<u32>();
             let result = Drm_LicenseAcq_GenerateChallenge_Netflix(
@@ -365,7 +412,7 @@ fn the_program_gets_what_the_library_says() {
 
         assert_eq!(Drm_Reader_Decrypt(), FAILED);
         assert_eq!(Drm_Reader_Decrypt(), FAILED);
-        assert_eq!(Drm_SupportSecureStop(), 0);
+        the_calls_about_sessions_are_the_library_s();
         Drm_Uninitialize(null);
     }
     drop(mine);
@@ -375,7 +422,6 @@ fn the_program_gets_what_the_library_says() {
         [
             "refused: a property that is not set",
             "refused: Drm_Reader_Decrypt",
-            "refused: Drm_SupportSecureStop",
         ]
     );
 }
