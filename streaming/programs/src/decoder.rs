@@ -29,8 +29,9 @@ const SOUND: i32 = 0;
 const PICTURES: i32 = 1;
 /// The kinds of sound and pictures, each with numbers of its own.
 const AAC: i32 = 2;
-/// Netflix's program asks for it with this number, for stereo as for more channels.
-const DOLBY_DIGITAL_PLUS: i32 = 7;
+/// Netflix's program asks for it with this number, for stereo as for more channels. 7 is not another one
+/// of Dolby's but Windows Media, which Lumo does not play.
+const DOLBY_DIGITAL_PLUS: i32 = 0;
 const CODES: [(i32, Code); 4] = [
     (0, Code::H264),
     (0xa, Code::Vp8),
@@ -470,5 +471,6 @@ mod tests {
         assert_eq!(sound(AAC, &[]), Some(Sound::Whole(sound::Code::Aac)));
         let dolby = Sound::Whole(sound::Code::DolbyDigitalPlus);
         assert_eq!(sound(DOLBY_DIGITAL_PLUS, &[]), Some(dolby));
+        assert_eq!(sound(7, &[]), None);
     }
 }

@@ -316,4 +316,5 @@ packages out of service. Keep the processor at 800 MHz. Follow the
 
 ## Before the first public release
 
+* The streaming extra has rustls, ring and the crates that they need in it (`streaming/programs`). Add their licence texts to it.
 * Updates keep themselves after ten minutes with two minutes of picture (`start/src/update/automatic.rs`). Make both times longer again.

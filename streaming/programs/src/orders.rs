@@ -158,14 +158,23 @@ impl<'a> List<'a> {
         let [name, parts, start] = [2, 14, 15].map(word);
         // The start can come without the counter of the blocks behind it, which begins at 0. A packet
         // in several orders, by word 20, belongs to a film with two layers.
+        let is_name = match keys {
+            // Netflix's program cuts a longer one there itself.
+            PLAYREADY => name == BLOCK as u32,
+            _ => (1..=NAME).contains(&name),
+        };
         let is_known = word(0) == keys
-            && (1..=NAME).contains(&name)
+            && is_name
             && (1..=PARTS).contains(&parts)
             && length == 4 * (FIXED + 2 * parts)
             && [BLOCK as u32 / 2, BLOCK as u32].contains(&start)
             && word(20) == 0;
         if !is_known {
-            say(&format!("an order of another kind: {:#x}", word(0)));
+            say(&format!(
+                "an order of another kind: {:#x}, {name} bytes of name, {parts} parts, {start} of start, {}",
+                word(0),
+                word(20)
+            ));
             return None;
         }
         let mut block = [0; BLOCK];
@@ -222,7 +231,9 @@ unsafe extern "C" fn OEMCrypto_DecryptWidevineQueue(question: *const [u32; 2]) -
 
 /// Have the next order opened in the list with this address. The context of a key and what else the
 /// program brings are not needed: the base asks for the key by its name. A list that cannot be read is
-/// passed as a whole, because the program would ask for the same order forever.
+/// passed as a whole, because the program would ask for the same order forever. An order that is refused is
+/// passed too, with the answer that the maker's library has for a key without a licence. So does every
+/// later one get, once the base could not have a picture opened. The program then ends the film.
 #[unsafe(no_mangle)]
 unsafe extern "C" fn Drm_Reader_DecryptOpaque(
     _context: usize,
@@ -247,11 +258,14 @@ unsafe extern "C" fn Drm_Reader_DecryptOpaque(
             list.has_read(end);
             return NO;
         };
+        list.has_read(next);
         if let Some((place, order)) = order {
+            if order.name.is_empty() {
+                film.fail();
+            }
             film.expect(place, order);
         }
-        list.has_read(next);
-        0
+        if film.has_failed() { NO } else { 0 }
     })
 }
 
@@ -288,7 +302,7 @@ mod tests {
         let mut words = vec![0; FIXED as usize];
         words[0] = kind;
         words[1] = 4 * (FIXED + 2 * parts.len() as u32 - BEFORE_LENGTH);
-        words[2] = 5;
+        words[2] = if kind == PLAYREADY { 16 } else { 5 };
         words[3..5].copy_from_slice(&[0x0403_0201, 5]);
         words[13] = place;
         words[14] = parts.len() as u32;
@@ -418,6 +432,16 @@ mod tests {
             order.unwrap().1.seal(20).is_some()
         };
         assert!(read(PLAYREADY) && !read(WIDEVINE));
+        // One that nobody can open, and what comes after it before the next jump.
+        let mut short = words(PLAYREADY, 1, 8, &[[4, 16]]);
+        short[2] = 8;
+        let end = write(list, START, &[short, words(CLEAR, 1, 0, &[[300, 0]])]);
+        let between = START + 4 * (FIXED + 2);
+        assert_eq!(ask(address), (NO, between));
+        assert_eq!(ask(address), (NO, end));
+        with(|film| *film = Default::default());
+        write(list, START, &[words(CLEAR, 1, 0, &[[300, 0]])]);
+        assert_eq!(ask(address), (0, between));
         write(list, START, &[vec![PLAYREADY, 0]]);
         assert_eq!(ask(address), (NO, START + 8), "it does not stay there");
         with(|film| *film = Default::default());

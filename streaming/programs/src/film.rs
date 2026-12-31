@@ -218,6 +218,10 @@ impl Film {
     pub fn fail(&mut self) {
         self.has_failed = true;
     }
+    /// Whether that is so for what the program brings now. A jump or another film starts anew.
+    pub fn has_failed(&self) -> bool {
+        self.has_failed && !self.is_cut
+    }
 
     /// The program has another packet, or there is none anymore.
     pub fn push(&mut self, id: u32, number: u32, time: i64, source: Source) -> bool {
