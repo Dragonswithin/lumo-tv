@@ -232,16 +232,18 @@ fn show(
     // A connection that nobody answers, so that nothing else gets the number.
     let nobody = above(pair()?.0.into_raw_fd())?;
     let keys = key_pipe()?;
-    let taken = [
-        (nobody.try_clone()?, LICENCE),
-        (nobody.try_clone()?, screen::PICTURE_FILE),
-        (nobody.try_clone()?, SIGNED),
-    ];
-    for (file, place) in handed.iter().chain(&taken) {
+    // Not with copies of it: `try_clone` takes the lowest numbers that are free, and those are the
+    // places themselves. What came there would be closed again with the copy.
+    let taken = [LICENCE, screen::PICTURE_FILE, SIGNED].map(|place| (&nobody, place));
+    for (file, place) in handed
+        .iter()
+        .map(|(file, place)| (file, *place))
+        .chain(taken)
+    {
         // SAFETY: nothing of this program uses the number. The copy stays open over `exec`.
-        check(unsafe { libc::dup2(file.as_raw_fd(), *place) })?;
+        check(unsafe { libc::dup2(file.as_raw_fd(), place) })?;
     }
-    drop((handed, taken));
+    drop(handed);
     let screen_number = fs::metadata(format!("/dev/{SCREEN_DEVICE}"))?.rdev();
     let mut names = Names::find();
     // SAFETY: this program has one thread. The call only changes what it and its children see.
