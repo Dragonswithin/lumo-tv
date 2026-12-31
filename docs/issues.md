@@ -299,6 +299,7 @@ packages out of service. Keep the processor at 800 MHz. Follow the
 * Web apps from USB: an older version with a good signature installs over a newer one. The page shows both versions.
 * Web apps from USB: an app with network access but without a fixed server reaches everything, also the home network. The page says so. One that opens a website reaches public addresses only.
 * Websites of web apps: Web Engine doesn't ask `lumo-net` first whether its rules are in force, as the desktop does. If the kernel ever refuses them, such a website could reach the home network.
+* WebGL in the Web Engine: the page's process of a streaming app that asks for it may use the graphics chip through the maker's old driver, so a flaw in the driver or its kernel part is within reach of that page.
 * Streaming services in the Web Engine: the page may go on to any website with https, so it is not certain that a person still sees the service they chose. Each hears the model and the firmware version of this TV.
 * Streaming services in the Web Engine: what they keep, such as a sign-in, is not encrypted. The network processes of all services have the same user, and only the mounts of a visit keep them out of each other's folder.
 * Web apps from USB: a power cut between the two renames of an update leaves the app out of Hub until the next installation brings it back.

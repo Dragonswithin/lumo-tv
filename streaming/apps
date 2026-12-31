@@ -4,31 +4,31 @@
 {"id":"prime-video","name":"Prime Video","number":"4"}
 {"id":"tubi","name":"Tubi","number":"61"}
 {"id":"pluto-tv","name":"Pluto TV","number":"65"}
-{"id":"bally-sports","name":"Bally Sports","number":"629","browser":"lumo","size":"1920x1080"}
+{"id":"bally-sports","name":"Bally Sports","number":"629","browser":"lumo","webgl":true}
 {"id":"canela-tv","name":"Canela.TV","number":"397","browser":"lumo","size":"1920x1080"}
 {"id":"cbs-news","name":"CBS News","number":"432","browser":"lumo","size":"1920x1080"}
 {"id":"cbs-sports","name":"CBS Sports","number":"431","browser":"lumo","size":"1920x1080"}
-{"id":"cocomelon","name":"CoComelon","number":"123","browser":"lumo","size":"1920x1080"}
+{"id":"cocomelon","name":"CoComelon","number":"123","browser":"lumo","webgl":true}
 {"id":"estrella-tv","name":"Estrella TV","number":"390","browser":"lumo","size":"1920x1080"}
 {"id":"family-feud","name":"Family Feud","number":"560","browser":"lumo"}
-{"id":"filmrise","name":"FilmRise","number":"24","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-action","name":"FilmRise Action","number":"196","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-anime","name":"FilmRise Anime","number":"280","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-black-tv","name":"FilmRise Black TV","number":"197","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-british-tv","name":"FilmRise British TV","number":"198","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-classic-tv","name":"FilmRise Classic TV","number":"276","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-comedy","name":"FilmRise Comedy","number":"279","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-documentary","name":"FilmRise Documentary","number":"281","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-espanol","name":"FilmRise Español","number":"287","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-horror","name":"FilmRise Horror","number":"272","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-mysteries","name":"FilmRise Mysteries","number":"278","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-sci-fi","name":"FilmRise Sci-Fi","number":"277","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-true-crime","name":"FilmRise True Crime","number":"199","browser":"lumo","size":"1920x1080"}
-{"id":"filmrise-western","name":"FilmRise Western","number":"200","browser":"lumo","size":"1920x1080"}
-{"id":"happykids","name":"HappyKids","number":"85","browser":"lumo","size":"1920x1080"}
+{"id":"filmrise","name":"FilmRise","number":"24","browser":"lumo","webgl":true}
+{"id":"filmrise-action","name":"FilmRise Action","number":"196","browser":"lumo","webgl":true}
+{"id":"filmrise-anime","name":"FilmRise Anime","number":"280","browser":"lumo","webgl":true}
+{"id":"filmrise-black-tv","name":"FilmRise Black TV","number":"197","browser":"lumo","webgl":true}
+{"id":"filmrise-british-tv","name":"FilmRise British TV","number":"198","browser":"lumo","webgl":true}
+{"id":"filmrise-classic-tv","name":"FilmRise Classic TV","number":"276","browser":"lumo","webgl":true}
+{"id":"filmrise-comedy","name":"FilmRise Comedy","number":"279","browser":"lumo","webgl":true}
+{"id":"filmrise-documentary","name":"FilmRise Documentary","number":"281","browser":"lumo","webgl":true}
+{"id":"filmrise-espanol","name":"FilmRise Español","number":"287","browser":"lumo","webgl":true}
+{"id":"filmrise-horror","name":"FilmRise Horror","number":"272","browser":"lumo","webgl":true}
+{"id":"filmrise-mysteries","name":"FilmRise Mysteries","number":"278","browser":"lumo","webgl":true}
+{"id":"filmrise-sci-fi","name":"FilmRise Sci-Fi","number":"277","browser":"lumo","webgl":true}
+{"id":"filmrise-true-crime","name":"FilmRise True Crime","number":"199","browser":"lumo","webgl":true}
+{"id":"filmrise-western","name":"FilmRise Western","number":"200","browser":"lumo","webgl":true}
+{"id":"happykids","name":"HappyKids","number":"85","browser":"lumo","webgl":true}
 {"id":"haystack-news","name":"Haystack News","number":"60","browser":"lumo"}
 {"id":"iheartradio","name":"iHeartRadio","number":"6","browser":"lumo","size":"1920x1080"}
-{"id":"lego-tv","name":"LEGO TV","number":"122","browser":"lumo","size":"1920x1080"}
+{"id":"lego-tv","name":"LEGO TV","number":"122","browser":"lumo","webgl":true}
 {"id":"music-choice","name":"Music Choice","number":"308","browser":"lumo","size":"1920x1080"}
 {"id":"newson","name":"NewsON","number":"396","browser":"lumo","size":"1920x1080"}
 {"id":"nfl","name":"NFL","number":"297","browser":"lumo","size":"1920x1080"}
@@ -53,7 +53,7 @@
 {"id":"documentary-max","name":"Documentary Max","number":"306","browser":"lumo","size":"1920x1080"}
 {"id":"documentary-plus","name":"Documentary+","number":"651","browser":"lumo","size":"1920x1080"}
 {"id":"dropout","name":"Dropout","number":"493","browser":"lumo","size":"1920x1080"}
-{"id":"fandor","name":"Fandor","number":"154","browser":"lumo"}
+{"id":"fandor","name":"Fandor","number":"154","browser":"lumo","webgl":true}
 {"id":"flixlatino","name":"FlixLatino","number":"472","browser":"lumo","size":"1920x1080"}
 {"id":"flosports","name":"FloSports","number":"556","browser":"lumo","size":"1920x1080"}
 {"id":"fox-news","name":"Fox News","number":"293","browser":"lumo","size":"1920x1080"}
@@ -74,7 +74,7 @@
 {"id":"pbs-kids","name":"PBS Kids","number":"117","browser":"lumo"}
 {"id":"playkids-learning","name":"PlayKids Learning","number":"438","browser":"lumo","size":"1920x1080"}
 {"id":"pure-flix","name":"Pure Flix","number":"474","browser":"lumo","size":"1920x1080"}
-{"id":"retrocrush","name":"RetroCrush","number":"275","browser":"lumo"}
+{"id":"retrocrush","name":"RetroCrush","number":"275","browser":"lumo","webgl":true}
 {"id":"row8","name":"ROW8","number":"102","browser":"lumo"}
 {"id":"siriusxm","name":"SiriusXM","number":"212","browser":"lumo","size":"1920x1080"}
 {"id":"tennis-channel","name":"Tennis Channel","number":"401","browser":"lumo"}
@@ -85,7 +85,7 @@
 {"id":"wow-presents-plus","name":"WOW Presents Plus","number":"483","browser":"lumo","size":"1920x1080"}
 {"id":"wu-tang-collection","name":"Wu Tang Collection","number":"487","browser":"lumo","size":"1920x1080"}
 {"id":"cnn","name":"CNN","number":"604","browser":"lumo"}
-{"id":"fawesome","name":"Fawesome","number":"87","browser":"lumo","size":"1920x1080"}
+{"id":"fawesome","name":"Fawesome","number":"87","browser":"lumo","webgl":true}
 {"id":"flixfling","name":"FlixFling","number":"36","browser":"lumo","size":"1920x1080"}
 {"id":"liveone","name":"LiveOne","number":"458","browser":"lumo","size":"1920x1080"}
 {"id":"the-cw","name":"The CW","number":"402","browser":"lumo","size":"1920x1080"}

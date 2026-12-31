@@ -6,7 +6,7 @@ use crate::kept::{self, Kept};
 use crate::package::{App, Progress, Receipt, Upgrade, read_small, require};
 use crate::seen::Seen;
 use crate::service;
-use lumo_line::streaming::TV_PAGE;
+use lumo_line::streaming::{TV_PAGE, WEBGL};
 use lumo_line::web::{self, APPS, CHECK, ENGINE, HIDDEN, LIMIT, knows};
 use std::fs::{self, DirBuilder, File};
 use std::io::{self, BufRead, Error, ErrorKind, Read, Result};
@@ -683,6 +683,10 @@ impl<'a> Store<'a> {
                 && let Some(app) = service::find(id)
             {
                 require(knows(&dir, TV_PAGE)?, "this app needs a newer Web Engine")?;
+                require(
+                    !app.webgl || dir.join(WEBGL).is_file(),
+                    "this app needs a Web Engine with WebGL",
+                )?;
                 return service::open(launch, &app);
             }
             check_folder(folder.parent().unwrap())?;

@@ -1,25 +1,32 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// How long the TV's graphics chip takes for the menu of a web app with WebGL, step by step. A
-// measurement for the TV only, never part of a release.
+// How fast a finished WebGL picture gets from the TV's graphics chip to the page. A measurement for
+// the TV only, never part of a release.
 //
-// The scene has the size and the mix of the real menus: a full background, a large picture with a
-// shade, two rows of posters and forty pieces of text, in about sixty draws. It goes into a
-// texture, as WebKit does it for a canvas. Each step ends with glFinish and prints milliseconds:
-// the middle value, the worst one and the processor time.
+// glReadPixels takes 51 ms for 1280 x 720, because the driver converts each point by itself. The
+// points are already in this process, though: the driver maps the chip's memory, and driver.c notes
+// where. This program draws a picture in which every point has its own color, reads it once with
+// glReadPixels as the truth and looks for the same points in that memory. Then it says how they lie
+// there, whether the place stays the same from one picture to the next, and how long a copy takes.
+// It does so for a texture, into which WebKit draws a canvas, and for a surface in memory.
 //
-// It draws only into textures. It has no window, shows nothing and opens no device itself. The
-// driver opens /dev/mali. As soon as the driver is loaded, the program gives up root and keeps only
-// the group that may use that device. It ends after 11 seconds at the latest, the control after 8.
+// Last comes the menu of a web app as in docs/web-engine-plan.md, with the best copy, first in
+// turns and then with the chip drawing during the copy. Times are milliseconds: the middle value,
+// the worst one and the processor time.
 //
-// Built twice by measure.sh, which also says how to run it. "new" runs with the C library of Web Engine and loads the driver
-// through front.c, as a page will. "old" (LUMO_OLD) runs with the TV's own C library, like the
-// renderer in ../surface.c. It is the control if the new way fails.
+// It draws only into textures and surfaces in memory, shows nothing and opens no device itself. The
+// driver opens /dev/mali. Its mapped memory is only read. As soon as the driver is loaded, the
+// program gives up root and keeps only the group that may use that device. It ends after 14 seconds
+// at the latest. measure.sh builds it and says how to run it.
 #define _GNU_SOURCE
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
+#include "driver.h"
+#include <arm_neon.h>
 #include <dlfcn.h>
 #include <grp.h>
+#include <pthread.h>
+#include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -30,33 +37,26 @@
 
 #define USED(F)                                                                                    \
     F(eglGetDisplay) F(eglInitialize) F(eglChooseConfig) F(eglCreatePbufferSurface)                \
-    F(eglCreateContext) F(eglMakeCurrent) F(eglQueryString) F(eglBindAPI) F(eglGetError)           \
+    F(eglCreateContext) F(eglMakeCurrent) F(eglDestroySurface) F(eglBindAPI) F(eglGetError)           \
     F(glActiveTexture) F(glAttachShader) F(glBindAttribLocation) F(glBindBuffer)                   \
     F(glBindFramebuffer) F(glBindRenderbuffer) F(glBindTexture) F(glBlendFunc) F(glBufferData)     \
     F(glCheckFramebufferStatus) F(glClear) F(glClearColor) F(glCompileShader) F(glCreateProgram)   \
     F(glCreateShader) F(glDisable) F(glDrawArrays) F(glEnable) F(glEnableVertexAttribArray)        \
     F(glFinish) F(glFlush) F(glFramebufferRenderbuffer) F(glFramebufferTexture2D) F(glGenBuffers)  \
-    F(glGenFramebuffers) F(glGenRenderbuffers) F(glGenTextures) F(glGetError) F(glGetIntegerv)     \
-    F(glGetProgramiv) F(glGetShaderPrecisionFormat) F(glGetShaderiv) F(glGetString)                \
+    F(glGenFramebuffers) F(glGenRenderbuffers) F(glGenTextures) F(glGetError)     \
+    F(glGetProgramiv) F(glGetShaderiv)                \
     F(glGetUniformLocation) F(glLinkProgram) F(glPixelStorei) F(glReadPixels)                      \
     F(glRenderbufferStorage) F(glScissor) F(glShaderSource) F(glTexImage2D) F(glTexParameteri)     \
-    F(glTexSubImage2D) F(glUniform2f) F(glUniform4f) F(glUseProgram) F(glVertexAttribPointer)      \
+    F(glUniform2f) F(glUniform4f) F(glUseProgram) F(glVertexAttribPointer)      \
     F(glViewport)
 #define PLACE(name) static __typeof__(name) *p_##name;
 USED(PLACE)
 #define gl(name) p_gl##name
 #define egl(name) p_egl##name
 
-#ifdef LUMO_OLD
-enum { SECONDS = 8 };
-#else
-enum { SECONDS = 11 };
-#endif
-enum { WIDE = 1920, HIGH = 1080, MOST = 64, QUADS = 100, POSTERS = 8 };
+enum { SECONDS = 14, WIDE = 1920, HIGH = 1080, MOST = 64, QUADS = 100, POSTERS = 8 };
 static uint32_t pixels[WIDE * HIGH];
-// Not static, or the compiler sees that nobody reads the page and leaves out the work.
-extern uint32_t page[];
-uint32_t page[WIDE * HIGH];
+static uint32_t page[WIDE * HIGH];
 
 struct target {
     int w, h;
@@ -67,6 +67,11 @@ struct corner {
     uint8_t tint[4];
 };
 static struct corner corners[QUADS * 6];
+static EGLDisplay display;
+static EGLConfig config;
+static EGLSurface nowhere;
+static EGLContext context;
+static unsigned (*chip_memory)(struct piece *, unsigned);
 static GLuint plain, round_edges, size_place, background, hero, text, poster[POSTERS];
 
 static double now(clockid_t clock) {
@@ -101,7 +106,7 @@ static void say(const char *name) {
     line.cpu = 0;
 }
 
-static void stop(const char *what) {
+__attribute__((noreturn)) static void stop(const char *what) {
     printf("STOP: %s (EGL %x, GL %x)\n", what, egl(GetError) ? egl(GetError)() : 0,
            gl(GetError) ? gl(GetError)() : 0);
     fflush(stdout);
@@ -233,111 +238,253 @@ static void scene(const struct target *at, int step) {
         draw(plain, text, words + i, 1);
 }
 
-static void copy(const struct target *source, const struct target *at) {
+static void copy(GLuint source, const struct target *at) {
     send_corners(quad(0, 0, 0, 1, 1, 0xffffffff));
     aim(at);
     gl(Clear)(GL_COLOR_BUFFER_BIT);
-    draw(plain, source->texture, 0, 1);
+    draw(plain, source, 0, 1);
 }
 
-// What a page needs of a picture from the chip: the first row on top, and blue before red.
-static void turn(int w, int h) {
-    for (int y = 0; y < h; y++) {
-        const uint32_t *restrict source = pixels + (h - 1 - y) * w;
-        uint32_t *restrict out = page + y * w;
-        for (int x = 0; x < w; x++) {
-            uint32_t c = source[x];
-            out[x] = (c & 0xff00ff00) | (c & 0xff) << 16 | (c >> 16 & 0xff);
+// How a finished picture lies in the chip's memory. Rows of points, or squares of 16 x 16 points
+// one after the other, in the order that Mesa's documentation of these chips calls u-interleaved.
+struct layout {
+    const uint8_t *start;
+    int w, h, stride;
+    bool squares, top_first, blue_first;
+};
+enum { SIDE = 16, SQUARE = SIDE * SIDE };
+
+static uint32_t swap(uint32_t c) {
+    return (c & 0xff00ff00) | (c & 0xff) << 16 | (c >> 16 & 0xff);
+}
+static int in_square(int x, int y) {
+    int place = 0;
+    for (int i = 0; i < 4; i++)
+        place |= ((x ^ y) >> i & 1) << 2 * i | (y >> i & 1) << (2 * i + 1);
+    return place;
+}
+// The point in column x of row y as it must stand in the memory. glReadPixels has left the truth
+// in `pixels`, the lowest row first.
+static uint32_t truth(const struct layout *l, int x, int y) {
+    uint32_t c = pixels[(l->top_first ? l->h - 1 - y : y) * l->w + x];
+    return l->blue_first ? swap(c) : c;
+}
+static uint32_t stored(const struct layout *l, int x, int y) {
+    const uint32_t *at = (const uint32_t *)(l->start + (l->squares ? y / SIDE : y) * l->stride);
+    return l->squares ? at[x / SIDE * SQUARE + in_square(x % SIDE, y % SIDE)] : at[x];
+}
+
+static bool fits(struct layout *l, const uint8_t *end) {
+    const uint32_t *at = (const uint32_t *)l->start;
+    if (at[0] != truth(l, 0, 0) || at[1] != truth(l, 1, 0))
+        return false;
+    l->squares = at[2] == truth(l, 1, 1) && at[3] == truth(l, 0, 1);
+    int rows = l->squares ? (l->h + SIDE - 1) / SIDE : l->h;
+    int least = l->squares ? (l->w + SIDE - 1) / SIDE * SQUARE * 4 : l->w * 4;
+    for (l->stride = least; l->stride <= least + 4096; l->stride += 8)
+        if (l->start + rows * l->stride <= end &&
+            stored(l, 5, l->squares ? SIDE : 1) == truth(l, 5, l->squares ? SIDE : 1))
+            return true;
+    return false;
+}
+
+static struct layout find(int w, int h) {
+    static struct piece pieces[1024];
+    unsigned count = chip_memory(pieces, 1024);
+    size_t all = 0;
+    for (unsigned i = 0; i < count && i < 1024; i++)
+        for (size_t at = 0; at + SQUARE * 4 <= pieces[i].bytes; at += 64) {
+            const uint8_t *start = (const uint8_t *)pieces[i].start + at;
+            for (int kind = 0; kind < 4; kind++) {
+                struct layout l = {start, w, h, 0, false, kind & 1, kind & 2};
+                if (*(const uint32_t *)start == truth(&l, 0, 0) &&
+                    fits(&l, (const uint8_t *)pieces[i].start + pieces[i].bytes))
+                    return l;
+            }
+        }
+    for (unsigned i = 0; i < count && i < 1024; i++)
+        all += pieces[i].bytes;
+    printf("  not found in %u pieces with %u MB\n", count, (unsigned)(all >> 20));
+    return (struct layout){0};
+}
+
+// Sixteen words at a time: the memory of the chip answers each request slowly, so ask for much.
+static void big_steps(void *out, const void *in, int bytes) {
+    __asm__ volatile("1: vldmia %1!, {d0-d7}\n subs %2, %2, #64\n vstmia %0!, {d0-d7}\n bgt 1b"
+                     : "+r"(out), "+r"(in), "+r"(bytes)::"q0", "q1", "q2", "q3", "cc", "memory");
+}
+// Red and blue change places on the way from one row to another.
+static void turn_row(uint32_t *out, const uint32_t *in, int points) {
+    for (int x = 0; x < points; x += 16) {
+        uint8x16x4_t c = vld4q_u8((const uint8_t *)(in + x));
+        uint8x16_t red = c.val[0];
+        c.val[0] = c.val[2];
+        c.val[2] = red;
+        vst4q_u8((uint8_t *)(out + x), c);
+    }
+}
+
+// Rows `from` to `to` of the page: the upper row first, blue before red.
+struct part {
+    const struct layout *l;
+    int from, to;
+};
+static void *fetch(void *argument) {
+    const struct part *p = argument;
+    const struct layout *l = p->l;
+    uint32_t near[WIDE + 16] __attribute__((aligned(64)));
+    static uint8_t order_of[SQUARE];
+    if (!order_of[1])
+        for (int i = 0; i < SQUARE; i++)
+            order_of[i] = in_square(i % SIDE, i / SIDE);
+    if (l->squares) {
+        for (int y = p->from / SIDE; y < (p->to + SIDE - 1) / SIDE; y++)
+            for (int x = 0; x < l->w; x += SIDE) {
+                big_steps(near, l->start + y * l->stride + x * SIDE * 4, SQUARE * 4);
+                for (int i = 0; i < SQUARE; i++) {
+                    int row = y * SIDE + i / SIDE;
+                    if (row < l->h)
+                        page[(l->top_first ? row : l->h - 1 - row) * l->w + x + i % SIDE] =
+                            l->blue_first ? near[order_of[i]] : swap(near[order_of[i]]);
+                }
+            }
+        return NULL;
+    }
+    for (int y = p->from; y < p->to; y++) {
+        const uint8_t *row = l->start + (l->top_first ? y : l->h - 1 - y) * l->stride;
+        if (l->blue_first) {
+            big_steps(page + y * l->w, row, l->w * 4);
+        } else {
+            big_steps(near, row, l->w * 4);
+            turn_row(page + y * l->w, near, l->w);
         }
     }
+    return NULL;
+}
+static void fetch_all(const struct layout *l, int threads) {
+    int middle = l->h / 2 / SIDE * SIDE;
+    struct part whole = {l, 0, l->h}, upper = {l, 0, middle}, lower = {l, middle, l->h};
+    pthread_t helper;
+    if (threads == 2 && !pthread_create(&helper, NULL, fetch, &upper)) {
+        fetch(&lower);
+        pthread_join(helper, NULL);
+    } else {
+        fetch(&whole);
+    }
+}
+static int wrong_points(const struct layout *l) {
+    int wrong = 0;
+    for (int i = 0; i < l->w * l->h; i++)
+        wrong += page[i] != swap(pixels[(l->h - 1 - i / l->w) * l->w + i % l->w]);
+    return wrong;
+}
+static void read_slowly(int w, int h) {
+    gl(ReadPixels)(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 }
 
-static void size(int w, int h, const struct target *whole) {
-    char name[64];
-    printf("%d x %d%30s   middle   worst  processor\n", w, h, "");
-    struct target canvas[2] = {target(w, h, GL_RGBA, GL_UNSIGNED_BYTE),
-                               target(w, h, GL_RGBA, GL_UNSIGNED_BYTE)};
-    struct target half = target(w / 2, h / 2, GL_RGBA, GL_UNSIGNED_BYTE);
-    struct target small = target(w, h, GL_RGB, GL_UNSIGNED_SHORT_5_6_5);
-    if (!canvas[0].frame || !canvas[1].frame || !half.frame)
-        stop("no picture to draw into");
-    for (int i = 0; i < 9; i++) {
-        from();
-        scene(canvas, i);
-        gl(Finish)();
-        to();
-    }
-    say("draw the menu");
-    uint32_t point = 0;
-    for (int i = 0; i < 6; i++) {
-        scene(canvas, i);
-        gl(Finish)();
-        aim(canvas);
+static struct layout look(const char *name, GLuint marks, const struct target *at) {
+    printf(" %s\n", name);
+    copy(marks, at);
+    read_slowly(at->w, at->h);
+    struct layout l = find(at->w, at->h);
+    if (!l.start)
+        return l;
+    fetch_all(&l, 1);
+    printf("  %s of %d bytes, %s row first, %s first, %d points wrong\n",
+           l.squares ? "squares, rows of them" : "rows", l.stride, l.top_first ? "upper" : "lower",
+           l.blue_first ? "blue" : "red", wrong_points(&l));
+    int same = 0;
+    for (int i = 0; i < 12; i++) {
+        uint32_t point = 0;
+        if (i % 3)
+            scene(at, i);
+        gl(ClearColor)(i / 16.f, 1 - i / 32.f, i % 2, 1);
+        aim(at);
         gl(Clear)(GL_COLOR_BUFFER_BIT);
-        from();
-        gl(ReadPixels)(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &point);
-        to();
-    }
-    say("read one point after a clear");
-    for (int i = 0; i < 5; i++) {
-        scene(canvas, i);
         gl(Finish)();
-        from();
-        gl(ReadPixels)(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-        to();
+        uint32_t found = stored(&l, 7, 5);
+        gl(ReadPixels)(7, 5, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, &point);
+        same += found == (l.blue_first ? swap(point) : point);
     }
-    say("read all of it");
-    // The background is the same everywhere, and nothing covers this corner.
-    printf("  the picture is %s\n", pixels[w * (h - 2) + 1] == 0xff604020 ? "right" : "WRONG");
+    gl(ClearColor)(0, 0, 0, 0);
+    printf("  the next pictures come to the same place: %d of 12\n", same);
+    int bytes = at->w * at->h * 4;
     for (int i = 0; i < 5; i++) {
         from();
-        turn(w, h);
+        big_steps(page, l.start, bytes);
         to();
     }
-    say("turn it for the page");
-    for (int i = 0; i < 6; i++) {
-        from();
-        copy(canvas, whole);
-        gl(Finish)();
-        to();
-    }
-    say("draw it once more at 1920 x 1080");
+    say("copy it");
     for (int i = 0; i < 5; i++) {
         from();
-        copy(canvas, &half);
-        gl(ReadPixels)(0, 0, half.w, half.h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+        memcpy(page, l.start, bytes);
         to();
     }
-    say("make it half as wide and high, then read");
-    if (small.frame) {
-        GLint format = 0, kind = 0;
-        aim(&small);
-        gl(GetIntegerv)(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &format);
-        gl(GetIntegerv)(GL_IMPLEMENTATION_COLOR_READ_TYPE, &kind);
+    say("copy it with memcpy");
+    for (int threads = 1; threads <= 2; threads++) {
         for (int i = 0; i < 5; i++) {
-            scene(&small, i);
-            gl(Finish)();
             from();
-            gl(ReadPixels)(0, 0, w, h, format, kind, pixels);
+            fetch_all(&l, threads);
             to();
         }
-        snprintf(name, sizeof name, "read all with 16 bits per point (%x %x)", format, kind);
-        say(name);
+        say(threads == 1 ? "copy and turn it" : "copy and turn it with two threads");
     }
+    return l;
+}
+
+static void both(const struct target *canvas, const struct layout *l, bool together, int threads) {
     double begin = now(CLOCK_MONOTONIC), cpu = now(CLOCK_PROCESS_CPUTIME_ID), end;
     int shown = 0;
-    // The chip draws the next picture while the processor fetches the last one.
     do {
         scene(canvas + shown % 2, shown);
-        gl(Flush)();
-        aim(canvas + (shown + 1) % 2);
-        gl(ReadPixels)(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-        turn(w, h);
+        if (together) {
+            gl(Flush)();
+            fetch_all(l + (shown + 1) % 2, threads);
+            gl(Finish)();
+        } else {
+            gl(Finish)();
+            fetch_all(l + shown % 2, threads);
+        }
         shown++;
         end = now(CLOCK_MONOTONIC);
-    } while (end - begin < 1200);
-    printf("  all together: %.1f pictures per second, %.0f%% of one processor\n",
+    } while (end - begin < 800);
+    printf("  menu, %s, %d thread%s: %.1f pictures per second, %.0f%% of one processor", together ?
+           "drawing during the copy" : "in turns", threads, threads == 1 ? "" : "s",
            shown * 1e3 / (end - begin), (now(CLOCK_PROCESS_CPUTIME_ID) - cpu) * 100 / (end - begin));
+    aim(canvas + (shown + 1) % 2);
+    read_slowly(l->w, l->h);
+    fetch_all(l + (shown + 1) % 2, 1);
+    printf(", the last one has %d wrong points\n", wrong_points(l));
+}
+
+static void size(int w, int h) {
+    printf("%d x %d%30s   middle   worst  processor\n", w, h, "");
+    for (int i = 0; i < w * h; i++)
+        pixels[i] = 0xff000000 | (i * 2654435761u >> 8);
+    GLuint marks = picture(w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
+    struct target canvas[2] = {target(w, h, GL_RGBA, GL_UNSIGNED_BYTE),
+                               target(w, h, GL_RGBA, GL_UNSIGNED_BYTE)};
+    if (!canvas[0].frame || !canvas[1].frame)
+        stop("no picture to draw into");
+    struct layout l[2];
+    l[0] = look("a texture, as WebKit uses", marks, canvas);
+    if (l[0].start) {
+        copy(marks, canvas + 1);
+        read_slowly(w, h);
+        l[1] = find(w, h);
+        if (l[1].start) {
+            both(canvas, l, false, 1);
+            both(canvas, l, true, 1);
+            both(canvas, l, true, 2);
+        }
+    }
+    const EGLint area[] = {EGL_WIDTH, w, EGL_HEIGHT, h, EGL_NONE};
+    EGLSurface surface = egl(CreatePbufferSurface)(display, config, area);
+    if (!egl(MakeCurrent)(display, surface, surface, context))
+        stop("no surface in memory");
+    look("a surface in memory", marks, &(struct target){.w = w, .h = h});
+    egl(MakeCurrent)(display, nowhere, nowhere, context);
+    egl(DestroySurface)(display, surface);
     if (gl(GetError)() != GL_NO_ERROR)
         stop("the driver reports an error");
 }
@@ -349,30 +496,26 @@ static void pictures(void) {
     for (int i = 0; i < 1280 * 720; i++)
         pixels[i] = 0xff000000 | (i * 2654435761u >> 8);
     hero = picture(1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-    for (int i = 0; i < 6; i++) {
-        from();
-        gl(TexSubImage2D)(GL_TEXTURE_2D, 0, 0, 0, 1280, 720, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
-        gl(Finish)();
-        to();
-    }
-    say("send a picture of 1280 x 720 to the chip");
-    for (int i = 0; i < POSTERS; i++) {
-        from();
+    for (int i = 0; i < POSTERS; i++)
         poster[i] = picture(320, 480, GL_RGBA, GL_UNSIGNED_BYTE, pixels + i * 999);
-        to();
-    }
-    say("send a new poster of 320 x 480");
     for (int i = 0; i < 512 * 64; i++)
         pixels[i] = i / 3 % 2 ? 0xffffffff : 0;
     text = picture(512, 64, GL_RGBA, GL_UNSIGNED_BYTE, pixels);
 }
 
+static void crashed(int signal) {
+    (void)signal;
+    static const char text[] = "STOP: a read outside of the mapped memory\n";
+    _exit(write(1, text, sizeof text - 1) < 0 ? 2 : 3);
+}
+
 static int run(const char *library) {
     alarm(SECONDS);
-    double begin = now(CLOCK_MONOTONIC);
+    signal(SIGSEGV, crashed);
+    signal(SIGBUS, crashed);
     void *driver = dlopen(library, RTLD_NOW | RTLD_LOCAL);
     if (!driver) {
-        printf("STOP: %s\n", dlerror());
+        puts(dlerror());
         fflush(stdout);
         return 1;
     }
@@ -381,11 +524,14 @@ static int run(const char *library) {
     if (!p_##name)                                                                                 \
         stop("the driver has no " #name);
     USED(FIND)
+    chip_memory = (__typeof__(chip_memory))dlsym(driver, "lumo_gl_memory");
+    if (!chip_memory)
+        stop("the wrong libEGL.so.1");
     // Group 0 may use /dev/mali. Nothing else of root is needed from here on.
     if (geteuid() == 0 && (setgroups(0, NULL) || setresgid(0, 0, 0) ||
                            setresuid(26186, 26186, 26186)))
         stop("root cannot be given up");
-    EGLDisplay display = egl(GetDisplay)(EGL_DEFAULT_DISPLAY);
+    display = egl(GetDisplay)(EGL_DEFAULT_DISPLAY);
     EGLint major = 0, minor = 0, count = 0;
     if (!egl(Initialize)(display, &major, &minor))
         stop("the driver does not start");
@@ -394,35 +540,16 @@ static int run(const char *library) {
                            EGL_ALPHA_SIZE, 8, EGL_NONE};
     const EGLint tiny[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
     const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
-    EGLConfig config;
     egl(BindAPI)(EGL_OPENGL_ES_API);
     if (!egl(ChooseConfig)(display, wish, &config, 1, &count) || !count)
         stop("no fitting kind of picture");
-    EGLSurface surface = egl(CreatePbufferSurface)(display, config, tiny);
-    EGLContext context = egl(CreateContext)(display, config, EGL_NO_CONTEXT, version);
-    if (!egl(MakeCurrent)(display, surface, surface, context))
+    nowhere = egl(CreatePbufferSurface)(display, config, tiny);
+    context = egl(CreateContext)(display, config, EGL_NO_CONTEXT, version);
+    if (!egl(MakeCurrent)(display, nowhere, nowhere, context))
         stop("no context");
-    printf("ready after %.0f ms\n", now(CLOCK_MONOTONIC) - begin);
-    begin = now(CLOCK_MONOTONIC);
     plain = program(flat_picture);
     round_edges = program(round_picture);
     size_place = gl(GetUniformLocation)(round_edges, "size");
-    printf("two shader programs %.0f ms\n", now(CLOCK_MONOTONIC) - begin);
-    printf("EGL %d.%d, %s, %s\nEGL has %s\nGL has %s\nlimits", major, minor,
-           gl(GetString)(GL_RENDERER), gl(GetString)(GL_VERSION),
-           egl(QueryString)(display, EGL_EXTENSIONS), gl(GetString)(GL_EXTENSIONS));
-    static const GLenum limits[] = {GL_MAX_TEXTURE_SIZE, GL_MAX_RENDERBUFFER_SIZE,
-                                    GL_MAX_TEXTURE_IMAGE_UNITS, GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS,
-                                    GL_MAX_VERTEX_ATTRIBS, GL_MAX_VARYING_VECTORS,
-                                    GL_MAX_VERTEX_UNIFORM_VECTORS, GL_MAX_FRAGMENT_UNIFORM_VECTORS};
-    for (unsigned i = 0; i < sizeof limits / sizeof *limits; i++) {
-        GLint value = 0;
-        gl(GetIntegerv)(limits[i], &value);
-        printf(" %d", value);
-    }
-    GLint range[2] = {0}, precision = 0;
-    gl(GetShaderPrecisionFormat)(GL_FRAGMENT_SHADER, GL_HIGH_FLOAT, range, &precision);
-    printf(", high precision for points %d\n", precision);
     GLuint buffer;
     gl(GenBuffers)(1, &buffer);
     gl(BindBuffer)(GL_ARRAY_BUFFER, buffer);
@@ -435,18 +562,12 @@ static int run(const char *library) {
     gl(BlendFunc)(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     gl(PixelStorei)(GL_PACK_ALIGNMENT, 4);
     pictures();
-    struct target whole = target(WIDE, HIGH, GL_RGBA, GL_UNSIGNED_BYTE);
-    size(1280, 720, &whole);
-    size(1920, 1080, &whole);
+    size(1280, 720);
+    size(1920, 1080);
     puts("done");
     fflush(stdout);
     return 0;
 }
 
-#ifdef LUMO_OLD
-// The TV's loader is older than the start files of the compiler, see ../surface.c.
-__attribute__((noreturn)) void lumo_measure(void) { _exit(run("libMali.so")); }
-#else
 // Another library as an argument is only for a try on a computer.
 int main(int count, char **words) { _exit(run(count > 1 ? words[1] : "libEGL.so.1")); }
-#endif

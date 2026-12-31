@@ -759,7 +759,8 @@ int main(int argc, char **argv) {
         g_timeout_add_seconds(20, is_late, web);
     }
     webkit_settings_set_enable_webrtc(settings, FALSE);
-    webkit_settings_set_enable_webgl(settings, FALSE);
+    // It reaches the graphics chip, so only a page that can't do without it has it, see graphics.h.
+    webkit_settings_set_enable_webgl(settings, tv_webgl);
     webkit_settings_set_enable_developer_extras(settings, FALSE);
     webkit_settings_set_allow_file_access_from_file_urls(settings, FALSE);
     webkit_settings_set_allow_universal_access_from_file_urls(settings, FALSE);

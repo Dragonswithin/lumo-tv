@@ -14,7 +14,7 @@
 //! apart for Cobalt. Then the address comes from the TV's own list, see `addresses`, and an app that is
 //! not in there is absent. Every app that Lumo ships is named this way, so that none of the maker's
 //! addresses is in Lumo.
-//! Two more fields may be there:
+//! Three more fields may be there:
 //!
 //! - `"browser":"cobalt"` for YouTube's pages, in the TV's own program for them.
 //! - `"browser":"netflix"` for Netflix, in the TV's own program for it. That one finds its service
@@ -24,6 +24,9 @@
 //!   `web::service_host`, and may have a `?` and a `#`. `"original"`, the TV's own browser, is the
 //!   default.
 //! - `"size":"1920x1080"` for a page that is made for this size. `"1280x720"` is the default.
+//! - `"webgl":true` for a page that is drawn with WebGL and shows nothing without it. Only then may
+//!   the process of the page in the Web Engine use the graphics chip. The TV's own browser always
+//!   has WebGL, so there the word is an error.
 //!
 //! Base starts `lumo-streaming open ID` as root with an empty environment but `MEDIA` and
 //! `PICTURES`, the numbers of two open files: the connection to the TV's player, in the form of
@@ -60,6 +63,9 @@ pub const ANSWERS: &str = "answers";
 /// How `web/runtime/launch.c` hears the size of a page of this list and the words for the browser's
 /// name. An engine without this word cannot open such a page.
 pub const TV_PAGE: &str = "LUMO_WEB_TV";
+/// Leads the page of an app with `webgl` to the graphics chip, in the folder of the engine, see
+/// `web/runtime/graphics.h`. An engine that has it also has a launcher that knows the word for it.
+pub const WEBGL: &str = "foreground/usr/lib/arm-linux-gnueabihf/webgl/libEGL.so.1";
 pub const MEDIA: &str = "LUMO_STREAMING_MEDIA";
 pub const PICTURES: &str = "LUMO_STREAMING_PICTURES";
 /// The number of the file from `cast::seal::Opener::pair` for the process with the sealed part of
@@ -140,6 +146,8 @@ pub struct App {
     pub hosts: Vec<String>,
     pub browser: Browser,
     pub size: Size,
+    /// Whether the page may use the graphics chip.
+    pub webgl: bool,
 }
 
 /// Which browser opens an app.
@@ -224,29 +232,36 @@ fn has_engine() -> bool {
         && web::knows(&root.join(web::ENGINE), TV_PAGE).unwrap_or(false)
 }
 
+/// The same for a page that is drawn with WebGL.
+fn has_webgl() -> bool {
+    let engine = Path::new(web::EXTRAS).join(web::ENGINE);
+    engine.join(WEBGL).is_file()
+}
+
 /// The apps that this TV can open now. None of them can be turned off alone.
 pub fn installed() -> Vec<App> {
     // The pages in the Web Engine need this program too, for the helper script.
     if !Path::new(PROGRAM).is_file() {
         return Vec::new();
     }
-    let ways: [Way; 4] = [
-        (Browser::Original, has_browser),
-        (Browser::Cobalt, has_cobalt),
-        (Browser::Netflix, has_netflix),
-        (Browser::Lumo, has_engine),
+    let ways: [Way; 5] = [
+        (|app| app.browser == Browser::Original, has_browser),
+        (|app| app.browser == Browser::Cobalt, has_cobalt),
+        (|app| app.browser == Browser::Netflix, has_netflix),
+        (|app| app.browser == Browser::Lumo, has_engine),
+        (|app| app.webgl, has_webgl),
     ];
     can_open(apps(Path::new(FOLDER)), &ways)
 }
 
-/// What opens an app, and whether it is on this TV.
-type Way = (Browser, fn() -> bool);
+/// Which apps need something, and whether it is on this TV.
+type Way = (fn(&App) -> bool, fn() -> bool);
 
-/// Each browser is only looked for if an app needs it.
+/// Each thing is only looked for if an app needs it.
 fn can_open(mut apps: Vec<App>, ways: &[Way]) -> Vec<App> {
-    for (browser, is_there) in ways {
-        if apps.iter().any(|app| app.browser == *browser) && !is_there() {
-            apps.retain(|app| app.browser != *browser);
+    for (needs, is_there) in ways {
+        if apps.iter().any(needs) && !is_there() {
+            apps.retain(|app| !needs(app));
         }
     }
     apps
@@ -304,6 +319,13 @@ impl App {
     /// `address` finds the page of a browser's number.
     fn read(line: &str, address: impl Fn(Browser, &str) -> Option<String>) -> Option<Self> {
         let mut fields = crate::json::read(line)?;
+        let webgl = match fields.iter().position(|(field, _)| field == "webgl") {
+            None => false,
+            Some(at) => match fields.swap_remove(at).1 {
+                Value::Flag(webgl) => webgl,
+                _ => return None,
+            },
+        };
         let mut take = |name: &str| {
             let at = fields.iter().position(|(field, _)| field == name)?;
             match fields.swap_remove(at).1 {
@@ -349,6 +371,7 @@ impl App {
             hosts,
             browser,
             size,
+            webgl,
         };
         app.is_valid().then_some(app)
     }
@@ -356,6 +379,9 @@ impl App {
     /// The first page has to be at one of the hosts, or it could not open. Netflix's program has none.
     fn is_valid(&self) -> bool {
         let start = &self.start;
+        if self.webgl && self.browser != Browser::Lumo {
+            return false;
+        }
         if self.browser == Browser::Netflix {
             return valid_id(&self.id) && is_name(&self.name) && start.is_empty();
         }
@@ -487,7 +513,14 @@ mod tests {
             with(r#","browser":"cobalt""#).unwrap().browser,
             Browser::Cobalt
         );
-        for wrong in [r#","browser":"chrome""#, r#","size":"1080p""#] {
+        assert!(!app.webgl && with(r#","browser":"lumo","webgl":true"#).unwrap().webgl);
+        for wrong in [
+            r#","browser":"chrome""#,
+            r#","size":"1080p""#,
+            r#","webgl":true"#,
+            r#","browser":"lumo","webgl":"yes""#,
+            r#","browser":"cobalt","webgl":true"#,
+        ] {
             assert_eq!(with(wrong), None, "{wrong}");
         }
         // The Web Engine takes no port, no device at home and nothing that ends an argument.
@@ -515,20 +548,33 @@ mod tests {
             browser: Browser::Lumo,
             ..test.clone()
         };
-        let open = |original, engine| -> Vec<String> {
-            let ways: [Way; 2] = [(Browser::Original, original), (Browser::Lumo, engine)];
-            let apps = can_open(vec![test.clone(), lumo.clone()], &ways);
+        let drawn = App {
+            id: "drawn".into(),
+            webgl: true,
+            ..lumo.clone()
+        };
+        let open = |original, engine, webgl| -> Vec<String> {
+            let ways: [Way; 3] = [
+                (|app| app.browser == Browser::Original, original),
+                (|app| app.browser == Browser::Lumo, engine),
+                (|app| app.webgl, webgl),
+            ];
+            let apps = can_open(vec![test.clone(), lumo.clone(), drawn.clone()], &ways);
             apps.into_iter().map(|app| app.id).collect()
         };
-        assert_eq!(open(|| true, || true), ["test", "lumo"]);
-        assert_eq!(open(|| true, || false), ["test"]);
-        assert_eq!(open(|| false, || true), ["lumo"]);
-        assert!(open(|| false, || false).is_empty());
+        assert_eq!(open(|| true, || true, || true), ["test", "lumo", "drawn"]);
+        assert_eq!(open(|| true, || true, || false), ["test", "lumo"]);
+        assert_eq!(open(|| true, || false, || true), ["test"]);
+        assert_eq!(open(|| false, || true, || true), ["lumo", "drawn"]);
+        assert!(open(|| false, || false, || false).is_empty());
         // Nobody reads the files of a browser that no app needs.
         let ways: [Way; 3] = [
-            (Browser::Original, || true),
-            (Browser::Cobalt, || panic!("no app needs it")),
-            (Browser::Lumo, || panic!("no app needs it")),
+            (|app| app.browser == Browser::Original, || true),
+            (
+                |app| app.browser == Browser::Lumo,
+                || panic!("no app needs it"),
+            ),
+            (|app| app.webgl, || panic!("no app needs it")),
         ];
         let alone = can_open(vec![test.clone()], &ways);
         assert_eq!(alone, [test]);

@@ -3,9 +3,9 @@
 // address with stricter rules (service_host in line/src/web.rs). What is left to do here is that it
 // can be nothing else as an argument, and to say where the page and its frames may go.
 //
-// The page of a streaming service for this TV is one too, with two things more: how wide the page
-// takes the screen to be, and what the browser adds to its name. Both come in one argument, for
-// which tv_learn has to be asked first. See web/src/service.rs.
+// The page of a streaming service for this TV is one too, with three things more: how wide the page
+// takes the screen to be, whether it is drawn with WebGL, and what the browser adds to its name. All
+// come in one argument, for which tv_learn has to be asked first. See web/src/service.rs.
 #ifndef LUMO_SERVICE_H
 #define LUMO_SERVICE_H
 #include <string.h>
@@ -19,16 +19,18 @@ static char service[SERVICE_MOST + 1];
 static size_t service_root;
 
 #define TV_PAGE "LUMO_TV="
+#define TV_WEBGL ",webgl"
 enum { TV_MARKS_MOST = 160 };
 // 0 for every other app.
 static int tv_width;
+static int tv_webgl;
 static char tv_marks[TV_MARKS_MOST + 1];
 
 static int begins(const char *text, const char *start) {
     return !strncmp(text, start, strlen(start));
 }
 
-// LUMO_TV=1280 or LUMO_TV=1920, and then the marks, which may be missing.
+// LUMO_TV=1280 or LUMO_TV=1920, then maybe ",webgl", and then the marks, which may be missing.
 static int tv_learn(const char *argument) {
     if (!argument || !begins(argument, TV_PAGE))
         return 0;
@@ -36,11 +38,15 @@ static int tv_learn(const char *argument) {
     if (!begins(width, "1280") && !begins(width, "1920"))
         return 0;
     const char *marks = width + 4;
+    int webgl = begins(marks, TV_WEBGL);
+    if (webgl)
+        marks += strlen(TV_WEBGL);
     if ((*marks && *marks != ' ') || strlen(marks) > TV_MARKS_MOST ||
         marks[strspn(marks, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
                             " ()/._-")])
         return 0;
     tv_width = begins(width, "1280") ? 1280 : 1920;
+    tv_webgl = webgl;
     strcpy(tv_marks, marks);
     return 1;
 }

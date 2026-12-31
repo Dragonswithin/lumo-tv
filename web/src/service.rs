@@ -33,7 +33,8 @@ pub(super) fn find(id: &str) -> Option<App> {
 /// The value of `TV_PAGE`, in the form that `web/runtime/service.h` reads.
 fn page(app: &App, versions: &Versions) -> String {
     let marks = versions.user_agent().unwrap_or_default();
-    format!("LUMO_TV={}{marks}", app.size.pixels().0)
+    let webgl = if app.webgl { ",webgl" } else { "" };
+    format!("LUMO_TV={}{webgl}{marks}", app.size.pixels().0)
 }
 
 /// Show `app` until it closes itself, which is a success, or the base ends the visit. The caller
@@ -118,6 +119,7 @@ mod tests {
             hosts: vec!["tv.example.test".into()],
             browser: Browser::Lumo,
             size: Size::Hd,
+            webgl: false,
         };
         let mut versions = Versions {
             firmware: "1.2".into(),
@@ -127,12 +129,14 @@ mod tests {
         assert_eq!(page(&app, &versions), words);
         versions.browser.clear();
         app.size = Size::FullHd;
-        assert_eq!(page(&app, &versions), "LUMO_TV=1920");
+        app.webgl = true;
+        assert_eq!(page(&app, &versions), "LUMO_TV=1920,webgl");
         // The sources that these names come from.
         let launcher = include_str!("../runtime/launch.c");
         assert!(launcher.contains(&format!("getenv(\"{TV_PAGE}\")")));
         let reader = include_str!("../runtime/service.h");
         assert!(reader.contains("#define TV_PAGE \"LUMO_TV=\""));
+        assert!(reader.contains("#define TV_WEBGL \",webgl\""));
     }
 
     #[test]

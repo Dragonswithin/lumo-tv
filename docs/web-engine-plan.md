@@ -208,9 +208,8 @@ itself with the processor.
 
 [driver.c](../web/gpu/webgl/driver.c) loads the TV's driver, unchanged, under
 the C library of Web Engine. [front.c](../web/gpu/webgl/front.c) offers it as
-libEGL and libGLESv2. [measure.c](../web/gpu/webgl/measure.c) draws a menu of
-that kind with about sixty rectangles. On the TV the picture was right.
-Milliseconds, middle values:
+libEGL and libGLESv2. A first measurement drew a menu of that kind with about
+sixty rectangles. On the TV the picture was right. Milliseconds, middle values:
 
 | | 1280 x 720 | 1920 x 1080 |
 | --- | ---: | ---: |
@@ -223,6 +222,37 @@ Milliseconds, middle values:
 Reading takes the same time with 16 bits per point as with 32, so the driver
 spends it on each point and not on the memory. The first version reads back at
 1280 x 720. The menus draw only when something changes.
+
+**A faster way was measured on the same day**, with
+[measure.c](../web/gpu/webgl/measure.c). The driver has mapped its memory
+into the process anyway. A finished picture lay there in the same place each
+time, and every point of it was right. Copying it from there with large steps
+of the processor's NEON instructions, in milliseconds:
+
+| | 1280 x 720 | 1920 x 1080 |
+| --- | ---: | ---: |
+| Copy the picture | 16.9 | 37.7 |
+| The same with the C library's `memcpy` | 64.6 | 143.6 |
+| A texture, copied and put into rows for the page | 46.1 | 103.7 |
+| The same with two threads | 24.4 | 53.6 |
+| A surface in memory, copied and turned for the page | 16.8 | not measured |
+| The same with two threads | 9.3 | not measured |
+
+A texture lies in squares of 16 x 16 points and has to be sorted, a surface lies
+in rows. With two threads, and with the chip drawing the next picture during the
+copy, the menu reached 39.5 pictures per second at 1280 x 720 and 17.8 at
+1920 x 1080. The limit for keeping this way was 15 ms, and the surface with two
+threads stays below it. So WebGL keeps reading back, and a canvas gets no layer
+of its own on the TV. This faster way is not built in yet.
+
+In the emulator, with the TV's driver, a page of our own drew text, pictures,
+clear and clipped areas, and into a texture. The menu of FilmRise came up on a
+computer with Mesa in the driver's place. Neither says anything about speed.
+Open: a program that chose one of several textures by `int(number + 0.5)` got the
+wrong one in the emulator. With 0.25 instead it was right, so there `int()` rounds
+to the nearest number. That is the emulator's guess for the graphics chip and was
+never measured. The language asks for the fraction to be cut off, as Mesa does. The
+TV has to show what the chip does.
 
 ## What WebKit does without today
 

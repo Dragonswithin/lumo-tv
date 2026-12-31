@@ -1,0 +1,85 @@
+Make WebGL work on the TV's graphics chip, and show the picture that a page has just drawn.
+
+Applies to WPE WebKit 2.54.6 after webkit-network.patch, as listed in prepare.py. Only pages with WebGL
+come here, and only while the page is drawn by the processor, as in Lumo.
+
+* GraphicsContextGLTextureMapperANGLE: WebKit draws WebGL into two textures in turn. When a picture is
+  finished, prepareForDisplay() puts its texture aside for the graphics chip and gives the canvas the
+  other one. Reading the finished picture back still took the canvas's texture. A page that draws all
+  the time was one picture late. A menu that draws only after a key showed the picture before the key,
+  or nothing at all. The finished texture now has a frame of its own for reading. The canvas's frame,
+  its depth and its stencil stay as they are.
+* renderergl_utils.cpp: the Mali-400 has no highp in pixel programs, which OpenGL ES 2.0 allows. ANGLE
+  took that for a driver without ES 2.0 and gave up. Now it offers ES 2.0. A page that asks for the
+  precision learns that there is none.
+* GLContext.cpp: the driver has no contexts without a surface. For this kind of display WebKit then went
+  without a context, so the whole page had no picture. Now it takes a surface of one point in memory,
+  as it does for other displays. Mesa, which draws every page without WebGL, never comes to this line.
+
+--- a/Source/WebCore/platform/graphics/texmap/GraphicsContextGLTextureMapperANGLE.cpp
++++ b/Source/WebCore/platform/graphics/texmap/GraphicsContextGLTextureMapperANGLE.cpp
+@@ -154,5 +154,15 @@
+ RefPtr<PixelBuffer> GraphicsContextGLTextureMapperANGLE::readCompositedResults()
+ {
+-    return readRenderingResultsForPainting();
++    // prepareForDisplay() puts the finished picture aside, and m_fbo has the texture of the next one.
++    if (!m_isCompositorTextureInitialized)
++        return readRenderingResultsForPainting();
++    if (!makeContextCurrent() || getInternalFramebufferSize().isEmpty())
++        return nullptr;
++    ScopedRestoreReadFramebufferBinding fboBinding(m_isForWebGL2, m_state.boundReadFBO);
++    if (!m_compositorFBO)
++        GL_GenFramebuffers(1, &m_compositorFBO);
++    fboBinding.bindFramebuffer(m_compositorFBO);
++    GL_FramebufferTexture2D(fboBinding.framebufferTarget(), GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_compositorTexture, 0);
++    return readPixelsForPaintResults();
+ }
+ 
+@@ -199,4 +209,6 @@
+             return;
+         GL_DeleteTextures(1, &m_compositorTexture);
++        if (m_compositorFBO)
++            GL_DeleteFramebuffers(1, &m_compositorFBO);
+     }
+ }
+--- a/Source/WebCore/platform/graphics/texmap/GraphicsContextGLTextureMapperANGLE.h
++++ b/Source/WebCore/platform/graphics/texmap/GraphicsContextGLTextureMapperANGLE.h
+@@ -93,4 +93,5 @@
+ 
+     GCGLuint m_compositorTexture { 0 };
++    GCGLuint m_compositorFBO { 0 };
+     bool m_isCompositorTextureInitialized { false };
+     mutable unsigned m_version { 0 };
+--- a/Source/ThirdParty/ANGLE/src/libANGLE/renderer/gl/renderergl_utils.cpp
++++ b/Source/ThirdParty/ANGLE/src/libANGLE/renderer/gl/renderergl_utils.cpp
+@@ -1003,10 +1003,11 @@
+         caps->fragmentMediumpInt = QueryTypePrecision(functions, GL_FRAGMENT_SHADER, GL_MEDIUM_INT);
+         caps->fragmentLowpInt    = QueryTypePrecision(functions, GL_FRAGMENT_SHADER, GL_LOW_INT);
+ 
+-        // highp support is required.
++        // ES 2.0 leaves highp in pixel programs to the chip, and the Mali-400 has none. Its driver
++        // takes the word and computes with mediump.
+         if (!PrecisionMeetsSpecForHighpFloat(caps->fragmentHighpFloat))
+         {
+-            LimitVersion(maxSupportedESVersion, gl::Version(0, 0));
++            LimitVersion(maxSupportedESVersion, gl::Version(2, 0));
+         }
+     }
+     else
+--- a/Source/WebCore/platform/graphics/egl/GLContext.cpp
++++ b/Source/WebCore/platform/graphics/egl/GLContext.cpp
+@@ -244,11 +244,12 @@
+ #endif
+ #if USE(GBM)
+     case Target::GBM:
+-#endif
+-    case Target::Surfaceless:
+         // Do not fallback to pbuffers.
+         RELEASE_LOG_INFO(Compositing, "Could not create EGL surfaceless context: %s.", lastErrorString());
+         return nullptr;
++#endif
++    case Target::Surfaceless:
++        // The TV's driver has no context without a surface. One point in memory does the same.
+     default:
+         break;
+     }

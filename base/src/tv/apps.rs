@@ -315,6 +315,7 @@ mod tests {
             hosts: Vec::new(),
             browser: streaming::Browser::Lumo,
             size: streaming::Size::Hd,
+            webgl: false,
         };
         let mut found = Inventory::default();
         found.apps.push(App {

@@ -6,9 +6,9 @@
 // WebKit draws the page itself with the processor and only wants a context without a window. It
 // asks EGL for Mesa's platform "surfaceless" and gives up without it. The driver doesn't know that
 // name but can do the same: it has one display, and contexts draw into pictures of their own. So
-// this file offers the platform and answers with the driver's only display. WebKit and ANGLE know
-// from the display's own extensions that a context still needs a small surface in memory, and make
-// one. No window, no layer and no screen memory is asked for here.
+// this file offers the platform and answers with the driver's only display. ANGLE sees from the
+// display's own extensions that a context still needs a small surface in memory, and makes one.
+// WebKit does the same since web/gpu/tests/wpe-build/webkit-webgl.patch. No window, no layer and no screen memory is asked for here.
 //
 // Without the driver every call answers 0. WebKit then says that there is no display and ends.
 // LUMO_GL_DRIVER names another file for the driver.
@@ -67,6 +67,11 @@ EXPORT __eglMustCastToProperFunctionPointerType eglGetProcAddress(const char *na
     if (found)
         return (__eglMustCastToProperFunctionPointerType)found;
     return find_more ? find_more(name) : NULL;
+}
+
+// For measure.c.
+EXPORT unsigned lumo_gl_memory(struct piece *out, unsigned most) {
+    return driver_memory(out, most);
 }
 
 __attribute__((constructor)) static void begin(void) {

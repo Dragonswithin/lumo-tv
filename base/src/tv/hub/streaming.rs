@@ -144,6 +144,7 @@ pub(super) mod tests {
             hosts: Vec::new(),
             browser: Browser::Original,
             size: Default::default(),
+            webgl: false,
         }
     }
 

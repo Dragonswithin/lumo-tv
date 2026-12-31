@@ -32,6 +32,8 @@ PY
 bash "$here/movie/build.sh"
 case "${LUMO_WEB_GPU:-off}" in
     off) ;;
-    window) bash "$here/gpu/build.sh" window ;;
+    window)
+        bash "$here/gpu/build.sh" window
+        bash "$here/gpu/webgl/build.sh" webgl ;;
     *) echo 'LUMO_WEB_GPU must be off or window.' >&2; exit 2 ;;
 esac

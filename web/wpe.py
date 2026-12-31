@@ -16,6 +16,8 @@ HELPERS = LIB / "wpe-webkit-2.0"
 PLUGINS = LIB / "gstreamer-1.0"
 FILMS = ("app", "audioconvert", "audioparsers", "audioresample", "coreelements", "isomp4",
          "libav", "lumomovie", "matroska", "playback", "typefindfunctions", "videoparsersbad")
+# What stands in for Mesa in the page's process of an app with WebGL (web/gpu/webgl/build.sh).
+WEBGL = tuple(LIB / "webgl" / n for n in ("libEGL.so.1", "librt.so.1", "libpthread.so.0"))
 SONAME = "libWPEWebKit-2.0.so.1"
 CHILDREN = ("WPENetworkProcess", "WPEWebProcess")
 FILES = (LIB / SONAME, *(Path("child-bin") / n for n in CHILDREN),
@@ -70,7 +72,7 @@ def elf(path, name):
     # Debian Abseil uses the same read-only directory for its siblings.
     if name.parent == LIB and name.name.startswith("libabsl_"):
         text = re.sub(r"\(RUNPATH\)\s+Library runpath: \[\$ORIGIN\]$", "", text, flags=re.M)
-    library = name.parent in (LIB, PLUGINS) or name in (LOADER, LIB / "gbm/dri_gbm.so")
+    library = name.parent in (LIB, PLUGINS) or name in (*WEBGL, LOADER, LIB / "gbm/dri_gbm.so")
     if (not all(s in text for s in ("ELF32", "little endian", "hard-float ABI"))
             or not re.search(r"Machine:\s+ARM\b", text) or not re.search(r"Type:\s+DYN\b", text)
             or re.search(r"\((?:RPATH|RUNPATH|TEXTREL)\)|GNU_STACK.*RWE", text)
@@ -113,7 +115,7 @@ def verify(root):
     # independently so an unrelated module cannot supply a missing symbol.
     roots = (*FILES, Path("foreground/view"), Path("foreground/usr/bin/bwrap"), LOADER,
              *(HELPERS / n for n in CHILDREN), LIB / "libEGL.so.1", LIB / "libGLESv2.so.2",
-             LIB / "libgbm.so.1", LIB / "gbm/dri_gbm.so", LIB / "gio/modules/libgiognutls.so",
+             LIB / "libgbm.so.1", LIB / "gbm/dri_gbm.so", LIB / "gio/modules/libgiognutls.so", *WEBGL,
              *(PLUGINS / f"libgst{plugin}.so" for plugin in FILMS))
     objects = {}
     for entry in roots:

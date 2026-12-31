@@ -45,12 +45,15 @@ for name in "${files[@]}"; do
             # name, and webkit-vision.patch limits the levels of Dolby Vision profile 5.
             grep -aqF 'LUMO_MOVIE_ALSO' "$tmp/$name"
             grep -aqF 'dvh1.05.0[1-7]' "$tmp/$name"
+            # webkit-webgl.patch has no text of its own, but without WebGL it would change nothing.
+            grep -aqF 'WEBGL_lose_context' "$tmp/$name"
         else
             grep -aqF 'LUMO_WPE_EXTERNAL' "$tmp/$name"
         fi
         # webkit-network.patch has no text of its own. It is the first to need this function.
         if [[ $profile == platform ]]; then
-            llvm-nm -D --undefined-only "$tmp/$name" | grep -Eq ' soup_session_get_type(@|$)'
+            # Not grep -q: it leaves at the first hit, and pipefail then counts the broken pipe.
+            llvm-nm -D --undefined-only "$tmp/$name" | grep -E ' soup_session_get_type(@|$)' >/dev/null
         fi
         # A 32-bit armhf object can link against either glibc ABI. Check
         # the actual imports instead of relying only on the build flags.

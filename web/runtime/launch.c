@@ -3,6 +3,7 @@
 #include "ipc.h"
 #include <time.h>
 #include "films.h"
+#include "graphics.h"
 #include "service.h"
 #ifdef LUMO_MEDIA_TEST
 #include "../gpu/tests/gst/fixture.h"
@@ -83,7 +84,7 @@ static int start(int role, int online, int login) {
     if (getpid() != 2 || getppid() != 1 || getuid() != uid || geteuid() != uid || getgid() != uid ||
         getegid() != uid || getgroups(0, NULL) != 0 || prctl(PR_GET_SECCOMP) != 2 ||
         prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1 || wrong_net || !access("/system", F_OK) ||
-        !access("/data", F_OK) || !access("/dev/mem", F_OK) || !access("/dev/mali", F_OK) ||
+        !access("/data", F_OK) || !access("/dev/mem", F_OK) || (access(CHIP, F_OK) == 0) != graphics ||
         !access("/dev/binder", F_OK) || !access("/proc/3", F_OK) || !access("/out", F_OK) ||
         open("/usr/lib/write-test", O_RDWR | O_CREAT, 0600) >= 0) {
         fprintf(stderr, "Refuse unsafe root");
@@ -120,8 +121,9 @@ static int start(int role, int online, int login) {
                    "JSC_useJIT=false",
                    "WPE_PLATFORM=headless",
                    "EGL_PLATFORM=surfaceless",
-                   "LIBGL_ALWAYS_SOFTWARE=1",
-                   "GALLIUM_DRIVER=softpipe",
+                   // Mesa draws with the processor, or our library stands in for it, see graphics.h.
+                   graphics ? CHIP_LIBRARIES : "LIBGL_ALWAYS_SOFTWARE=1",
+                   graphics ? CHIP_DRIVER : "GALLIUM_DRIVER=softpipe",
                    "LP_NUM_THREADS=1",
                    "WEBKIT_SKIA_ENABLE_CPU_RENDERING=1",
                    "GST_REGISTRY=/tmp/reg.bin",
@@ -309,7 +311,7 @@ static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
         CHECK(dup2(profile, 3));
     for (int fd = role ? 5 : (profile >= 0 ? 4 : 3); fd < 1024; fd++)
         close(fd);
-    char *args[136] = {ROOT "/usr/lib/ld-linux-armhf.so.3",
+    char *args[160] = {ROOT "/usr/lib/ld-linux-armhf.so.3",
                        "--library-path",
                        ROOT MULTI,
                        ROOT "/usr/bin/bwrap",
@@ -396,6 +398,9 @@ static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
         args[k++] = MOVIE;
         args[k++] = MOVIE;
     }
+    if (tv_webgl && role == WEB)
+        for (int i = 0; i < GRAPHICS_BINDS; i++)
+            args[k++] = (char *)graphics_binds[i];
     if (!online)
         args[k++] = "--unshare-net";
     else {
@@ -453,6 +458,8 @@ static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
     args[k++] = "/init";
     if (online)
         args[k++] = *service ? "website" : "http";
+    else if (tv_webgl && role == WEB)
+        args[k++] = CHIP_ROLE;
     else
         args[k++] = !role && profile >= 0 ? "account" : (char *)labels[role];
     if (!role) {
@@ -677,6 +684,8 @@ int main(int argc, char **argv) {
             CHECK(mount(NULL, "data/foreground/app", NULL,
                         MS_BIND | MS_REMOUNT | MS_RDONLY | MS_NODEV | MS_NOSUID | MS_NOEXEC, NULL));
         }
+        if (tv_webgl && !graphics_prepare())
+            return 49;
         const char *devices[] = {"/dev/null", "/dev/zero", "/dev/urandom", "/dev/random"};
         for (int n = 0; n < 4; n++) {
             int fd = open(devices[n] + 1, O_CREAT | O_WRONLY | O_EXCL, 0600);
@@ -717,6 +726,10 @@ int main(int argc, char **argv) {
         memcpy(application, argv[2], strlen(argv[2]) + 1);
         partial = !strcmp(argv[3], "motion") ? 2 : !strcmp(argv[3], "regions");
         return start(UI, 0, !strcmp(argv[1], "account"));
+    }
+    if (argc == 2 && !strcmp(argv[1], CHIP_ROLE)) {
+        graphics = 1;
+        return start(WEB, 0, 0);
     }
     if (argc == 2)
         for (int role = 1; role < ROLES; role++)

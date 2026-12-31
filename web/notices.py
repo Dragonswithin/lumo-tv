@@ -22,10 +22,11 @@ def local_webkit(target):
         "for Debian's file-by-file license information and the archives below for upstream notices.\n"
         "The referenced common license texts are in common-licenses/.\n\n"
         "Run bash web/gpu/tests/wpe-build/build.sh --platform --fetch in private scratch.\n"
-        "Four patches are applied: Debian's debian/patches/find-gstreamer.patch for CMake detection,\n"
+        "Five patches are applied: Debian's debian/patches/find-gstreamer.patch for CMake detection,\n"
         "web/movie/webkit.patch, which hands films over compressed, web/movie/webkit-vision.patch,\n"
-        "which limits what the browser promises for Dolby Vision profile 5, and\n"
-        "web/gpu/tests/wpe-build/webkit-network.patch, which keeps the network process from locking up.\n"
+        "which limits what the browser promises for Dolby Vision profile 5,\n"
+        "web/gpu/tests/wpe-build/webkit-network.patch, which keeps the network process from locking up,\n"
+        "and webkit-webgl.patch beside it, which makes WebGL work on the graphics chip of the TV.\n"
         "Build inputs and output hashes are in the adjacent kit's wpe-* records.\n"
         "The two source archives and their SHA-256 hashes follow.\n" + "\n".join(archives) + "\n",
         encoding="ascii",

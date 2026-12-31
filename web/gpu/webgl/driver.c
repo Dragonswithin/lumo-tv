@@ -21,6 +21,7 @@
 #include <elf.h>
 #include <fcntl.h>
 #include <link.h>
+#include <pthread.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -31,7 +32,7 @@
 #define DT_RELRSZ 35
 #define DT_RELR 36
 #endif
-enum { PAGE = 4096, MOST_SEGMENTS = 16 };
+enum { PAGE = 4096, MOST_SEGMENTS = 16, MOST_PIECES = 1024 };
 
 static uint8_t *base;
 static const Elf32_Sym *symbols;
@@ -40,6 +41,10 @@ static const Elf32_Half *versions;
 static const Elf32_Verneed *needs;
 static const uint32_t *hashes;
 static void *window;
+// Any thread of the driver may map memory. Its offsets have 32 bits.
+static struct piece pieces[MOST_PIECES];
+static unsigned piece_count;
+static pthread_mutex_t pieces_lock = PTHREAD_MUTEX_INITIALIZER;
 
 static uint32_t down(uint32_t at) { return at & ~(uint32_t)(PAGE - 1); }
 static uint32_t up(uint32_t at) { return down(at + PAGE - 1); }
@@ -102,6 +107,37 @@ static void *look_up(void *library, const char *name) {
 }
 static int let_go(void *library) { return library == base ? 0 : dlclose(library); }
 
+// The driver maps the memory of its textures and surfaces with these two. Note which pieces there
+// are. The kernel gives every other call to the driver as before.
+static void *map_piece(void *wish, size_t bytes, int access, int flags, int file, long offset) {
+    void *start = mmap(wish, bytes, access, flags, file, offset);
+    if (start == MAP_FAILED || !(access & PROT_READ) || flags & MAP_ANONYMOUS)
+        return start;
+    pthread_mutex_lock(&pieces_lock);
+    if (piece_count < MOST_PIECES)
+        pieces[piece_count++] = (struct piece){start, bytes};
+    pthread_mutex_unlock(&pieces_lock);
+    return start;
+}
+static int unmap_piece(void *start, size_t bytes) {
+    pthread_mutex_lock(&pieces_lock);
+    for (unsigned i = 0; i < piece_count; i++)
+        if (pieces[i].start == start) {
+            pieces[i] = pieces[--piece_count];
+            break;
+        }
+    int answer = munmap(start, bytes);
+    pthread_mutex_unlock(&pieces_lock);
+    return answer;
+}
+unsigned driver_memory(struct piece *out, unsigned most) {
+    pthread_mutex_lock(&pieces_lock);
+    unsigned count = piece_count;
+    memcpy(out, pieces, (count < most ? count : most) * sizeof *out);
+    pthread_mutex_unlock(&pieces_lock);
+    return count;
+}
+
 static void *address(uint32_t number) {
     const Elf32_Sym *symbol = symbols + number;
     const char *name = strings + symbol->st_name;
@@ -117,6 +153,10 @@ static void *address(uint32_t number) {
         return look_up;
     if (!strcmp(name, "dlclose"))
         return let_go;
+    if (!strcmp(name, "mmap"))
+        return map_piece;
+    if (!strcmp(name, "munmap"))
+        return unmap_piece;
     const char *wanted = version(number);
     if (wanted)
         place = dlvsym(RTLD_DEFAULT, name, wanted);

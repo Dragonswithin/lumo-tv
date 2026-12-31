@@ -80,6 +80,9 @@ def stage_browser():
     put(selected.get(bundle.name, BASE / bundle), UI / bundle)
     for name in ("libGLESv2.so.2", "libEGL.so.1", "libgbm.so.1", "gbm/dri_gbm.so"):
         put(Path("mini") / LIB / name, UI / LIB / name)
+    if os.environ.get("LUMO_WEB_GPU") == "window":
+        for item in wpe.WEBGL:
+            put(Path("webgl") / item.name, ROOT / item)
     tls = LIB / "gio/modules/libgiognutls.so"
     put(BASE / tls, UI / tls)
     for name in wpe.FILMS:

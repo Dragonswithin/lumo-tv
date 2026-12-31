@@ -44,12 +44,14 @@ int main(void) {
 
     // A page for this TV may ask and point, and goes on at other hosts.
     const char *wrong[] = {NULL, "", "LUMO_TV=", "LUMO_TV=1024", "LUMO_TV=12800", "LUMO_TV=1280;a",
-                           "LUMO_TV=1280 \"a\"", "LUMO_TV=1280 a\n", "https://a.test/LUMO_TV=1280"};
+                           "LUMO_TV=1280 \"a\"", "LUMO_TV=1280 a\n", "https://a.test/LUMO_TV=1280",
+                           "LUMO_TV=1280,", "LUMO_TV=1280,webgl2", "LUMO_TV=1280 a,webgl"};
     for (size_t i = 0; i < sizeof wrong / sizeof *wrong; ++i)
-        assert(!tv_learn(wrong[i]) && !tv_width);
+        assert(!tv_learn(wrong[i]) && !tv_width && !tv_webgl);
     assert(!service_learn("https://tv.example.test/?a=1"));
     assert(tv_learn("LUMO_TV=1920") && tv_width == 1920 && !*tv_marks);
-    assert(tv_learn("LUMO_TV=1280 Maker TV(A/1.2-3 B/4_5)") && tv_width == 1280);
+    assert(tv_learn("LUMO_TV=1280,webgl Maker TV") && tv_webgl && !strcmp(tv_marks, " Maker TV"));
+    assert(tv_learn("LUMO_TV=1280 Maker TV(A/1.2-3 B/4_5)") && tv_width == 1280 && !tv_webgl);
     assert(!strcmp(tv_marks, " Maker TV(A/1.2-3 B/4_5)"));
     assert(service_learn("https://tv.example.test/?a=1&b=%2F#home"));
     assert(!service_learn("http://tv.example.test/") && !service_learn("https://a.test/\"b"));

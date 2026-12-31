@@ -367,6 +367,7 @@ the second. [`usb.rs`](src/usb.rs) has both, with the reasons in their exit stat
   **Remove sign-in**. Lumo's reset removes all of them, and updates leave them alone.
 - An app may store 64 MB, and 12 MB in one file. If it stores more, it closes and starts with an empty
   folder the next time, so the person has to sign in again.
+- It has WebGL if the list says so, see below.
 
 Hub shows such a service among the other streaming apps, as soon as the TV has `lumo-streaming` and an
 engine whose launcher knows `LUMO_WEB_TV`. With an older engine it stays hidden.
@@ -394,8 +395,25 @@ None of them has run on the TV yet.
 Not in the list are services that refuse, have ended or stop with an error here, and those with
 protected films, which need the TV's own browser.
 
-FilmRise, HappyKids, CoComelon, LEGO TV, Bally Sports, Fawesome, Fandor and RetroCrush need an engine
-with WebGL.
+FilmRise, HappyKids, CoComelon, LEGO TV, Bally Sports, Fawesome, Fandor and RetroCrush are drawn with
+[WebGL](#webgl). They stay hidden until the engine has it.
+
+### WebGL
+
+About 25 streaming apps draw their whole menu with WebGL and show nothing without it. 21 of them are
+in [the list](../streaming/apps). With `"webgl":true` there, and only then, the process of the page
+may use the TV's graphics chip:
+
+- [graphics.h](runtime/graphics.h) makes a second node for the chip that only this process sees and
+  may open. The TV's own node stays as it is.
+- WebKit finds [our libEGL and libGLESv2](gpu/webgl/front.c) in Mesa's place. They load the
+  driver that the owner supplied for the engine's `gpu` folder, so WebGL needs an engine with that
+  folder.
+- WebKit still draws the page with the processor. It reads each finished WebGL picture back, which
+  takes most of the time, see [the plan](../docs/web-engine-plan.md#webgl-for-the-streaming-apps).
+  Such an app should use the page size 1280 × 720.
+
+Every other page has no WebGL, no graphics chip and no new library in its process.
 
 ### Recreate the reviewed packages
 

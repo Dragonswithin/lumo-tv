@@ -10,25 +10,30 @@ cross-build scripts have no installer, device or guest entry point.
 [platform.sha256](platform.sha256) names the four files of the next Web
 Engine. The TV still has the ones before.
 
-| | On the TV since December 28, 2026 | Next |
+| | On the TV in engine `1f6ad788b166` | Next |
 | --- | --- | --- |
-| Library, WPE WebKit 2.54.6 | `339cff2b…` | `39709566…` |
+| Library, WPE WebKit 2.54.6 | `39709566…` | `c3ca808e…` |
 | Debian's `find-gstreamer.patch` | yes | yes |
 | [webkit.patch](../../../movie/webkit.patch), films | yes | yes |
-| [webkit-vision.patch](../../../movie/webkit-vision.patch), limit of Dolby Vision profile 5 | no | yes |
-| [webkit-network.patch](webkit-network.patch), start of the network process | no | yes |
+| [webkit-vision.patch](../../../movie/webkit-vision.patch), limit of Dolby Vision profile 5 | yes | yes |
+| [webkit-network.patch](webkit-network.patch), start of the network process | yes | yes |
+| WebGL with [webkit-webgl.patch](webkit-webgl.patch), which the viewer turns on [for some apps](../../../README.md#webgl) only | no | yes |
 | Drawing with the NEON instructions of the processor | yes | yes |
 
 [prepare.py](prepare.py) lists our patches in their order and pins each
-one. A patch says at its top what it does and why. The library on the TV
-already draws with NEON, so the next one gains nothing there.
+one. A patch says at its top what it does and why.
 
-**Built from an empty folder.** On December 30, 2026 the recipe with
-[webkit.patch](../../../movie/webkit.patch) alone gave the four files on
-the TV byte for byte, with Clang and LLD 23.1.7. The next library came
-from the same recipe with all three patches. Its two programs and the injected
-bundle are the same bytes as on the TV. Each build took about ten minutes
-with eight jobs.
+**Built from an empty folder.** On December 31, 2026 the recipe gave the four
+files of the next engine byte for byte, with Clang and LLD 23.1.7. The two
+programs and the injected bundle are the same bytes as on the TV. WebGL makes
+the library 4.3 MB larger, 63.2 MB. A whole build takes about 13 minutes with
+eight jobs beside other work.
+
+**What WebGL needed.** Mesa on a computer ran WebGL with the first library of
+this kind. The TV's own driver, in the emulator, didn't. It has no `highp` in
+pixel programs and no contexts without a surface, and WebKit gave up on both.
+webkit-webgl.patch deals with them. Try a change to WebGL with the driver in
+the emulator too.
 
 **One build for two browsers.** Lumo's desktop browser uses the same
 library build. Each has its own copy, and neither needs the other. The
@@ -99,7 +104,7 @@ build uses up to ten jobs with a load limit of 27. The platform
 comparison uses up to eight jobs. CMake selects the 2.0 API, WPEPlatform
 headless display, GStreamer and the existing bubblewrap paths. The test
 viewer retains its runtime limits on JIT and graphics. The build omits
-Wayland and DRM display backends, WebGL, speech synthesis, the sample browser,
+Wayland and DRM display backends, speech synthesis, the sample browser,
 WebDriver, documentation and introspection.
 
 The first host build retained all 70 WPE, WebKit and JavaScriptCore
