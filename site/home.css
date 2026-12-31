@@ -24,7 +24,7 @@ nav { gap: clamp(.9rem, 3vw, 2rem); font-size: .98rem; font-weight: 600; }
 nav a { color: var(--fg); }
 a { text-underline-offset: .2em; }
 a:focus-visible { outline: 3px solid var(--accent); outline-offset: 5px; }
-nav a, .links a, .notes a { text-decoration: none; }
+nav a, .links a, .feature a { text-decoration: none; }
 a:hover { text-decoration: underline; }
 .intro { margin: clamp(1.5rem, 4.5vw, 3.5rem) 0 2.25rem; }
 .label { color: var(--accent); font-weight: 700; font-size: .8rem; text-transform: uppercase; letter-spacing: .13em; }
@@ -38,10 +38,16 @@ h1 { font-size: clamp(2.35rem, 7.3vw, 5.2rem); letter-spacing: -.055em; }
 figure { margin: 0; }
 figure img { display: block; width: 100%; height: auto; border-radius: 1.25rem; border: 1px solid var(--line); }
 figcaption { margin-top: .75rem; font-size: .93rem; color: var(--muted); }
-.notes { display: grid; grid-template-columns: 1fr 1fr; gap: 4rem; margin: 3.5rem 0; }
-h2 { font-size: 1.45rem; line-height: 1.3; letter-spacing: -.025em; margin-top: 0; }
-.notes p, .status p { margin: .7rem 0; }
-.notes a, .status a { font-weight: 600; }
+.feature { display: grid; grid-template-columns: 2fr 3fr; gap: 3rem; align-items: center; margin: 4.5rem 0; }
+.feature > div { min-width: 0; }
+.shots { display: grid; gap: 1.25rem; }
+.state, .note { color: var(--muted); font-size: .95rem; }
+.lists { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem 3rem; }
+.today { margin: 4rem 0 3.5rem; }
+h2 { font-size: 1.6rem; line-height: 1.3; letter-spacing: -.025em; margin-top: 0; }
+h3 { font-size: 1.05rem; margin: 1.2rem 0 .4rem; }
+.feature p, .status p { margin: .7rem 0; }
+.feature > div > a, .today p a, .status a { font-weight: 600; }
 .status { padding: 1.5rem 1.75rem; }
 footer { margin-bottom: 3rem; }
 @media (max-width: 43rem) {
@@ -50,7 +56,8 @@ footer { margin-bottom: 3rem; }
   nav { font-size: .9rem; flex-wrap: wrap; }
   .brand img { width: 9rem; }
   .links { font-size: .95rem; }
-  .notes { grid-template-columns: 1fr; gap: 2rem; margin: 2.5rem 0; }
+  .feature { grid-template-columns: 1fr; gap: 1.25rem; margin: 3rem 0; }
+  .lists { grid-template-columns: 1fr; gap: 0; }
   .status { padding: 1.1rem; }
   figure img { border-radius: .75rem; }
 }

@@ -83,7 +83,7 @@ it. If Hub cannot open, show the input chooser. Preserve the owner's Home
 destination in Lumo Remote. Phone Control and Home Assistant report
 **Lumo Hub** throughout a visit and can identify the foreground app separately.
 
-The [first page](lumo-hub.png) puts Lumo Player first when enabled,
+The [first page](../site/lumo-hub.png) puts Lumo Player first when enabled,
 then installed apps, App Store and Inputs. Left and Right scroll through
 the cards. Down reaches Settings and Up returns to the same card.
 **Settings → Favorites** changes the order on one page. Manage apps, TV

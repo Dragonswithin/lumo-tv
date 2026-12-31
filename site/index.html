@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lumo TV · Open-source apps for the VIZIO M60-D1</title>
-  <meta name="description" content="Lumo TV is developing open-source apps for already rooted VIZIO M60-D1 TVs. Keep the stock firmware and locked bootloader. Installation by USB or SSH is planned.">
+  <title>Lumo TV · An open-source system for the VIZIO M60-D1</title>
+  <meta name="description" content="Lumo TV is a free, open-source system for the VIZIO M60-D1: menu, inputs, picture, sound, apps and phone control. In development, with no installer yet.">
   <link rel="canonical" href="https://lumotv.org/">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/home.css">
@@ -24,48 +24,119 @@
 <main>
   <section class="intro">
     <p class="label">VIZIO M60-D1 &nbsp; / &nbsp; In development</p>
-    <h1>Meet Lumo Home</h1>
-    <p class="lead">Five HDMI inputs, local apps and one remote. Lumo TV replaces
-      SmartCast apps while keeping the firmware already on your TV.</p>
-    <p class="requirement"><strong>Existing root access required.</strong> USB and SSH
-      installation are planned. No TV installer is available yet.</p>
+    <h1>A new system for one TV</h1>
+    <p class="lead">Lumo TV takes the place of the programs that the VIZIO M60-D1
+      came with: menu, inputs, picture, sound, apps and remote control. It is free,
+      open source and needs no account.</p>
+    <p class="requirement"><strong>No installer is available yet.</strong> Lumo runs
+      on the project’s own TV. Any other M60-D1 will need existing root access.</p>
     <div class="links">
-      <a class="primary" href="#installation">Installation plans</a>
-      <a href="https://github.com/Dragonswithin/lumo-tv/blob/main/docs/changes/home.md">See test results <span aria-hidden="true">→</span></a>
+      <a class="primary" href="#today">What works today</a>
+      <a href="https://github.com/Dragonswithin/lumo-tv">Source on GitHub <span aria-hidden="true">→</span></a>
     </div>
   </section>
   <figure>
-    <a href="/lumo-home.png" aria-label="Open a full-size image of Lumo Home">
-      <img src="/lumo-home.png" width="1920" height="1080" fetchpriority="high"
-           alt="Lumo Home with HDMI-1 selected, five HDMI inputs, Signal info and Remote guide.">
-    </a>
-    <figcaption>Lumo Home on emulated ARM hardware &nbsp;·&nbsp; HDMI-1 with no signal</figcaption>
+    <a href="/lumo-hub.png"><img src="/lumo-hub.png" width="1920" height="1080" fetchpriority="high"
+      alt="Lumo Hub with cards for Lumo Player, Scoreboard, App Store and Inputs, and a Settings button."></a>
+    <figcaption>Lumo Hub, the first screen: apps, inputs and settings</figcaption>
   </figure>
-  <section class="notes">
+
+  <section class="feature">
     <div>
-      <h2>One remote for every screen</h2>
-      <p>Use Lumo Remote’s arrows and OK to open Signal info or Remote guide.
-        Back returns to the same tile. Exit takes you back to the input.
-        Every primary screen uses the controls already in Lumo Remote.</p>
-      <a href="/remote/">Get Lumo Remote for Android <span aria-hidden="true">→</span></a>
+      <h2>Your films, music and photos</h2>
+      <p>Lumo Player opens libraries from your own Jellyfin, Immich or Navidrome
+        server, or from a USB drive. Films from Jellyfin go on where you stopped.</p>
+      <p class="state">Jellyfin and Immich have run on the TV. Navidrome and files from USB
+        have only run in the lab so far.</p>
+      <a href="https://github.com/Dragonswithin/lumo-tv/blob/main/docs/lumo-player.md">More about Lumo Player <span aria-hidden="true">→</span></a>
     </div>
-    <div>
-      <h2>Inside the emulator</h2>
-      <p>With the original API manager replaced, Lumo switched from HDMI-1
-        to HDMI-5 and back through the TV platform. The 1080p120 test picture
-        returned after switching back and again after closing Settings.</p>
-      <a href="https://github.com/Dragonswithin/lumo-tv/blob/main/docs/roadmap.md">Follow the rewrite <span aria-hidden="true">→</span></a>
+    <div class="shots">
+      <figure>
+    <a href="/player-films.png"><img src="/player-films.png" width="1920" height="1080" loading="lazy"
+      alt="A row of film posters. The first film is selected, with its year and length below."></a>
+  </figure>
+      <figure>
+    <a href="/player-music.png"><img src="/player-music.png" width="1920" height="1080" loading="lazy"
+      alt="A song with its cover, a bar at 1:24 of 3:41 and the next title."></a>
+  </figure>
     </div>
   </section>
+
+  <section class="feature">
+    <div>
+      <h2>Your phone is the remote</h2>
+      <p>Lumo Remote for Android has the keys and a touchpad. It works over
+        Wi-Fi, and over Bluetooth when there is no network. The menu shows
+        who may control the TV.</p>
+      <p class="state">Both ways have run on the TV.</p>
+      <a href="/remote/">Get Lumo Remote <span aria-hidden="true">→</span></a>
+    </div>
+    <figure>
+    <a href="/menu-phones.png"><img src="/menu-phones.png" width="1920" height="1080" loading="lazy"
+      alt="The page Phones over a picture: Add a Phone, three paired devices, and switches for AI assistants, control without Wi-Fi and phone control."></a>
+  </figure>
+  </section>
+
+  <section class="feature">
+    <div>
+      <h2>A small desktop</h2>
+      <p>Files, a text editor and a terminal for a keyboard and a mouse. The TV
+        draws it by itself, and it pauses when you leave it.</p>
+      <p class="state"><strong>Simulated only.</strong> The desktop has not run on a real TV yet.</p>
+      <a href="https://github.com/Dragonswithin/lumo-tv/blob/main/docs/desktop.md">More about Lumo Desktop <span aria-hidden="true">→</span></a>
+    </div>
+    <figure>
+    <a href="/emulator/desktop.png"><img src="/emulator/desktop.png" width="1920" height="1080" loading="lazy"
+      alt="A desktop with a file window, a text editor, icons and an open start menu."></a>
+  </figure>
+  </section>
+  <p class="note">The pictures come from Lumo’s own programs, running on a computer. The
+    names, films, songs and devices in them are made up.</p>
+
+  <section class="today" id="today">
+    <h2>What works today</h2>
+    <div class="lists">
+      <div>
+        <h3>On the project’s TV</h3>
+        <ul>
+          <li>Picture and sound from HDMI in 4K, and at 1080p 120 Hz with low latency</li>
+          <li>Menu, standby, network, the small remote and the buttons on the TV</li>
+          <li>Lumo Hub, and Lumo Player with Jellyfin and Immich</li>
+          <li>Chromecast, with Google’s own receiver</li>
+          <li>Lumo Remote over Wi-Fi and Bluetooth</li>
+          <li>A Bluetooth mouse</li>
+          <li>Web apps, without video and sound</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Only simulated so far</h3>
+        <ul>
+          <li>Lumo Desktop</li>
+          <li>Navidrome, and opening files from a USB drive</li>
+          <li>Bluetooth keyboards and controllers</li>
+          <li>Home Assistant</li>
+        </ul>
+        <h3>Still open</h3>
+        <ul>
+          <li>An installer for other owners</li>
+          <li>Netflix, Disney+ and other subscriptions</li>
+          <li>Some video formats</li>
+          <li>A security review</li>
+        </ul>
+      </div>
+    </div>
+    <p><a href="https://github.com/Dragonswithin/lumo-tv/blob/main/README.md">The full list, with evidence</a> &nbsp;·&nbsp;
+      <a href="https://github.com/Dragonswithin/lumo-tv/blob/main/docs/roadmap.md">Roadmap</a> &nbsp;·&nbsp;
+      <a href="/emulator/">The emulator</a></p>
+  </section>
+
   <section class="status" id="installation">
-    <h2>Installation plans</h2>
-    <p>Use a USB drive or an existing SSH connection to bring the same Lumo
-      package to a running M60-D1. The TV keeps its stock firmware, drivers
-      and locked bootloader. Each app change will have a rollback plan.</p>
-    <p><strong>The TV must already be rooted.</strong> Lumo TV does not provide
-      rooting tools, rooting support or device recovery. The installer is still
-      in development.</p>
-    <a href="https://github.com/Dragonswithin/lumo-tv/blob/main/docs/install.md">Read the requirements and rollback plan</a>
+    <h2>Before you ask about installing</h2>
+    <p><strong>The TV must already be rooted.</strong> Lumo TV provides no rooting
+      instructions, tools or support, and no recovery of a broken TV.</p>
+    <p>Lumo is made for the M60-D1 only. The locked start of the TV, its Linux
+      kernel, the drivers and the firmware of the chips stay as they are.</p>
+    <a href="https://github.com/Dragonswithin/lumo-tv/blob/main/docs/install.md">Read what an installation will need</a>
   </section>
   <footer>Lumo TV is an independent project. VIZIO and SmartCast are
     trademarks of their respective owners. VIZIO does not make, endorse

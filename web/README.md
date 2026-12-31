@@ -41,7 +41,7 @@ The [platform comparison](../docs/changes/web-platforms.md) covers
 the built-in WebKit video route, its current limitations and separate
 picture and control layers.
 
-![Hub's Apps page with the local store and both online trials](../docs/lumo-web.png)
+![Hub's first page with a card for each of two web apps](../docs/lumo-web.png)
 
 ## Find an app
 

@@ -226,7 +226,7 @@ The output contains no code or device details.
   cover fractional refresh rates, missing fields, duplicate readings
   and a different source selected before the reply. The Android and
   virtual phone fixtures use this reader for their synthetic signal.
-  On HDMI-1, Home → Down → OK opens [Signal info](../site/lumo-signal.png).
+  On HDMI-1, Home → Down → OK opens [Signal info](../docs/lumo-signal.png).
   The test changes the mode from 1080p at 120 Hz to 4K at 59.94 Hz,
   drops the timing, stops video and disconnects the input reader.
   Back and Exit still work after the last observation is lost.

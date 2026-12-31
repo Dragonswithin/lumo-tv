@@ -24,7 +24,7 @@ controller or infrared handset is required to operate Home.
 
 ## First pairing
 
-![First pairing screen with Wi-Fi and Bluetooth options](../site/lumo-setup.png)
+![First pairing screen of the earlier Lumo Home, with Wi-Fi and Bluetooth](lumo-setup.png)
 
 The [Home setup screen](../home/src/setup.rs) runs in the offline phone
 test. The owner uses either rear Volume button to move and Input to

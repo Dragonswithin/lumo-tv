@@ -14,7 +14,7 @@ The speaker and optical measurements there use a private virtual TV.
 The [decoder and sound checks](playback-prerequisites.md) describe the
 remaining work before ordinary apps can play media.
 
-![Apps page in the isolated ARM guest with the local store, Web Engine, Immich Lite and Litefin](../lumo-web.png)
+![Web apps as cards on Hub's first page, as drawn on December 30, 2026](../lumo-web.png)
 
 ## Reference TV
 

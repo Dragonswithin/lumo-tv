@@ -1,97 +1,126 @@
 # Lumo TV
 
-**Lumo TV is an open-source TV system written in Rust for the M60-D1.**
-Its [base](base/README.md) provides the picture, sound, menus, inputs
-and remote control. The reference TV runs [Lumo as its only system](docs/alone.md).
-The [locked startup components](docs/board.md#never-change), drivers and
-chip firmware stay in place.
+**Lumo TV is a free, open-source system for one television, the VIZIO M60-D1.**
+It takes the place of the programs that the TV came with: the menu, the
+inputs, picture and sound settings, the remote control and the apps. It is
+written in Rust, runs on the TV alone and needs no account.
 
-**In development.** The reference TV runs the base with optional
-[Lumo Hub](hub/README.md), [Lumo Player](docs/lumo-player.md) and
-[Lumo Web Engine](web/README.md).
-No public installer is available yet. Other models and versions are
-unverified.
+The part that starts the TV is [locked and stays as it is](docs/board.md#never-change),
+with its Linux kernel, the drivers and the firmware of the chips. Everything
+after that is Lumo.
 
-[Lumo as the only system](docs/alone.md) · [Hub tests](docs/changes/hub.md) ·
-[Roadmap](docs/roadmap.md) · [Lumo Remote for Android](https://lumotv.org/remote/)
+> **In development.** Lumo is the only system on one TV, the reference TV of
+> this project. There is no installer and no download yet. The TV must
+> [already have root access](#installation). Other models are untested.
 
-![Lumo Hub showing Lumo Player, Scoreboard, App Store, Inputs and the Settings button.](docs/lumo-hub.png)
+![Lumo Hub with cards for Lumo Player, Scoreboard, App Store and Inputs, and a Settings button](site/lumo-hub.png)
 
-Choose **Lumo Hub** in Inputs. The [first page](hub/README.md#the-first-screen)
-opens [Lumo Player](docs/lumo-player.md), installed apps, App Store and
-Inputs. Left and Right select a card. Press OK to open it or Down for
-Settings. **Settings → Favorites** changes the card order. The picture
-above comes from the [TV renderer](hub/examples/review.rs) with a sample
-Scoreboard installation.
+[Website](https://lumotv.org/) · [Lumo Remote for Android](https://lumotv.org/remote/) ·
+[What is on the TV now](docs/handoff.md) · [Roadmap](docs/roadmap.md) · [Open issues](docs/issues.md)
 
-Closing an app returns to its card. To switch to HDMI, select an input.
-Home in Lumo Remote can keep its own destination.
+## What it does today
+
+"On the TV" means seen or measured on the reference TV. "Simulated" means that
+it has only run in an emulated TV or in a lab on a computer. That says little
+about the real screen, sound and radios.
+
+| Part | What it does | State |
+| --- | --- | --- |
+| [Base](base/README.md) | Picture, sound, the HDMI inputs, the menu, standby, network, the small remote and the buttons on the TV. The only part that is required. | On the TV. HDMI-1 and HDMI-5 were right in 4K, and HDMI-5 runs at 1080p 120 Hz with low latency. The other three inputs can be selected but had nothing connected. |
+| [Lumo Hub](hub/README.md) | The first screen: apps, inputs and settings as cards, with a small App Store that works offline. | On the TV |
+| [Lumo Player](docs/lumo-player.md) | Films, shows, music, audiobooks and photos from your own servers or a USB drive. | See [below](#lumo-player) |
+| [Chromecast](docs/alone.md#chromecast) | Google's own receiver as one more input. It isn't part of Lumo, so the owner brings it. | On the TV. The owner has seen films up to 4K at 60 with HDR10 and YouTube up to 1440p at 60. [Some films still show faults.](docs/issues.md#confirmed-failures-and-repairs) |
+| [Phones](docs/phone-api.md) | [Lumo Remote](https://lumotv.org/remote/) for Android has the keys of a remote and a touchpad. It also works [without Wi-Fi](docs/roadmap.md#bluetooth), over Bluetooth. | On the TV, over Wi-Fi and over Bluetooth |
+| [Home Assistant](docs/roadmap.md#home-assistant) | Its built-in VIZIO integration finds and controls the TV. | Simulated |
+| [Bluetooth accessories](docs/bluetooth.md) | Keyboards, mice and controllers. | A test mouse worked on the TV. Keyboards and controllers: simulated |
+| [Web Engine](web/README.md) | Opens installed web apps in a browser without tabs, based on WPE WebKit. | On the TV, without video and sound |
+| [Lumo Desktop](docs/desktop.md) | A small computer desktop for a keyboard and a mouse. | Simulated |
+
+Everything except the base is an extra that you can turn off or remove.
+
+### Lumo Player
+
+![The first page of a Jellyfin library: Continue Watching, Next Episodes and Recently Added above Films, Shows, Music and Books](site/player-home.png)
+
+| | |
+| --- | --- |
+| ![A row of film posters, the first one selected](site/player-films.png) | ![A film with Resume, Play from Beginning, Sound, Subtitles and Mark as Watched](site/player-film.png) |
+| ![A song with its cover, a bar at 1:24 of 3:41 and the next title](site/player-music.png) | ![Six photos in a folder of a USB drive](site/player-usb-photos.png) |
+
+| Source | State |
+| --- | --- |
+| Jellyfin | On the TV: libraries, shows, albums and a film to its end. The listening test for music is still open. |
+| Immich | On the TV: albums, photos on the whole screen and a short video. Player [still refuses many home videos](docs/changes/player-install.md#checking-thirty-home-videos). |
+| Navidrome and other Subsonic servers | Simulated |
+| USB drive | The TV recognized a drive and let it go again. Opening files from it: simulated |
+
+### The menu
+
+| | | |
+| --- | --- | --- |
+| ![System with Network, Phones, Keyboards & Controllers, Apps, Time & Language, Power and About This TV](site/menu-system.png) | ![Phones with Add a Phone, three paired devices and the switches for AI assistants and control without Wi-Fi](site/menu-phones.png) | ![Keyboards & Controllers with Bluetooth on, a keyboard, a mouse and a controller](site/menu-bluetooth.png) |
+
+### Lumo Desktop, simulated so far
+
+![A desktop with a file window, a text editor, icons and an open start menu](site/emulator/desktop.png)
+
+Files, a text editor, a picture viewer and a terminal, drawn by the TV itself.
+It opens from a card in Hub and pauses when you leave it. It has run in the
+simulated TV only.
+
+The pictures come from Lumo's own programs on a computer. The names, films,
+songs, photos and devices in them are made up.
+
+## New on December 29 and 30, 2026
+
+- **HDMI-5** waits up to 60 seconds for a computer to start and answers it while
+  the TV shows something else. It is on the TV, but
+  [nobody has seen it help there yet](docs/handoff.md).
+- **Films filmed upright** are turned by the graphics chip. On the TV, not yet
+  looked at there.
+- **The menu** has everything about phones on one page and fewer rows under System.
+- **Updates** [confirm themselves](docs/alone.md#an-update-from-the-menu) after ten
+  minutes of use. If the TV restarts before that, the version before comes back.
+- **Large music libraries** [open by letter](docs/lumo-player.md#large-music-libraries).
+  Tried with 12,001 albums on a computer.
+- **The first pairing of a phone over Bluetooth**, with a code under **Add a
+  Phone**, worked once on the TV with the owner's phone. It is **off in public
+  builds**. In those a phone pairs over the network with a number.
+
+## Still open
+
+- **An installer** for other owners.
+- **Netflix, Disney+ and other subscriptions.** No playback has been verified, and
+  a public release waits for it.
+- **Some videos.** The TV's decoder gives no picture for H.264 above 1088 rows,
+  for example. The [issue list](docs/issues.md) has the details.
+- **The menu during a film** isn't yet as smooth as it should be.
+- **Bluetooth headphones and speakers.**
+- **A security review.** It comes at the end. The kernel is Linux 3.10 from 2013
+  and belongs to the locked part.
 
 ## Installation
 
-**Your TV must already have root access.** Lumo TV will not provide
-rooting instructions, tools or support.
+**Your TV must already have root access.** Lumo TV provides no rooting
+instructions, tools, links or support, and no recovery of a broken TV.
 
-A [clean installation](docs/alone.md) has one Lumo release after setup
-and no second system or backup on the TV. USB restore mode can replace
-the Lumo release while its starter still works. It cannot repair the starter
-or the hardware.
+There is nothing to install yet. [Lumo as the only system](docs/alone.md)
+describes how it runs on the reference TV and [the plan for others](docs/install.md)
+what an installation will ask for. A USB drive can bring back a Lumo release
+as long as the TV's starter still works. It can't repair the starter or the hardware.
 
-The [earlier trial arrangement](base/README.md#beside-the-original)
-kept the previous system during testing. Its switch back applies only
-to TVs that still have that system.
+## For developers
 
-## What works in the emulator
+- [What may change](docs/board.md) and the [change records](docs/changes/README.md),
+  with the evidence for each result
+- [Building and testing the base](base/README.md) and [Hub](hub/README.md#development-checks)
+- [Emulator](https://github.com/Dragonswithin/lumo-tv-emulator), a development tool.
+  Lumo itself is only for the TV.
+- [Early trials](docs/early-trials.md) beside the original system, and
+  [how to repeat them](docs/reproduce.md)
 
-| Change | Why | Result |
-| --- | --- | --- |
-| [The base](base/README.md) | Run the TV independently on its existing hardware. | With an empty system partition, Lumo provides picture, sound, inputs, a menu, standby, network and phone control. |
-| [Lumo Hub](docs/changes/hub.md) | Make apps, devices and local tools accessible even when Home on the phone opens another input. | The optional source installs and runs local apps. Exit goes to the first page. Home Assistant Core discovered and selected Hub in the lab. |
-| [Web Engine](docs/changes/web.md) | Open installed web apps from their cards. | The ARM guest browsed an isolated Jellyfin library. With its browser origin allowed by a test proxy, Immich Lite opened a photo full-screen. Video and audio are disabled. |
+The project distributes no vendor firmware, private dumps or recovery media.
 
-## Earlier compatibility tests
-
-These trials established what the remote and connected devices expect.
-The programs used in the trials are separate from the installed base.
-
-| Change | Why | Result |
-| --- | --- | --- |
-| [Earlier Lumo Home](docs/changes/home.md) | Reach every screen with the phone alone. | Eight existing buttons cover all five HDMI tiles, Signal info and Remote guide. Back restores focus and Exit returns to the input. |
-| [Input manager](docs/changes/home.md#direct-hdmi-switching) | Confirm the selected source even when there is no video. | Lumo switched the guest from HDMI-1 to HDMI-5 and back through the TV platform. The banner and fresh input list agreed both ways. |
-| [App switching](docs/changes/home.md#switching-between-local-apps) | Keep the remote from showing the previous app as active. | Remote guide switched to Signal info without a second source command. Each page needed its own display confirmation. Back cleared the active app. |
-| [Signal info](docs/changes/home.md#disconnect-and-reconnect-on-hdmi-1) | Avoid displaying the last video mode after a cable disconnects. | With the page open, unplugging the virtual HDMI-1 source cleared its timing. Reconnecting restored 1080p120 SDR and the test picture. |
-| [API manager](docs/changes/home.md#stock-firmware-guest) | Replace a complete application while retaining the existing controls. | With the original manager absent, the replacement handled navigation and health checks. Settings worked after Home closed. |
-| [Settings, keys and apps from the phone](docs/phone-api.md) | A phone does much more than navigate. | All 271 settings read the same as with the original manager, and changing 133 of them had the same result. Keys, power and streaming apps answer the same way too. Each deliberate difference is listed. |
-| [One manager](home/service/README.md) | The TV has one program for phones, pairing and the Home key. Several lab programs could not take its place. | One small program did all of it in the guest without the original. A phone that was paired before Lumo stayed paired, and a new one paired with the PIN on the screen. |
-| [Lumo Remote](docs/remote.md#lumo-home-control-contract) | Keep the existing handset API. | Both tested Android releases passed the request and response checks. |
-| [Volume and mute](docs/changes/home.md#volume-in-the-stock-guest) | These keys got stuck in the TV's browser as soon as the original manager was absent. | Lumo's manager gets the keys back. All 13 controls match the original manager in the guest, from the infrared remote and from the phone. |
-| [Audio meter](docs/changes/home.md#reading-the-audio-meter) | Keep mute and speaker mode distinct. | Both Android clients read a muted level of 80 with speakers set to Auto on a synthetic TV. |
-| [First setup](docs/bluetooth.md#first-pairing) | Pair the first phone without an infrared handset. | The virtual rear Volume buttons moved between Wi-Fi and Bluetooth. Input selected the displayed option. A change of connection cleared the pending code. |
-| [Bluetooth](docs/bluetooth.md) | Keep primary control on the phone and let apps use accessories. | A virtual phone paired and reconnected alongside a keyboard, mouse and Xbox-style gamepad. Physical radio support remains unverified. |
-| [Rollback](docs/install.md#usb-delivery-in-the-running-guest) | Undo an app change even if Home cannot start or freezes. | The running guest read a signed manager from virtual USB, ran Home and restored the original manager in one boot. All twelve separate Home package restorations passed across FAT32 and isolated SSH. |
-
-## Earlier improvements on one M60-D1
-
-These measurements predate the clean installation.
-
-| Change | Why | Measured result |
-| --- | --- | --- |
-| [Settings](docs/changes/settings.md) | Remove the wait for five slide positions. | Settings appeared at full width on all three recorded openings. Exit and Back restored HDMI-5. |
-| [Storage](docs/changes/storage.md) | Avoid starting a sleep process every five seconds. | Four new sleep processes fell to zero over matched 15-second samples. Storage stayed running. |
-
-## Development and evidence
-
-Start with [Hub tests](hub/README.md#development-checks) on the base or
-[Home tests](home/README.md) for the earlier app and phone checks.
-The [reproduction guide](docs/reproduce.md) covers the earlier changes
-and the [change records](docs/changes/README.md) explain each result.
-The [limits](docs/board.md), [service inventory](docs/apps.md)
-and [handoff](docs/handoff.md) track dependencies, evidence and open work.
-
-The [emulator](https://github.com/Dragonswithin/lumo-tv-emulator) is a
-development tool. The project distributes no vendor firmware, private
-dumps or recovery media. Earlier model-specific experiments are
-independent of the planned installer.
-
-Lumo TV is an independent project. Original code, documentation and
-artwork use [GPL-2.0-or-later](LICENSE). See [attribution](NOTICE.md).
+Lumo TV is an independent project. VIZIO doesn't make, endorse or support it.
+Original code, documentation and artwork use [GPL-2.0-or-later](LICENSE).
+See [attribution](NOTICE.md).

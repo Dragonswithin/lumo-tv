@@ -22,9 +22,9 @@ use another one. Go down to **Settings** to manage sign-ins. **USB Drive**
 opens without signing in.
 
 With Network on, press **Right** three times from Jellyfin to reach
-**USB Drive**. The earlier sample below predates the Navidrome setup card.
+**USB Drive**.
 
-![Source picker with USB Drive selected](player-sources.png)
+![Source picker with Jellyfin, Immich, Navidrome and USB Drive. Immich is selected](player-sources.png)
 
 | Source | What opens |
 | --- | --- |
@@ -124,7 +124,7 @@ includes songs from every page of this folder. Open a subfolder
 to play its songs separately. In All Files, the icons distinguish
 folders, music, pictures and videos even before a picture loads.
 
-![Play and Shuffle above two songs and a separate Extras folder](player-usb-album.png)
+![Play and Shuffle above four songs in a folder](player-usb-album.png)
 
 M4A needs a single supported AAC track. Apple Lossless and protected purchases
 are unsupported. A file extension alone cannot identify a codec.

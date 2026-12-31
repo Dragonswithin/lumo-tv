@@ -7,7 +7,7 @@ stock guest. It still worked after the original API manager was removed
 from that guest. The physical TV retains its original manager. No Lumo
 Home installer is available.
 
-![Lumo Home, HDMI-1 with no signal](../../site/lumo-home.png)
+![Lumo Home, HDMI-1 with no signal](../lumo-home.png)
 
 The image is the ARM program's first Home frame in the HDMI-1 test.
 The reference and ARM buffers matched before encoding the PNG. The
@@ -249,7 +249,7 @@ emulated ARM. The existing Android reader interpreted the synthetic
 interlacing, missing video and a change of input during the read have
 separate Rust tests. These checks use synthetic timing fields.
 
-The [Signal info page](../../site/lumo-signal.png) and phone now use
+The [Signal info page](../lumo-signal.png) and phone now use
 the same validated observation. On HDMI-1, Home → Down → OK showed
 1080p at 120 Hz in SDR. Changing the source format drew 4K UHD at
 59.94 Hz in HDR10. A repeat produced no extra frame. Removing the

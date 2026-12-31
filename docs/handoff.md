@@ -767,8 +767,8 @@ Closing an app returns to its card. Home on a phone is independently
 assignable. Choose an input explicitly to leave Hub.
 
 The [host review](../hub/examples/review.rs) walks actual Hub pages with
-synthetic inputs and no media account. Its last frame supplies the
-[project screenshot](lumo-hub.png). Check a new build on the guest and
+synthetic inputs and no media account. Its last frame is the page in the
+[project screenshot](../site/lumo-hub.png). Check a new build on the guest and
 TV separately. The [app timer](../hub/README.md#automatic-power-off)
 allows a clock or frame to stay on only while displayed.
 
