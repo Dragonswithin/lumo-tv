@@ -119,6 +119,15 @@ case ${DESKTOP_ACTION:-keep} in
         fi ;;
 esac
 
+# The launcher of the streaming apps can go with every kind of update, too. tools/streaming.sh builds
+# it. An installed one stays as it is. Its folder on the TV is in no release.
+if [[ -n ${STREAMING_PROGRAM:-} ]]; then
+    [[ -f $STREAMING_PROGRAM && -s $STREAMING_PROGRAM && ! -L $STREAMING_PROGRAM ]] ||
+        stop 'Expected a fresh program for the streaming apps.'
+    mkdir -p "$files/additions"
+    install -m 755 -- "$STREAMING_PROGRAM" "$files/additions/lumo-streaming"
+fi
+
 # The optional program and its notice always travel together. A combined
 # update preserves every other addition, including the installed Player.
 if [[ $mode == --bluetooth || $mode == --base-hub-network || $mode == --base-phone-network || $mode == --base-phone-updater ]]; then

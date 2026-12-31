@@ -1,6 +1,20 @@
 # Lumo TV handoff
 ## December 30 closeout
 
+**Ready, not installed** `b3b4855222ae` for `c7db3b347bfb`, with the new Web Engine `1f6ad788b166`. Built from `f9a02515`. Only for the reference TV,
+because it has Add a Phone. New since `c7db3b347bfb`:
+
+- Prime Video and Tubi open from Hub in the TV's own browser, which Lumo closes in. For this the TV also needs two things that no
+  release has: the folder `streaming` beside the package as `/data/lumo-extras/streaming`, and the parts of the original that are gone from
+  the TV, through `lumo-start parts` with the file of `tools/streaming_parts.py`. Without the browser and its libraries, Hub shows no such app.
+- The Web Engine can open the website of a web app, and `lumo-net` keeps such a website and the streaming browser away from the home network.
+
+Base, Phone Control, `lumo-start`, `lumo-net`, `lumo-web` and the program of Lumo Desktop changed, and `lumo-streaming` is new. Everything else is
+byte for byte as installed. In a closed guest the package started, paired a virtual phone, installed the new engine and opened a streaming
+app from Hub, with the first picture after 2.5 s. Home closed it after 0.7 s. The page itself stayed black there: the test page was on
+the TV's own address, and by its rules the new `lumo-net` keeps the browser from there. So keys, a film and a page from the network have not run
+with this package. Keys and a film without protection ran in an earlier guest with the older `lumo-net`. No protected film has run.
+
 **Installed and kept** `c7db3b347bfb` with the same Web Engine `6e339987bf8d` and the same desktop image, December 30, 2026, 22:52 PST.
 Built from `0ceef73a`. The release before it is `39fe327d0157`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with
 1080p120 12.9 s after the start. Only for the reference TV, because it has Add a Phone. New since `39fe327d0157`:

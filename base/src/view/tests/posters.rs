@@ -94,6 +94,7 @@ pub(super) fn song(cover: Option<Arc<Art>>, seconds: u64) -> Scene {
             next: Some("Unfolded".into()),
             art: "cover".into(),
             skips: Vec::new(),
+            format: None,
         }),
         art: cover,
         skip: None,

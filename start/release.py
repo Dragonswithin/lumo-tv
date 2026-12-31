@@ -65,6 +65,9 @@ PAIRING_BUILD = frozenset({
     "1c860591ef2fe18388334fd1a164acff181012230444907c604f11f22cf4b992",
     # c7db3b347bfb, web apps get ready when Hub opens. Phone Control is the same as before.
     "87aa694a72c834cc120b0235f3a6198ff25ba73c0c00cb34d184fbb60693ebc0",
+    # b3b4855222ae, streaming apps in the TV's own browser: Base and Phone Control.
+    "92278996d1c428b2edee277f3166f0e0947e31992d30b3a4f0175e7296e1200a",
+    "1d300c7e703c22511642c1304cbae40747dcc8435fa97cedd0c8f5673e7b03ce",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

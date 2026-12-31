@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! A film occupies an open title, with a short-lived status panel.
 //! Only Player's confirmations advance the picture after a jump.
+//! Info adds the format of the film to that panel and never reaches Player.
 //! Music and books start from a list. Their screen stays. For music
 //! the arrows choose the song instead of the place in it.
 use super::{Key, Tv, Unfinished, skip::Offer};
@@ -10,6 +11,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 const CONTROLS: Duration = Duration::from_secs(4);
+/// Info also says what the decoder gets. That takes a moment longer to read.
+const INFO: Duration = Duration::from_secs(6);
 const SECOND: Duration = Duration::from_secs(1);
 // Player times out a stalled stream after 30 s. Leave it time to report
 // its own reason first. A paused film has no progress deadline.
@@ -21,6 +24,7 @@ pub struct Picture {
     pub visible: bool,
     pub first: bool,
     pub words: Vec<String>,
+    /// Its `format` is only there after Info. Then it stands above the progress.
     pub bar: Option<Film>,
     /// The cover of what plays, if it is here.
     pub art: Option<Arc<Art>>,
@@ -49,6 +53,8 @@ struct Showing {
     film: Film,
     when: Instant,
     controls: Option<Instant>,
+    /// Info shows the controls together with the format of the film until then.
+    info: Option<Instant>,
     tick: Option<Instant>,
     until: Option<Instant>,
     // Tracks uses the guest list. Back can close it without asking for
@@ -73,6 +79,7 @@ impl Showing {
         Self {
             when: now,
             controls: Some(now + CONTROLS),
+            info: None,
             tick: None,
             until: Some(now + TIMEOUT),
             tracks: false,
@@ -91,7 +98,8 @@ impl Showing {
 
     fn step(&mut self, now: Instant) {
         self.controls.take_if(|until| *until <= now);
-        let is_seen = self.controls.is_some() || !self.film.has_pictures();
+        self.info.take_if(|until| *until <= now);
+        let is_seen = self.has_controls() || !self.film.has_pictures();
         let position = self
             .film
             .position_after(now.saturating_duration_since(self.when));
@@ -108,6 +116,15 @@ impl Showing {
         }
     }
 
+    fn has_controls(&self) -> bool {
+        self.controls.is_some() || self.info.is_some()
+    }
+
+    /// Whether the format of the film stands on the screen, so that Back takes it away.
+    fn has_format(&self) -> bool {
+        self.info.is_some() && self.film.format.is_some_and(|f| f.heading().is_some())
+    }
+
     fn picture(&self, shown: bool) -> Option<Picture> {
         if self.tracks {
             return None;
@@ -115,11 +132,10 @@ impl Showing {
         // Behind music there is nothing to see.
         let visible = shown && self.film.state != State::Opening && self.film.has_pictures();
         let bar =
-            (!visible || self.controls.is_some() || self.film.state != State::Plays).then(|| {
-                Film {
-                    position: self.shown_at,
-                    ..self.film.clone()
-                }
+            (!visible || self.has_controls() || self.film.state != State::Plays).then(|| Film {
+                position: self.shown_at,
+                format: self.film.format.filter(|_| self.has_format()),
+                ..self.film.clone()
             });
         Some(Picture {
             visible,
@@ -136,7 +152,7 @@ impl Showing {
     }
 
     fn skip(&self) -> Option<Skip> {
-        self.offer.shown(self.controls.is_some())
+        self.offer.shown(self.has_controls())
     }
 
     fn aim(&mut self, to: Duration) {
@@ -616,7 +632,7 @@ impl Tv {
 
     pub(in crate::tv) fn movie_deadline(&self) -> Option<Instant> {
         let c = self.session()?.current.as_ref()?;
-        let all = [c.until, c.controls, c.tick, c.offer.deadline()];
+        let all = [c.until, c.controls, c.info, c.tick, c.offer.deadline()];
         all.into_iter().flatten().min()
     }
 
@@ -674,6 +690,15 @@ impl Tv {
         if key == Key::Ok {
             // A key can reach the event loop before the timer that hides the offer.
             c.step(now);
+        }
+        // Neither of them says anything to the film. A picture that stands keeps its controls.
+        let hides = c.info.is_some_and(|until| now < until)
+            && (key == Key::Info || key == Key::Back && c.has_format());
+        if hides || key == Key::Info && c.film.has_pictures() {
+            c.info = (!hides).then_some(now + INFO);
+            c.controls = None;
+            c.step(now);
+            return true;
         }
         let order = match key {
             Key::Ok

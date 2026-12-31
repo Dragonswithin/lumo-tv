@@ -545,6 +545,18 @@ from the four-second key with the same 146 HEVC packets, within 1 ms.
 The two test files were silent. This check uses the native Player
 client and has no effect on the separate Cast HLS stall.
 
+### What is playing now
+
+Press Info during a film. For six seconds a panel says what the TV really gets,
+such as **4K HDR10** or **1080p SDR**. The line below has the picture format, the
+frames per second, the sound, and whether the film plays as it is or is converted
+by the server. The film goes on meanwhile. Info or Back hides the panel.
+
+Player reads this from the picture and the sound that it sends to the decoder, not
+from what the library says about the file. So a 4K film that the server makes
+smaller says 1080p SDR here. Something that Player does not know is left out, such
+as the frames per second of a film from a phone that change all the time.
+
 ### When the server makes a new picture
 
 The TV decodes H.264 only up to 1920 × 1088, and some formats such as AV1 not
@@ -676,7 +688,8 @@ receiver still need independent measurements.
   Credits is on the screen, OK jumps over that part instead. Left, Right, Rewind and Forward
   jump by ten seconds. Show the requested position immediately,
   gathering more jumps while waiting for acknowledgement. Info
-  reveals the bar. Up and Down open the chapters, sound and
+  reveals the bar and [what is playing](#what-is-playing-now) for six seconds, and
+  never says anything to the film. While that is there, Info or Back only hides it. Up and Down open the chapters, sound and
   subtitles. Back or Stop
   ends the film and returns to details. Exit leaves Player. The
   volume buttons still control the TV.

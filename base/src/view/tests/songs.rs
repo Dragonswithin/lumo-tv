@@ -20,6 +20,7 @@ fn playing(title: &str, seconds: u64) -> Scene {
         next: Some("Unfolded".into()),
         art: String::new(),
         skips: Vec::new(),
+        format: None,
     };
     Scene {
         hub: Some(Box::new(Hub {

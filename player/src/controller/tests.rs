@@ -968,3 +968,54 @@ fn a_minute_of_playback_renews_exactly_one_stream_retry() {
         ));
     }
 }
+
+#[test]
+fn the_format_is_that_of_the_messages_and_goes_out_with_the_clock() {
+    use lumo_line::cast::video::Code;
+    let now = Instant::now();
+    let told = |c: &mut Controller| {
+        let mut films = c.events.drain(..).filter_map(|e| match e {
+            Event::Tell(News::Film(film)) => Some(film.format),
+            _ => None,
+        });
+        films.next_back()
+    };
+    for converted in [false, true] {
+        let mut c = film(now, !converted);
+        c.opened(7, !converted, converted);
+        ready(&mut c, now, 6);
+        assert_eq!(told(&mut c), Some(None));
+        c.packet(Message::of_code_since(7, 7, Code::H264));
+        c.packet(Message::of_shape(7, [1920, 804]));
+        c.packet(Message::new(7, Kind::Picture, 6_100_000));
+        // Nothing of its own, only the next word of the clock.
+        assert_eq!(told(&mut c), None);
+        c.hear(&Message::new(7, Kind::Clock, 6_100_000), now);
+        let format = told(&mut c).flatten().unwrap();
+        assert_eq!(format.heading().as_deref(), Some("1080p SDR"));
+        let way = if converted {
+            Way::Converted
+        } else {
+            Way::Original
+        };
+        assert_eq!(format.way, Some(way));
+        c.hear(&Message::new(7, Kind::Clock, 6_200_000), now);
+        assert_eq!(told(&mut c), None);
+        // The same file goes on elsewhere, and a new conversion can be anything.
+        c.order(Order::Seek(sec(20)), now);
+        assert_eq!(told(&mut c).unwrap().is_some(), !converted);
+    }
+}
+
+#[test]
+fn sound_that_the_server_makes_is_not_as_it_is() {
+    use lumo_line::cast::video::Code;
+    let mut c = film(Instant::now(), true);
+    for track in &mut c.title.title.tracks {
+        track.is_original = false;
+    }
+    c.packet(Message::of_code_since(7, 7, Code::Hevc));
+    assert_eq!(c.format().unwrap().way, Some(Way::NewSound));
+    c.title.title.only_picture = true;
+    assert_eq!(c.format().unwrap().way, None);
+}
