@@ -9,7 +9,7 @@ use lumo_line::client::Client;
 use std::io::{Error, Result};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Where `lumo-base` takes orders.
 pub const BASE: &str = "/tmp/lumo-base";
@@ -22,6 +22,13 @@ const PATIENCE: Duration = Duration::from_secs(10);
 pub const UPDATE: &str = "owner-update-v1";
 pub const STANDBY: &str = "standby";
 pub const AWAKE: &str = "awake";
+/// Base says this while a desktop closes its windows for the update. Then the same order has to
+/// come again, and only that restarts the TV.
+pub const CLOSING: &str = "Desktop is closing, ask again";
+/// Longer than Base waits for a desktop that has left the memory and has to come back first. Base
+/// takes one that says nothing until then for one with unsaved work.
+const CLOSES: Duration = Duration::from_secs(30);
+const AGAIN_AFTER: Duration = Duration::from_millis(500);
 
 /// Ask without changing anything. The second request must name the
 /// very state seen here. If power changes in between, the trial is withdrawn.
@@ -44,11 +51,22 @@ pub fn after_update(base: &Path, mode: &str) -> Result<()> {
         return Err(Error::other("unknown update mode"));
     }
     let order = format!(r#"{{"order":"{UPDATE}","restart":"{mode}"}}"#);
-    let reply = Client::open(base, PATIENCE)?.ask(&order)?;
-    if matches!(reply.as_slice(), [done] if *done == format!(r#"{{"done":"{UPDATE}"}}"#)) {
-        return Ok(());
+    let closing = format!(r#"{{"failed":"{UPDATE}","why":"{CLOSING}"}}"#);
+    let late = Instant::now() + CLOSES;
+    loop {
+        let reply = Client::open(base, PATIENCE)?.ask(&order)?;
+        let [answer] = reply.as_slice() else {
+            return Err(Error::other("the TV declined the update restart"));
+        };
+        if *answer == format!(r#"{{"done":"{UPDATE}"}}"#) {
+            return Ok(());
+        }
+        if *answer != closing || Instant::now() >= late {
+            let text = format!("the TV declined the update restart: {answer}");
+            return Err(Error::other(text));
+        }
+        std::thread::sleep(AGAIN_AFTER);
     }
-    Err(Error::other("the TV declined the update restart"))
 }
 
 /// An error if the program with this folder does not answer. It refuses this order, which is an answer.
@@ -134,6 +152,34 @@ mod tests {
         program.join().unwrap();
         fs::remove_dir_all(&base).unwrap();
         done
+    }
+
+    #[test]
+    fn an_update_asks_again_while_the_desktop_closes() {
+        let done = format!(r#"{{"done":"{UPDATE}"}}"#);
+        let failed = |why: &str| format!(r#"{{"failed":"{UPDATE}","why":"{why}"}}"#);
+        for (name, last, is_done) in [
+            ("closed", done, true),
+            ("unsaved", failed("Desktop has unsaved changes"), false),
+        ] {
+            let base = env::temp_dir().join(format!("lumo-update-{}-{name}", process::id()));
+            fs::create_dir_all(&base).unwrap();
+            let listener = UnixListener::bind(lumo_line::server::socket(&base)).unwrap();
+            let answers = [failed(CLOSING), last];
+            let program = thread::spawn(move || {
+                for answer in answers {
+                    let (mut stream, _) = listener.accept().unwrap();
+                    let mut order = String::new();
+                    let mut lines = BufReader::new(stream.try_clone().unwrap());
+                    lines.read_line(&mut order).unwrap();
+                    assert!(order.contains(r#""restart":"awake""#));
+                    writeln!(stream, "{answer}").unwrap();
+                }
+            });
+            assert_eq!(after_update(&base, AWAKE).is_ok(), is_done);
+            program.join().unwrap();
+            fs::remove_dir_all(&base).unwrap();
+        }
     }
 
     #[test]

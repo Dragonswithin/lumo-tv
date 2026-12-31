@@ -31,8 +31,8 @@ const AGAIN: Duration = Duration::from_millis(50);
 /// Longer than the in-desktop script waits for its programs after the helper has ended.
 const LAST: Duration = Duration::from_secs(6);
 /// For a desktop that has to close and is not in the memory. Base takes one that says nothing for
-/// ten seconds for one with unsaved work.
-const RETURN: Duration = Duration::from_secs(6);
+/// 25 seconds for one with unsaved work, and the windows need two of them.
+const RETURN: Duration = Duration::from_secs(20);
 enum Finish {
     /// The desktop's first process or its helper has ended.
     Gone,
