@@ -1,0 +1,7 @@
+/* Phone pictures on Lumo Remote's page (site/remote/index.html). Four in a row, two on a narrow
+   screen. Colors come from /style.css. */
+.phones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.25rem 1rem; margin: 1.25rem 0; }
+.phones figure { margin: 0; min-width: 0; }
+.phones img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: .9rem; }
+.phones figcaption { margin-top: .5rem; color: var(--muted); font-size: .9rem; line-height: 1.4; }
+@media (max-width: 36rem) { .phones { grid-template-columns: 1fr 1fr; } }
