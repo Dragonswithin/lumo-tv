@@ -399,9 +399,14 @@ legitimate publisher applications installed as removable extras.
 The Disney+ receiver introduction appeared. Netflix initialization
 remains incomplete. Neither result verifies subscriber playback.
 
-**The other streaming apps are on hold.** Lumo does not write its own version of any
-of them. If one comes back as an extra, the person using the TV decides about it on
-the Manage apps page with Lumo Remote.
+**Free services come first.** On December 30, 2026 the owner named the web apps as what is
+still missing from the stock software, and chose services like Tubi and Pluto TV to start
+with. Lumo opens a service's own page for TVs in the [Web Engine](#lumo-web-engine) and says
+honestly what it is. If a service refuses Lumo, it stays absent. Protected films need the TV's
+licensed path, which the Web Engine does not use yet.
+
+Lumo does not write its own version of any service. Each one is an extra, and the person using
+the TV decides about it on the Manage apps page with Lumo Remote.
 
 | Action | Result |
 | --- | --- |
