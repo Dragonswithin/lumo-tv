@@ -16,6 +16,10 @@
 //! clock stands. A track that is over does not count, so the receiver says when that is so:
 //! `Kind::VideoEnd` and `Kind::SoundEnd`. One that just stops coming does not count for long either.
 //! Somebody who stops sending below the marks waits for the clock, so it goes on with what there is.
+//!
+//! After pictures that came too late the TV's decoder has nothing finished either. If the clock went on
+//! at once, the sound would run ahead and the decoder would leave out what it finishes too late. So the
+//! clock also waits for its first picture, but not for long, see `goes_on_with`.
 use lumo_line::cast::media::PICTURE;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -35,6 +39,9 @@ const RECORDS: usize = 128;
 /// A track without anything new for so long does not hold up the other one. A busy TV has had gaps
 /// of 0.6 s in a movie that went on.
 const GONE: Duration = Duration::from_secs(1);
+/// The clock waits no longer than this for the decoder once enough has come. After another size on the
+/// TV its first picture took 0.45 s. One that says nothing must not stop the movie.
+const DECODER: Duration = Duration::from_millis(500);
 
 /// What has come of the sound or of the pictures.
 #[derive(Clone, Copy)]
@@ -73,6 +80,8 @@ pub(super) struct Supply {
     waiting: VecDeque<(i64, usize)>,
     /// Whether a picture came too late since the clock went on.
     is_late: bool,
+    /// Since when only the decoder holds up the clock.
+    enough: Option<Instant>,
 }
 
 impl Supply {
@@ -130,6 +139,11 @@ impl Supply {
         self.is_late = false;
     }
 
+    /// Whether a picture came too late, as far as anybody has looked since then.
+    pub fn is_late(&self) -> bool {
+        self.is_late
+    }
+
     /// How many milliseconds of sound and of pictures are ahead of this position.
     pub fn ahead(&self, position: i64) -> [Option<i64>; 2] {
         [self.sound, self.pictures].map(|track| track.map(|track| track.ahead(position) / 1000))
@@ -149,12 +163,12 @@ impl Supply {
         self.is_late || self.sound.is_some_and(|sound| sound.ahead(position) < LOW)
     }
 
-    /// Whether the clock goes on from this position now. What was late before counts no longer.
-    pub fn goes_on(&mut self, position: i64, now: Instant) -> bool {
+    /// Whether enough has come for the clock to go on from this position.
+    fn has_enough(&mut self, position: i64, now: Instant) -> bool {
         let is_gone = |track: Option<Track>| track.is_some_and(|track| track.is_gone(now));
         let is_ahead = |sound: Track| sound.ahead(position) >= SOUND;
         let has_sound = self.sound.is_none_or(is_ahead);
-        let goes_on = match (has_sound, self.has_pictures(position)) {
+        match (has_sound, self.has_pictures(position)) {
             (true, true) => true,
             (true, false) => is_gone(self.pictures),
             (false, true) => is_gone(self.sound),
@@ -164,12 +178,35 @@ impl Supply {
                 .iter()
                 .flatten()
                 .all(|track| track.is_gone(now) && track.ahead(position) >= LOW),
-        };
+        }
+    }
+
+    /// Whether the clock goes on from this position now. What was late before counts no longer.
+    pub fn goes_on(&mut self, position: i64, now: Instant) -> bool {
+        let goes_on = self.has_enough(position, now);
         if goes_on {
             self.is_late = false;
+            self.enough = None;
             self.sound = self.sound.filter(|sound| sound.ahead(position) >= LOW);
         }
         goes_on
+    }
+
+    /// The same after a wait. If it was for late pictures, the decoder must also have one of them for
+    /// the display. Only then does anybody ask it.
+    pub fn goes_on_with(
+        &mut self,
+        position: i64,
+        now: Instant,
+        is_finished: impl FnOnce() -> bool,
+    ) -> bool {
+        if self.is_late && self.has_enough(position, now) {
+            let since = *self.enough.get_or_insert(now);
+            if now.saturating_duration_since(since) < DECODER && !is_finished() {
+                return false;
+            }
+        }
+        self.goes_on(position, now)
     }
 }
 
@@ -242,6 +279,47 @@ mod tests {
         assert!(supply.goes_on(20_100_000, now));
         // What was late before the wait does not count after it.
         assert!(!supply.is_short(20_700_000));
+    }
+
+    #[test]
+    fn after_late_pictures_the_clock_waits_for_the_decoder_but_not_for_long() {
+        let now = Instant::now();
+        let ms = Duration::from_millis;
+        // The first piece of a film ended here, and the next one came after the clock had stopped.
+        let position = 1_930_000;
+        let stopped = || {
+            let mut supply = full(position - 300_000, now);
+            assert!(supply.is_short(position) && !supply.is_late());
+            supply.picture(position + 46_000, 9, position, now);
+            assert!(supply.is_late());
+            // Nobody asks the decoder before enough has come.
+            assert!(!supply.goes_on_with(position, now, || unreachable!()));
+            supply.sound(position + SOUND, now);
+            supply.picture(position + PICTURES, 9, position, now);
+            supply
+        };
+        let mut supply = stopped();
+        assert!(!supply.goes_on_with(position, now, || false));
+        assert!(!supply.goes_on_with(position, now + ms(90), || false));
+        assert!(supply.goes_on_with(position, now + ms(120), || true));
+        assert!(!supply.is_late() && !supply.is_short(position));
+        // A decoder that never has one, and then the same again: the next wait has its own time.
+        let mut supply = stopped();
+        for begin in [now, now + ms(9000)] {
+            assert!(!supply.goes_on_with(position, begin, || false));
+            let end = begin + DECODER;
+            assert!(!supply.goes_on_with(position, end - ms(1), || false));
+            assert!(supply.goes_on_with(position, end, || false));
+            supply.picture(position, 9, position, begin);
+        }
+        // The last picture has come.
+        let mut supply = stopped();
+        assert!(!supply.goes_on_with(position, now, || false));
+        supply.end_of_pictures();
+        assert!(supply.goes_on_with(position, now, || unreachable!()));
+        // Only the sound was late.
+        let mut supply = full(position, now);
+        assert!(supply.goes_on_with(position, now, || unreachable!()));
     }
 
     #[test]

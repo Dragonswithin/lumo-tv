@@ -944,6 +944,25 @@ fn silent_video_skips_the_time_spent_on_another_input_or_paused() {
 }
 
 #[test]
+fn after_a_pause_the_clock_only_runs_at_once_if_nothing_came_too_late() {
+    let now = Instant::now();
+    for (ahead, is_late) in [(20_000, true), (500_000, false)] {
+        let mut movie = Movie::new(3, 0, false);
+        movie.play(None, now, Turn::start()).unwrap();
+        movie.hold(true, None, now, Turn::start()).unwrap();
+        let pts = movie.position + ahead;
+        movie.supply.picture(pts, 1, movie.position, now);
+        movie.hold(false, None, now, Turn::start()).unwrap();
+        assert_eq!(movie.stage == Stage::Short(now), is_late);
+        assert_eq!(movie.waits, u32::from(is_late));
+        // It goes on when enough has come. There is no decoder here to wait for.
+        assert!(!movie.goes_on(now));
+        movie.supply.picture(pts + 700_000, 1, movie.position, now);
+        assert!(movie.goes_on(now));
+    }
+}
+
+#[test]
 fn a_paused_seek_or_replay_has_its_own_origin_and_never_wraps() {
     let mut movie = Movie::new(5, i64::MAX - 10_000, false);
     let now = Instant::now();

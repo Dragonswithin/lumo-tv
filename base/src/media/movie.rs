@@ -12,8 +12,9 @@
 //! picture until this says with `Kind::VideoReady` that the first one has come out. The player has no
 //! decoder for any other code, so such a movie ends with the same `Kind::VideoRefused`.
 //!
-//! The clock also waits whenever the movie comes slower than it plays, see `supply`. It does not wait
-//! for a decoder that is slower than the movie. `backlog` says what to leave out then.
+//! The clock also waits whenever the movie comes slower than it plays, see `supply`. After such a wait
+//! the decoder has a moment for its first picture. The clock does not wait for a decoder that is slower
+//! than the movie. `backlog` says what to leave out then.
 //!
 //! A seek begins with the last key picture before the chosen place. The decoder gets what it needs of
 //! that and shows nothing of it. The movie before leaves it the decoder, see `Movie::leave`.
@@ -180,6 +181,8 @@ pub(super) struct Movie {
     progress: i64,
     samples_sent: u32,
     supply: Supply,
+    /// How many pictures the decoder had got before the first one that came too late.
+    on_time: u32,
     /// How often the clock had to wait for that, and how long until it went on.
     waits: u32,
     waited: Duration,
@@ -392,6 +395,7 @@ impl Movie {
             progress: 1_000,
             samples_sent: 0,
             supply: Supply::default(),
+            on_time: 0,
             waits: 0,
             waited: Duration::ZERO,
             pauses: 0,
@@ -849,7 +853,12 @@ impl Movie {
     fn given(&mut self, pts: i64, turn: Turn) -> Result<()> {
         let video = self.video.as_mut().ok_or(ErrorKind::InvalidData)?;
         // A hidden one does not count. The decoder does not count it either.
-        self.preroll.note(video.counts()[0], pts < self.position);
+        let [written, _] = video.counts();
+        self.preroll.note(written, pts < self.position);
+        // `supply` hears of this picture only after the decoder.
+        if !self.supply.is_late() {
+            self.on_time = written.saturating_sub(1);
+        }
         self.pace.note(pts);
         if self.code == Code::H264 {
             if let Some(rate) = self.avc.note(pts)
@@ -1276,6 +1285,17 @@ impl Movie {
         Ok(())
     }
 
+    /// Whether the clock goes on after a wait. A new piece in another size makes the decoder hand out
+    /// what it still had of the one before, so any finished picture is not enough.
+    fn goes_on(&mut self, now: Instant) -> bool {
+        let status = (self.video.as_ref()).and_then(|video| Some((video, video.status().ok()?)));
+        let is_finished = || {
+            status
+                .is_none_or(|(video, status)| video.is_past(self.on_time) && status.waiting() != 0)
+        };
+        (self.supply).goes_on_with(self.position, now, is_finished)
+    }
+
     /// Hold the clock until the receiver has sent more. The decoder stays at work meanwhile. It could
     /// be late itself, with a full queue.
     fn hold_for_more(
@@ -1413,6 +1433,14 @@ impl Movie {
             }
             // The sound of a protected movie can have to become clear again.
             Stage::Playing { .. } if self.is_locked() => self.wait(now),
+            // A sender without more has held it, and what came then is late. The decoder has to get to
+            // work before the clock runs.
+            Stage::Playing { .. } if self.supply.is_late() => {
+                if let Some(video) = &mut self.video {
+                    video.play(turn)?;
+                }
+                self.wait(now);
+            }
             Stage::Playing { .. } => self.play(sound, now, turn)?,
             // It can have waited with open outputs, or its sound is on the way to them. A clock that
             // runs goes on, because a paused movie shows its first picture, too.
@@ -1629,6 +1657,8 @@ impl Movie {
         if covered && self.runs() {
             self.hold_for_more(decoder, sound.as_deref_mut(), now, turn)?;
         }
+        let waits = matches!(self.stage, Stage::Short(_)) && !covered && !self.held();
+        let goes_on = waits && !self.is_locked() && self.goes_on(now);
         match self.stage {
             Stage::Filling(at) if now >= at && !self.away => {
                 let waits = self.track == VideoTrack::Expected && now < at + PATIENCE;
@@ -1665,12 +1695,7 @@ impl Movie {
             Stage::Opening(opening) if !self.away => {
                 self.follow_opening(opening, decoder, sound.as_deref_mut(), now, turn)?;
             }
-            Stage::Short(since)
-                if !covered
-                    && !self.held()
-                    && !self.is_locked()
-                    && self.supply.goes_on(self.position, now) =>
-            {
+            Stage::Short(since) if goes_on => {
                 let waited = now.saturating_duration_since(since);
                 self.waited += waited;
                 if self.waits <= WAITS {
