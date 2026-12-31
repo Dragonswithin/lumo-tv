@@ -264,6 +264,9 @@ LICENSED_WORKERS = {
     # c7db3b347bfb, web apps get ready when Hub opens.
     "87aa694a72c834cc120b0235f3a6198ff25ba73c0c00cb34d184fbb60693ebc0":
         "d18252c980520dfdc99510ea3d12a28284a71d31b055d9f27b47883cf36ed21d",
+    # b3b4855222ae, streaming apps in the TV's own browser.
+    "92278996d1c428b2edee277f3166f0e0947e31992d30b3a4f0175e7296e1200a":
+        "0624d8170401febd49a64856f92db51bf0aae061fb8dac8e7d58b5f91bfcc20c",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
