@@ -12,9 +12,10 @@ Base, `lumo-streaming` and `lumo-web` changed. Everything else is byte for byte 
 TV has PBS Kids in place of AMC+, so it stays at 19 services and 21 entries on a phone. PBS Kids works without an account. No new parts of the original are needed.
 
 In one closed guest a phone chose Pacific Time in the menu. After that a page of our own had America/Los_Angeles in the TV's browser and in Lumo's own engine, 480 minutes
-in winter and 420 in summer. Its film played in both, and encryption worked. **Not shown:** the line in the log. Two guests tried to end a page's process, but there is
-no plain `kill` in the guest, only `/sbin/toolbox kill`, so the page went on. The unit tests have the numbers with which `lumo-web` ends. Also not shown: SVG filters
-in this package's guest, a guide of a real service, a protected film, Cast, and the step from the installed engine to the new one.
+in winter and 420 in summer. Its film played in both, and encryption worked. In another guest the page's process was killed with `/sbin/toolbox kill`, because there is
+no plain `kill`. The app was gone after 1 s with all its processes, Base wrote `Web app: lumotest has ended by itself, exit status: 3`, and the same app opened again.
+Leaving it with Home wrote no such line. Not shown: SVG filters in this package's guest, a guide of a real service, a protected film, Cast, and the step from the
+installed engine to the new one.
 
 The way back to `58a96029a09d`, with the TV on, is the engine first and then the system: `web/install.py root@TV FOLDER --undo-upgrade`, then
 `start/alone.sh root@TV update FOLDER/rollback`. The folder of the streaming apps that is there now goes back on the TV with it.
