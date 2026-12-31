@@ -252,6 +252,9 @@ LICENSED_WORKERS = {
     # def49b8095b7. Its Base can also have the graphics chip turn an upright film.
     "8b2dcc42db2ce4f334093b0bf4dfcbbe4255e5cefbb42cd7e95e20d3508bcc37":
         "b13ecb5b534ccfe36fdcf06148b54ccb5d337b3ea0a294da83c8c588c6723f58",
+    # da87d665e288. Its Base also says when a cast film shows no picture.
+    "153377c2304681f5820eea671a66d41a1a1685232bdaca104d6643a1f47fea7f":
+        "0227da462897e8d04a6b2fe05074d62e73ddcc95203a60644b66a914e208acb8",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}

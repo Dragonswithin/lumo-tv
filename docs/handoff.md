@@ -1,6 +1,15 @@
 # Lumo TV handoff
 ## December 30 closeout
 
+**Ready, not installed** `da87d665e288` for `def49b8095b7`, with the same Web Engine `6e339987bf8d`. Built from `f9ea973a`.
+Only for the reference TV, because it has Add a Phone. It has not been started in a guest yet. New since `def49b8095b7`:
+
+- [Lumo Desktop](desktop.md)'s program, for the first time. The desktop's image is not in a release and is installed separately.
+- A sentence with the way back for [a cast film that shows no picture](changes/cast.md#a-film-that-never-begins) for 30 s.
+- Phone Control asks a phone to send its text again when too much is waiting.
+
+Only Base and Phone Control changed, and `lumo-desktop` was added. Everything else is byte for byte as installed.
+
 **Installed and kept** `def49b8095b7` with Web Engine `6e339987bf8d`, December 30, 2026, 17:03 PST. Built from `42f6eda0`.
 The release before it is `2bed783b341e`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.0 s after the start.
 Only for the reference TV: the owner allows Add a Phone in its builds (`897e67fc`).
