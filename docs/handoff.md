@@ -1,14 +1,20 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed** `da87d665e288` for `def49b8095b7`, with the same Web Engine `6e339987bf8d`. Built from `f9ea973a`.
-Only for the reference TV, because it has Add a Phone. It has not been started in a guest yet. New since `def49b8095b7`:
+**Ready, not installed** `9aa2726e6e5c` for `def49b8095b7`, with the same Web Engine `6e339987bf8d`. Built from `ce4c60fa`.
+Only for the reference TV, because it has Add a Phone. In a closed guest it started, opened HDMI-5
+and paired a virtual phone. The guest's script then stopped, because it does not count `lumo-desktop` yet, so no film ran with the package itself.
+The film with such dots ran before, with Base and Player of the same source but without the new lists.
+It takes the place of `da87d665e288`, which was never installed. New since `def49b8095b7`:
 
+- [Films whose dots are not square](changes/player-install.md#a-film-whose-dots-are-not-square) play. The owner's episode of 1920x804 was refused before.
+- Player shows [a whole library as one list](lumo-player.md), and sorts films and shows like Jellyfin.
 - [Lumo Desktop](desktop.md)'s program, for the first time. The desktop's image is not in a release and is installed separately.
 - A sentence with the way back for [a cast film that shows no picture](changes/cast.md#a-film-that-never-begins) for 30 s.
 - Phone Control asks a phone to send its text again when too much is waiting.
 
-Only Base and Phone Control changed, and `lumo-desktop` was added. Everything else is byte for byte as installed.
+Base, Player and Phone Control changed, and `lumo-desktop` was added. The starter differs only in shared code for very long
+answers, which it never sends. Everything else is byte for byte as installed.
 
 **Installed and kept** `def49b8095b7` with Web Engine `6e339987bf8d`, December 30, 2026, 17:03 PST. Built from `42f6eda0`.
 The release before it is `2bed783b341e`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.0 s after the start.

@@ -58,6 +58,9 @@ PAIRING_BUILD = frozenset({
     # da87d665e288, the first with Lumo Desktop's program.
     "153377c2304681f5820eea671a66d41a1a1685232bdaca104d6643a1f47fea7f",
     "50a6aa8174c3045b44e2f86acf7a4159f7b7d5cfdae6e0030db9d7b511702ebb",
+    # 9aa2726e6e5c, the next one for the same installed release.
+    "0bb08a19c83d1b3c9b8999a83a856c288a62902efb3a9ce9328e2e14cfe2412c",
+    "d184a63729cd3f906e330240ca2075620ca71b9a80885c146154b3aac0dff76f",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

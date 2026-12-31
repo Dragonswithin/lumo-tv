@@ -255,6 +255,9 @@ LICENSED_WORKERS = {
     # da87d665e288. Its Base also says when a cast film shows no picture.
     "153377c2304681f5820eea671a66d41a1a1685232bdaca104d6643a1f47fea7f":
         "0227da462897e8d04a6b2fe05074d62e73ddcc95203a60644b66a914e208acb8",
+    # 9aa2726e6e5c. Its Base goes by the coded size of a film and not by its shape.
+    "0bb08a19c83d1b3c9b8999a83a856c288a62902efb3a9ce9328e2e14cfe2412c":
+        "4f2ef66f451e874db360c56432a39a6f789b37254a373f5878e410da40d3d4b1",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
