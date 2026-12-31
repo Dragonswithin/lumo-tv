@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Answers no to every function that a program links and that Lumo has nothing behind so far: what is
-//! left of the decoder beside `decoder`, speech, and copy protection with its way to the sealed part
-//! of the chip. A program then finds no protection, never a half working one. Each function says once
-//! that it was asked for.
+//! left of the decoder beside `decoder`, speech, PlayReady, and the ways to the sealed part of the chip,
+//! which no program gets. A program then finds no protection, never a half working one. Each function
+//! says once that it was asked for. Widevine is in `cast/src/licence.rs` and `orders`.
 //!
 //! The names are those that the two programs ask for. Most of the maker's functions answer 0 for
 //! "done", so this gives `FAILED`. Those that would give an address give none, because a program takes
@@ -120,13 +120,6 @@ refuse! {
 refuse! {
     Trid_Util_CPUComm_Convert2PhyAddr Trid_Util_CPUComm_DeInit Trid_Util_CPUComm_Free
     Trid_Util_CPUComm_Init
-}
-
-// Widevine's part for the TV.
-refuse! {
-    _oecc01 _oecc02 _oecc03 _oecc04 _oecc05 _oecc06 _oecc07 _oecc09 _oecc10 _oecc11 _oecc12
-    _oecc13 _oecc14 _oecc16 _oecc17 _oecc18 _oecc19 _oecc21 _oecc22 _oecc23 _oecc24 _oecc25
-    _oecc26 _oecc27 _oecc28 _oecc29 _oecc30 _oecc31 _oecc32 _oecc33 _oecc34 _oecc35 _oecc36
 }
 
 macro_rules! nothing {

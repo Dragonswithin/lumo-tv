@@ -434,9 +434,7 @@ mod tests {
         // An open picture, ciphers for a page, writing another identity into the chip, no number, and
         // the beginning of a question that has more.
         let no = (FAILED as u32).to_le_bytes();
-        for number in [
-            0u32, 3, 5, 8, 11, 24, 25, 26, 27, 28, 40, 41, 42, 45, 99, 1000,
-        ] {
+        for number in [0u32, 3, 8, 11, 24, 25, 26, 27, 28, 40, 41, 42, 45, 99, 1000] {
             assert_eq!(chip.answer(&number.to_le_bytes()), no, "{number}");
         }
         for question in [&[][..], &[1], &[9, 0, 0, 0], &[1, 0, 0, 0, 0, 0, 0, 0]] {

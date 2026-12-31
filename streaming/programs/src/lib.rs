@@ -14,14 +14,16 @@
 //! - `decoder` is the decoder for films, as the programs call it, and `place` where the picture goes.
 //!   `memory` is where they leave the packets, `sound` prepares AAC, and `film` feeds the base through
 //!   the `media` of the receiver.
+//! - `licence` of the receiver passes on what Cobalt's Widevine part asks about keys, to a process
+//!   that has the sealed part of the chip. `orders` reads which packets Cobalt wants to have opened.
 //! - `about` answers what the TV is, and `utility` has a queue, a decoder for base64 and a log.
-//! - `refuse` answers no to everything else, above all to copy protection.
+//! - `refuse` answers no to everything else, above all to PlayReady.
 //! - `crash` writes into the log where a program stopped, and leaves the rest to the program.
 //!
 //! What the launcher has to leave open: the screen helper at `frames::SCREEN`, the keys at
-//! `keys::FILE`, and for films the connection `lumo_line::cast::media::SOCKET` with the memory beside
-//! it. The environment has the facts of `about`. The program's name for itself is that of
-//! the link it is started through, see `manager`.
+//! `keys::FILE`, for films the connection `lumo_line::cast::media::SOCKET` with the memory beside it, and
+//! for protected ones `lumo_line::cast::seal::SOCKET`. The environment has the facts of `about`. The
+//! program's name for itself is that of the link it is started through, see `manager`.
 //!
 //! The interface was learned from the names the programs ask for, from how they call them and from
 //! watching them on stand-ins. Each function here is written from what it has to do.
@@ -42,13 +44,14 @@ mod shared {
     pub mod directfb;
     pub mod frames;
     pub mod graphics;
+    pub mod licence;
     pub mod media;
     #[cfg(target_arch = "arm")]
     mod old_libc;
     pub mod straight;
 }
 // The shared files name each other from the root.
-use shared::{cxx, directfb, frames, graphics, straight};
+use shared::{cxx, directfb, frames, graphics, licence, straight};
 
 mod about;
 mod crash;
@@ -57,6 +60,7 @@ mod film;
 mod keys;
 mod manager;
 mod memory;
+mod orders;
 mod place;
 mod refuse;
 mod sound;
@@ -79,12 +83,6 @@ mod av_settings {
         area
     }
     pub fn has_dolby_vision() -> bool {
-        false
-    }
-}
-/// No protected film goes this way yet.
-mod licence {
-    pub fn is_ready() -> bool {
         false
     }
 }

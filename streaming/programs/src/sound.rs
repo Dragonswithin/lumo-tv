@@ -8,6 +8,7 @@
 //!
 //! Cobalt gives the description and bare frames. Netflix's program puts the head there itself, and
 //! frames of Dolby's always have one.
+use lumo_line::cast::seal::Seal;
 use lumo_line::cast::sound::{Code, Frame};
 
 const PLAIN: u32 = 2;
@@ -56,6 +57,20 @@ impl Sound {
             Self::Whole(_) => Frame::read(frame).is_some(),
         }
     }
+
+    /// The same for an encrypted frame, whose bytes say nothing here. A frame that has its own head can
+    /// have it in the clear, which only the shared `media` knows.
+    pub fn complete_sealed(self, frame: &mut Vec<u8>, seal: &mut Seal) -> bool {
+        let Self::Bare(aac) = self else {
+            return true;
+        };
+        let head = aac.head(frame.len());
+        if let Some(head) = head {
+            frame.splice(..0, head);
+            seal.add_before(HEAD);
+        }
+        head.is_some()
+    }
 }
 
 /// What all heads of a film have in common.
@@ -95,10 +110,16 @@ impl Aac {
         if Frame::read(out).is_some() {
             return true;
         }
-        let length = out.len() + HEAD;
-        if length >= 1 << 13 {
+        let Some(head) = self.head(out.len()) else {
             return false;
-        }
+        };
+        out.splice(..0, head);
+        Frame::read(out).is_some()
+    }
+
+    /// The head for a frame with so many bytes, or nothing if it is too long for one.
+    fn head(self, bytes: usize) -> Option<[u8; HEAD]> {
+        let length = bytes + HEAD;
         let Self { rate, channels } = self;
         let head = [
             0xff,
@@ -111,8 +132,7 @@ impl Aac {
             (length << 5) as u8 | 0x1f,
             0xfc,
         ];
-        out.splice(..0, head);
-        Frame::read(out).is_some()
+        (length < 1 << 13).then_some(head)
     }
 }
 
@@ -154,5 +174,18 @@ mod tests {
         }
         let aac = Aac::read(&[0x11, 0x90]).unwrap();
         assert!(!aac.complete(&mut vec![0; 8192]));
+    }
+
+    #[test]
+    fn an_encrypted_frame_gets_its_head_whatever_its_bytes_look_like() {
+        let sound = Sound::Bare(Aac::read(&[0x11, 0x90]).unwrap());
+        // By chance, they are a frame with a head.
+        let mut frame = vec![0x21; 300];
+        assert!(sound.complete(&mut frame));
+        let mut seal = Seal::new(&[1; 16], &[2; 16], vec![], frame.len()).unwrap();
+        assert!(sound.complete_sealed(&mut frame, &mut seal));
+        assert_eq!((frame.len(), seal.head()), (314, HEAD));
+        assert!(Frame::sealed(Code::Aac, &frame, seal.head()).is_some());
+        assert!(!sound.complete_sealed(&mut vec![0; 8192], &mut seal));
     }
 }

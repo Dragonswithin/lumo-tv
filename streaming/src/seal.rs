@@ -2,11 +2,12 @@
 //! Protected films: starts `lumo-cast-seal`, the only process that asks the sealed part of the chip,
 //! with a view of its own.
 //!
-//! What it does is in the browser's library, which has `cast/src/sealed.rs`, the same as for the
-//! Cast receiver, see there. This gives it what it needs and nothing else: the maker's library with
-//! its own libraries and Widevine's signed program, this TV's box of keys as the maker has wrapped
-//! it, only to read, two devices of the chip, and an empty folder in memory for its table of
-//! licences. The browser gets one end of a connection and never sees any of these.
+//! It works for the browser and for Cobalt, which both ask the same functions. What it does is in the
+//! browser's library, which has `cast/src/sealed.rs`, the same as for the Cast receiver, see there.
+//! This gives it what it needs and nothing else: the maker's library with its own libraries and
+//! Widevine's signed program, this TV's box of keys as the maker has wrapped it, only to read, two
+//! devices of the chip, and an empty folder in memory for its table of licences. The program gets
+//! one end of a connection and never sees any of these.
 //!
 //! All of the maker's files are read where the original has them. Without one of them, or without the
 //! base's connection, there are no protected films and everything else is as it was.

@@ -12,6 +12,9 @@
 //! names belong to the maker's library. What they are for is in the public interface of Widevine, with
 //! which every such library has to agree, and also the results: 0 is success.
 //!
+//! The TV's YouTube program links the same functions, so its library has this file too. That program
+//! also asks whether the TV has its box of keys, and only for it `has_session` is kept.
+//!
 //! Some functions would give the receiver an open picture, or let a page use a key for its own data.
 //! They get a no here and do not even have a kind of question, so a receiver in the wrong hands cannot
 //! ask for it either.
@@ -20,7 +23,9 @@ pub mod form;
 use form::Word::{self, Answer, Byte, Bytes, Fill, Inside, Keys, Message, Number, Piece, Room};
 use lumo_line::cast::seal::{SOCKET, is_connection};
 use std::ffi::{CString, c_char};
-use std::sync::{Mutex, OnceLock};
+#[cfg(no_chromium)]
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::{Mutex, Once, OnceLock};
 
 /// Nothing works without a success of the first function.
 const NOT_READY: usize = 1;
@@ -47,10 +52,12 @@ const KEY: &[Word] = &[Piece, Inside(16), Piece, Inside(16), Inside(16)];
 const TIME: &[Word] = &[Piece, Inside(16), Inside(16)];
 
 /// Every function that the receiver may use. Most begin with the number of a session.
-const KNOWN: [(u32, &[Word]); 31] = [
+const KNOWN: [(u32, &[Word]); 32] = [
     // Begin and end.
     (1, &[]),
     (2, &[]),
+    // Whether this TV has a good box of keys. It changes nothing.
+    (5, &[]),
     // Who this TV is, wrapped for Google, and its public number.
     (4, &[Room]),
     (7, &[Room]),
@@ -144,6 +151,7 @@ functions! {
     _oecc01();
     _oecc02();
     _oecc04(a b);
+    _oecc05();
     _oecc06(a b);
     _oecc07(a b);
     _oecc09(a);
@@ -198,6 +206,33 @@ pub fn is_ready() -> bool {
     is_connection(SOCKET) && unsafe { libc::poll(&mut state, 1, 0) } == 0
 }
 
+/// How many sessions the program has open.
+#[cfg(no_chromium)]
+static SESSIONS: AtomicU32 = AtomicU32::new(0);
+
+/// Whether the program has a session, which it opens before the first licence of a page. Its film can
+/// then be a protected one even if the first packets are not.
+#[cfg(no_chromium)]
+pub fn has_session() -> bool {
+    SESSIONS.load(Relaxed) != 0
+}
+
+/// Keep the number of sessions after a function with this result.
+#[cfg(no_chromium)]
+fn count(number: u32, result: usize) {
+    match number {
+        2 => SESSIONS.store(0, Relaxed),
+        9 if result == 0 => {
+            SESSIONS.fetch_add(1, Relaxed);
+        }
+        // The chip closes a session only once.
+        10 if result == 0 && has_session() => {
+            SESSIONS.fetch_sub(1, Relaxed);
+        }
+        _ => {}
+    }
+}
+
 /// Keep the connection away from programs that the receiver starts, such as those for its pages.
 pub fn keep() {
     // SAFETY: the call changes one flag of a file, or fails if there is no such file.
@@ -218,7 +253,10 @@ unsafe fn ask(number: u32, words: &[usize]) -> usize {
     }
     // SAFETY: as above, and the receiver waits for what this writes.
     let result = answer.and_then(|answer| unsafe { form::give(&answer, kinds, words) });
-    result.map_or_else(|| without(number), |result| result as usize)
+    let result = result.map_or_else(|| without(number), |result| result as usize);
+    #[cfg(no_chromium)]
+    count(number, result);
+    result
 }
 
 /// The result of a function if there is no answer.
@@ -255,6 +293,8 @@ fn exchange(question: &[u8]) -> Option<Vec<u8>> {
         libc::setsockopt(SOCKET, libc::SOL_SOCKET, libc::SO_RCVTIMEO, time, size);
         let bytes = question.as_ptr().cast();
         if libc::send(SOCKET, bytes, question.len(), libc::MSG_NOSIGNAL) < 0 {
+            static ONCE: Once = Once::new();
+            ONCE.call_once(|| crate::say("nobody is there who could ask the chip for a licence"));
             return None;
         }
         libc::recv(SOCKET, room.as_mut_ptr().cast(), room.len(), 0)
@@ -296,7 +336,7 @@ mod tests {
                 None => assert!([11, 24, 25, 26, 27, 40].contains(&number), "{name}"),
             }
         }
-        assert_eq!((asked, FUNCTIONS.len()), (KNOWN.len(), 37));
+        assert_eq!((asked, FUNCTIONS.len()), (KNOWN.len(), 38));
         // Another number twice in the table would never be found.
         for (i, (number, _)) in KNOWN.iter().enumerate() {
             assert!(KNOWN[..i].iter().all(|(other, _)| other != number));
@@ -310,6 +350,24 @@ mod tests {
             for refused in [_oecc11, _oecc24, _oecc25, _oecc26, _oecc27, _oecc40] {
                 assert_eq!(refused(), REFUSED);
             }
+        }
+    }
+
+    #[cfg(no_chromium)]
+    #[test]
+    fn a_program_has_a_session_from_its_opening_to_its_end() {
+        for (number, result, is_open) in [
+            (9, FAILED, false),
+            (9, 0, true),
+            (9, 0, true),
+            (10, 0, true),
+            (10, FAILED, true),
+            (10, 0, false),
+            (9, 0, true),
+            (2, 0, false),
+        ] {
+            count(number, result);
+            assert_eq!(has_session(), is_open, "{number} {result}");
         }
     }
 

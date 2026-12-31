@@ -36,7 +36,8 @@ const PICTURES: Area = Area {
     start: 0x20_0000,
     size: 0x80_0000,
 };
-/// Memory that a program asks for by its size. Cobalt keeps the list of its next packets there.
+/// Memory that a program asks for by its size. Cobalt keeps the list of its next packets there, see
+/// `orders`.
 const LIST: (u32, u32) = (0x2000, 0x4_1000);
 const FILE: usize = 0xa0_0000;
 
@@ -129,10 +130,24 @@ pub fn take_back(address: u32) {
     }
 }
 
+/// The memory with this address, or nothing if no program has it.
+pub fn given(address: u32) -> Option<&'static [AtomicU32]> {
+    let (start, size) = LIST;
+    let memory = Memory::get()?;
+    if address != start || !LIST_IS_TAKEN.load(Ordering::Relaxed) {
+        return None;
+    }
+    // SAFETY: it is inside of the file, at a multiple of four, and stays there. The program writes
+    // there too, which is why these are atomic.
+    Some(unsafe {
+        std::slice::from_raw_parts(memory.start.add(start as usize).cast(), size as usize / 4)
+    })
+}
+
 /// A packet in a ring, from its first byte on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
-    from: u32,
+    pub from: u32,
     length: u32,
 }
 
@@ -190,6 +205,11 @@ impl Ring {
         }
     }
 
+    /// Whether an address is one of its bytes.
+    pub fn has(&self, address: u32) -> bool {
+        (self.area.start..self.area.start + self.area.size).contains(&address)
+    }
+
     fn after(&self, place: u32, bytes: u32) -> u32 {
         let Area { start, size, .. } = *self.area;
         start + (place - start + bytes) % size
@@ -202,7 +222,7 @@ impl Ring {
         }
         // Only this function and `clear` change the word.
         let from = self.after(self.words[2].load(Ordering::Acquire), self.gap);
-        if !(self.area.start..self.area.start + self.area.size).contains(&from) {
+        if !self.has(from) {
             return None;
         }
         self.words[2].store(self.after(from, length), Ordering::Release);

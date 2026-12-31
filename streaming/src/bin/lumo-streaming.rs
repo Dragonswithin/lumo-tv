@@ -20,10 +20,9 @@
 //!
 //! The page of Prime Video shows nothing without a server of Amazon's on the TV, see `amazon`.
 //!
-//! Protected films, with Widevine, go the way of the Cast receiver's: the browser asks a process of
-//! its own for every step with a key, see `seal`, and the base has the pictures opened. Cobalt has no
-//! such process yet, so it plays no protected films. Netflix's program needs one already to say hello to
-//! its service, see `nfseal`.
+//! Protected films, with Widevine, go the way of the Cast receiver's: the browser or Cobalt asks a
+//! process of its own for every step with a key, see `seal`, and the base has the pictures opened.
+//! Netflix's program needs another such process already to say hello to its service, see `nfseal`.
 //!
 //! The browser is from 2019, Cobalt is still older, and both open pages of others. So, like Google's
 //! receiver in `cast/src`, each runs as a user without rights in mounts of its own, see `cage`. The
@@ -33,7 +32,7 @@
 //! Up to five processes: this one mounts and watches, a helper shows the finished pictures on the
 //! screen layer, with the only other device, see `cast/src/screen.rs`, and the first process in a
 //! namespace of its own starts the program and waits for it. The browser has two more, those of `seal`
-//! and `answers`. When the first process ends, the kernel ends every process of the program.
+//! and `answers`, and Cobalt that of `seal`. When the first process ends, the kernel ends every process of the program.
 /// The parts of the Cast receiver's program that this one shares. They are declared inside one
 /// module so that `screen` finds its own parts, and are named at the root as they expect.
 #[path = "../amazon.rs"]
@@ -274,11 +273,11 @@ fn show(
     let mut ways = Vec::new();
     let mut playready = None;
     let seal = match (program, opener) {
-        (Program::Browser, Some(opener)) => {
-            let (questions, browsers) = pair()?;
+        (Program::Browser | Program::Cobalt, Some(opener)) => {
+            let (questions, programs) = pair()?;
             let others = [MEDIA, PICTURES, LICENCE, KEYS];
             let seal = seal::start(folder, questions, opener, others);
-            ways.extend(seal.is_some().then_some((browsers, LICENCE)));
+            ways.extend(seal.is_some().then_some((programs, LICENCE)));
             seal
         }
         // Without it the program says itself that it cannot go on.

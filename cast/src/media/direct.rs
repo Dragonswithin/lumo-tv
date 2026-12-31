@@ -4,11 +4,12 @@
 //!
 //! It is the `Session` of the receiver without its delegates and its task runner. The one thread that
 //! owns a `Direct` pushes packets, and asks for `news` at least every `wait`. A packet is copied on the
-//! spot. If the answer is that it waits, the next one of the same track has to wait for `News::Taken`.
+//! spot, and with it the `Seal` of an encrypted one. If the answer is that it waits, the next one of the same track has to wait for `News::Taken`.
 use super::audio::Audio;
 use super::session::{Notice, Session};
 use super::video::Video;
 use super::{FAILED, SUCCESS};
+use lumo_line::cast::seal::{KeyName, Seal};
 use lumo_line::cast::{sound, video::Code};
 use std::ptr::NonNull;
 use std::time::Duration;
@@ -20,6 +21,8 @@ pub(crate) enum News {
     Taken(Track),
     /// The last packet of a track has played.
     Ended(Track),
+    /// The time of a key is over. The film waits until the program has another licence.
+    Expired(KeyName),
     Failed,
 }
 
@@ -48,19 +51,32 @@ impl Direct {
         direct
     }
 
-    /// A stream that begins at this time, in microseconds, with the tracks that it has. The answer is
-    /// false without a connection to the base.
-    pub fn start(&mut self, at: i64, sound: Option<sound::Code>, pictures: Option<Code>) -> bool {
+    /// A stream that begins at this time, in microseconds, with the tracks that it has. Pictures with a
+    /// seal can only come if `is_protected` is set. The answer is false without a connection to the
+    /// base.
+    pub fn start(
+        &mut self,
+        at: i64,
+        sound: Option<sound::Code>,
+        pictures: Option<Code>,
+        is_protected: bool,
+    ) -> bool {
         self.0.audio = sound.map(|code| Audio::Frames(Some(code)));
         // H.264 and HEVC come with their parameter sets in the pictures.
         let video = pictures.and_then(|code| Video::open(code, &[]));
+        let video = video.map(|video| video.protected(is_protected));
         video.is_none_or(|video| self.0.describe(video)) && self.0.start(at)
     }
 
     /// A packet, or the end of a track. The answer is whether the next one can follow at once, or
     /// nothing if the film cannot go on.
-    pub fn push(&mut self, track: Track, packet: Option<(i64, &[u8])>) -> Option<bool> {
-        match self.0.push(track, packet, None) {
+    pub fn push(
+        &mut self,
+        track: Track,
+        packet: Option<(i64, &[u8])>,
+        seal: Option<Seal>,
+    ) -> Option<bool> {
+        match self.0.push(track, packet, seal) {
             FAILED => None,
             status => Some(status == SUCCESS),
         }
@@ -86,7 +102,8 @@ impl Direct {
                 Notice::Complete(SUCCESS) => Some(News::Taken(track)),
                 Notice::Complete(_) | Notice::Error => Some(News::Failed),
                 Notice::End => Some(News::Ended(track)),
-                Notice::Size(_) | Notice::Expired(_) => None,
+                Notice::Expired(key) => Some(News::Expired(key)),
+                Notice::Size(_) => None,
             })
             .collect()
     }
