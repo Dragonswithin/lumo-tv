@@ -123,8 +123,8 @@ a few settings that cost the TV least. All of them can be changed in Litefin's o
 
 - One film at a time. A web app plays none before somebody has pressed OK in it. A page that loads its
   film earlier gets an error for it. A service of [the streaming list](../../streaming/apps) may play as
-  soon as it is open, because somebody has opened it from Hub or a phone. A Cast movie that waits behind
-  the app ends when a film of the app begins.
+  soon as it is open, because somebody has opened it from Hub or a phone, and a page that shows nothing
+  but its film is open, too. A Cast movie that waits behind the app ends when a film of the app begins.
 - A film always fills the screen, whatever the size of its element. The picture processor adds
   the black bars.
 - Only the normal speed. A page that asks for another one keeps playing at the normal one.

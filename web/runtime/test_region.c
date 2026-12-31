@@ -142,6 +142,23 @@ static void uncertain(const WPERectangle *boxes, guint count) {
     expect(FALSE, whole);
 }
 
+static void content(void) {
+    static guint8 page[WIDTH * 4 * 4];
+    const gsize hole = sizeof page - 4;
+    // Nothing yet, first without and then with the black of a service's page.
+    assert(!shows_something(page, sizeof page, FALSE));
+    for (gsize i = 3; i < sizeof page; i += 4)
+        page[i] = 255;
+    assert(!shows_something(page, sizeof page, TRUE));
+    // A film in one corner, then over the whole page.
+    page[hole + 3] = 0;
+    assert(shows_something(page, sizeof page, TRUE) && !shows_something(page, sizeof page, FALSE));
+    memset(page, 0, sizeof page);
+    assert(shows_something(page, sizeof page, TRUE));
+    page[hole + 1] = 1;
+    assert(shows_something(page, sizeof page, FALSE));
+}
+
 static void margins(void) {
     const WPERectangle small = {27, 14, 47, 35};
     const WPERectangle below = {142, 121, 512, 511}, limit = {142, 121, 512, 512};
@@ -281,6 +298,7 @@ int main(void) {
     regions(&view);
     for (int i = 0; i < BYTES; ++i)
         pixels[i] = (guint8)(i * 167 + (i >> 8) * 31 + i / (WIDTH * 4) * 17);
+    content();
     margins();
     grown();
     photo();

@@ -66,6 +66,16 @@ static void regions(WPEView *view) {
     klass->render_buffer = track_damage;
 }
 
+// Whether a page has drawn more than one color. With `solid`, a page that lets everything through at
+// some place shows a film there. That can be the whole page, and is the same color as black.
+static gboolean shows_something(const guint8 *pixels, gsize length, gboolean solid) {
+    for (gsize i = 0; i < length; i += 4)
+        if (pixels[i] != pixels[0] || pixels[i + 1] != pixels[1] || pixels[i + 2] != pixels[2] ||
+            (solid && !pixels[i + 3]))
+            return TRUE;
+    return FALSE;
+}
+
 static gboolean send_area(const guint8 *pixels, WPERectangle area) {
     if (area.width == WIDTH && area.height == HEIGHT)
         return write_all("LWE1", 4) && write_all(pixels, WIDTH * HEIGHT * 4);

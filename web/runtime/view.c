@@ -231,17 +231,11 @@ static void frame(WPEView *view, WPEBuffer *buffer, gpointer web) {
     if (test_video_showing)
         return;
 #endif
-    if (!presented && (!ready || !pixels[0] || pixels[0] == 255)) {
-        // Preserve Hub's opening card through the blank initial clear.
-        for (gsize i = 4; i < length; i += 4) {
-            if (pixels[i] != pixels[0] || pixels[i + 1] != pixels[1] || pixels[i + 2] != pixels[2]) {
-                presented = TRUE;
-                break;
-            }
-        }
-        if (!presented)
-            return;
-    }
+    // Preserve Hub's opening card through the blank initial clear. A page of a service has black behind
+    // everything, see tv.h, so only its film can leave a hole.
+    if (!presented && (!ready || !pixels[0] || pixels[0] == 255) &&
+        !shows_something(pixels, length, tv_width && arrived))
+        return;
     presented = TRUE;
     // A website can go on loading for minutes, so what a person sees there takes keys at once.
     if (!ready && arrived)
