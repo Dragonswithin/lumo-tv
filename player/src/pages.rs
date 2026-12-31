@@ -6,6 +6,7 @@ mod details;
 mod phone;
 mod shelves;
 mod songs;
+mod sorting;
 mod sources;
 mod special;
 #[cfg(test)]
@@ -74,7 +75,7 @@ pub struct Visit {
     local: bool,
     pub(crate) clients: usize,
     access: Access,
-    access_file: Option<crate::logins::AssistantFile>,
+    access_file: Option<crate::logins::Preferences>,
     access_notice: Option<&'static str>,
     signed_in: bool,
     setup: account::Setup,
@@ -82,8 +83,10 @@ pub struct Visit {
     source: Option<Source>,
     home: Option<Home>,
     shelf: Option<shelves::Shelf>,
-    /// The names of the lists on the way here, for a return to one of them.
-    trail: Vec<(String, String)>,
+    /// The lists on the way here, for a return to one of them.
+    trail: Vec<shelves::Seen>,
+    /// The order of each library that somebody has changed.
+    sorts: std::collections::BTreeMap<String, crate::library::sort::Sort>,
     details: Option<details::Details>,
     languages: details::Languages,
     /// The music that was started last, and which of its songs plays while one does.
@@ -323,6 +326,7 @@ impl Visit {
         match name {
             "settings" => Ok(self.settings(library)),
             "access" => Ok(self.access_page()),
+            _ if sorting::is_page(name) => self.sort_page(name),
             "logout" => Ok(self.logout()),
             player::TRACKS if self.song.is_some() => {
                 let queue = self.queue.as_ref().ok_or(STALE)?;
@@ -470,6 +474,7 @@ impl Visit {
                 self.forget();
                 library.sign_out_special(which)?;
             }
+            _ if sorting::is_page(name) => next = self.choose_sort(name, row)?,
             ("access", id, _) => {
                 next = self.choose_access(id)?.into();
             }

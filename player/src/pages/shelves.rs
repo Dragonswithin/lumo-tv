@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! One list kept through a visit to a title, with the names of those
-//! before it. Bound the row count on the wire even for a full
-//! 5,000-item library.
+//! One list kept through a visit to a title, with the names of those before it. A list is one page,
+//! however long it is, up to `MOST_ITEMS`: the base draws what is around the focus and asks for those
+//! pictures only. A library of films or shows also has the button of `sorting`.
 use super::*;
+use crate::library::sort::Sort;
 use crate::library::{Home, Item, Kind, books};
 use player::browse::Section;
 use std::time::Duration;
 
-pub(super) const ROWS: usize = 56; // eight groups of seven visible rows
 const TRAIL: usize = 24; // as many pages as Base can go back
 const BEGUN: usize = 12;
 
@@ -15,14 +15,17 @@ pub(super) struct Shelf {
     pub name: String,
     pub title: String,
     pub items: Vec<Item>,
+    /// For a library of films or shows: whether it has shows.
+    shows: Option<bool>,
+    /// The order in which its entries came.
+    sort: Sort,
 }
 
-/// The name of a list without the number of its group.
-fn split(name: &str) -> (&str, Option<&str>) {
-    match name.rsplit_once('.') {
-        Some((head, group)) if is_one(head) => (head, Some(group)),
-        _ => (name, None),
-    }
+/// What a list was, for a return to it.
+pub(super) struct Seen {
+    name: String,
+    title: String,
+    shows: Option<bool>,
 }
 
 /// Whether this is the name of a list with entries of the library.
@@ -163,6 +166,17 @@ pub(super) fn home(home: &Home, server: &str) -> Page {
 }
 
 impl Shelf {
+    /// A list that is not a library, so it has no order to choose.
+    pub fn new(name: String, title: String, items: Vec<Item>) -> Self {
+        Self {
+            name,
+            title,
+            items,
+            shows: None,
+            sort: Sort::default(),
+        }
+    }
+
     /// Use the actual media kinds. Folder names can be in any language
     /// and a series, its seasons and its episodes need different art.
     fn section(&self) -> Section {
@@ -208,7 +222,7 @@ impl Shelf {
         }
     }
 
-    pub fn page(&self, group: Option<usize>) -> Result<Page> {
+    pub fn page(&self) -> Result<Page> {
         let items = &self.items;
         let section = self.section();
         let mut page = Page {
@@ -221,16 +235,13 @@ impl Shelf {
             is_mixed(&self.name) || self.name.starts_with("list.u-") && section == Section::Library;
         let is_photo = |item: &&Item| item.kind == Kind::Photo;
         let count = items.iter().filter(is_photo).count();
-        let rows = |from: usize, items: &[Item]| -> Vec<Row> {
-            let mut number = self.items[..from].iter().filter(is_photo).count();
-            let row = |item: &Item| match item.kind {
-                Kind::Photo => {
-                    number += 1;
-                    photo(item, is_mixed, number, count)
-                }
-                _ => item_row(item, is_mixed),
-            };
-            items.iter().map(row).collect()
+        let mut number = 0;
+        let row = |item: &Item| match item.kind {
+            Kind::Photo => {
+                number += 1;
+                photo(item, is_mixed, number, count)
+            }
+            _ => item_row(item, is_mixed),
         };
         let above = if is_mixed {
             Vec::new()
@@ -248,61 +259,50 @@ impl Shelf {
                         "There is nothing here yet."
                     }),
                 );
-        } else if let Some(group) = group {
-            let chunk = items.chunks(ROWS).nth(group).ok_or(STALE)?;
-            page.rows = rows(group * ROWS, chunk);
-            if chunk.iter().any(|item| is_photo(&item)) {
-                // A slide show goes on there, too.
-                let part = |group: usize, id: &str, title: &str| {
-                    let (from, to) = (group * ROWS + 1, items.len().min((group + 1) * ROWS));
-                    let name = format!("{}.{group}", self.name);
-                    (from <= to).then(|| link(id, title, &name, &format!("{from}–{to}")))
-                };
-                page.rows
-                    .extend(part(group + 1, player::NEXT, "Next Photos"));
-                let before = group.checked_sub(1);
-                page.rows
-                    .extend(before.and_then(|group| part(group, player::BEFORE, "Photos Before")));
-            }
-        } else if items.len() > ROWS {
-            // The index shows one cover for each range. A very long
-            // recording still keeps Play and Shuffle over its groups.
-            if above.is_empty() {
-                page.summary = Section::Collections.label().into();
-            }
-            page.rows.extend(above);
-            for (i, chunk) in items.chunks(ROWS).enumerate() {
-                let from = i * ROWS + 1;
-                let to = i * ROWS + chunk.len();
-                let title = format!(
-                    "{} – {}",
-                    words::cut(&chunk[0].name, 27),
-                    words::cut(&chunk[chunk.len() - 1].name, 27)
-                );
-                let name = format!("{}.{}", self.name, i);
-                page.rows.push(
-                    link(&name, &title, &name, &format!("{from}–{to}"))
-                        .with_art(chunk.iter().find_map(|item| item.art.as_deref())),
-                );
-            }
         } else {
             // A book without chapters is only what is above it.
             let is_whole = items.len() == 1 && items[0].kind == Kind::Chapter;
             page.rows.extend(above);
             if !is_whole {
-                page.rows.extend(rows(0, items));
+                page.rows.extend(items.iter().map(row));
             }
+            // Last, so the first poster has the focus and Up reaches it.
+            let library = self.name.strip_prefix("list.");
+            let library = library.filter(|_| self.shows.is_some());
+            page.rows
+                .extend(library.map(|id| sorting::button(id, self.sort)));
         }
         Ok(page)
     }
 
-    /// Whether this is its page or one of its groups.
+    /// Whether this is its page.
     pub fn has(&self, name: &str) -> bool {
-        split(name).0 == self.name
+        name == self.name
     }
 }
 
 impl Visit {
+    /// Whether this list is a library of films or shows, and if so whether it has shows.
+    pub(super) fn shows(&self, name: &str) -> Option<bool> {
+        if let Some(shelf) = self.shelf.as_ref().filter(|shelf| shelf.name == name) {
+            return shelf.shows;
+        }
+        let library = name.strip_prefix("list.")?;
+        let folders = self.home.iter().flat_map(|home| &home.folders);
+        let note = folders.filter(|folder| folder.id == library);
+        let found = note
+            .filter_map(|folder| match folder.note.as_deref() {
+                Some("Movies") => Some(false),
+                Some("Shows") => Some(true),
+                _ => None,
+            })
+            .next();
+        found.or_else(|| {
+            let mut trail = self.trail.iter();
+            trail.find(|seen| seen.name == name)?.shows
+        })
+    }
+
     pub(super) fn clear_shelves(&mut self) {
         self.cancel_phone();
         self.source = None;
@@ -355,13 +355,12 @@ impl Visit {
     }
 
     pub(super) fn shelf(&mut self, library: &mut dyn Library, name: &str) -> Result<Page> {
-        let (name, group) = split(name);
-        let group = group.map(|n| n.parse().map_err(|_| STALE)).transpose()?;
         if let Some(shelf) = &self.shelf
             && shelf.name == name
         {
-            return shelf.page(group);
+            return shelf.page();
         }
+        let mut shows = None;
         let (title, items) = match name {
             _ if is_of_home(name) => {
                 if self.home.is_none() {
@@ -396,23 +395,37 @@ impl Visit {
                     .map(|item| item.name.clone())
                     .or_else(|| {
                         let mut trail = self.trail.iter();
-                        trail.find(|(list, _)| list == name).map(|(_, t)| t.clone())
+                        let seen = trail.find(|seen| seen.name == name);
+                        seen.map(|seen| seen.title.clone())
                     })
                     .unwrap_or_else(|| "Library".into());
-                (label, library.browse(id)?)
+                shows = self.shows(name);
+                let sort = self.sort_of(id);
+                let items = match shows {
+                    Some(shows) if sort != Sort::default() => library.sorted(id, shows, sort)?,
+                    _ => library.browse(id)?,
+                };
+                (label, items)
             }
         };
-        self.trail.retain(|(list, _)| list != name);
+        self.trail.retain(|seen| seen.name != name);
         if self.trail.len() == TRAIL {
             self.trail.remove(0);
         }
-        self.trail.push((name.into(), title.clone()));
+        self.trail.push(Seen {
+            name: name.into(),
+            title: title.clone(),
+            shows,
+        });
+        let sort = name.strip_prefix("list.").map(|id| self.sort_of(id));
         let shelf = Shelf {
             name: name.into(),
             title,
             items,
+            shows,
+            sort: sort.unwrap_or_default(),
         };
-        let page = shelf.page(group)?;
+        let page = shelf.page()?;
         self.shelf = Some(shelf);
         Ok(page)
     }

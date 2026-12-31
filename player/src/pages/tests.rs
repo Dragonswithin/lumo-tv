@@ -147,19 +147,48 @@ fn a_hidden_code_an_old_ticket_and_an_old_row_cannot_do_anything() {
 }
 
 #[test]
+fn a_library_keeps_the_order_that_somebody_chose() {
+    let room = crate::logins::tests::Room::new("sorting");
+    let mut s = Sample::default();
+    let open_it = |s: &mut Sample| {
+        let mut visit = Visit::new(8).with_access(room.access());
+        let home = read(&mut visit, s, "home");
+        let films = read(&mut visit, s, &open(&home, "Films"));
+        (visit, films)
+    };
+    let (mut visit, films) = open_it(&mut s);
+    let button = films.rows.last().unwrap();
+    let choices = read(&mut visit, &mut s, &target(button));
+    // Films have no newest episode. The two directions come last.
+    let ids: Vec<_> = choices.rows.iter().map(|row| row.id.as_str()).collect();
+    let by = [
+        "by.name",
+        "by.added",
+        "by.released",
+        "by.rating",
+        "by.played",
+    ];
+    assert_eq!(ids, [&by[..], &["order.up", "order.down"]].concat());
+    action(&mut visit, &mut s, "by.added");
+    let list = visit.visible.as_ref().unwrap().0.clone();
+    let films = read(&mut visit, &mut s, &list);
+    let chosen = "Sort: Date Added, Newest First";
+    assert_eq!(films.rows.last().unwrap().title, chosen);
+    visit.leave(&mut s);
+    assert_eq!(open_it(&mut s).1.rows.last().unwrap().title, chosen);
+}
+
+#[test]
 fn all_films_and_a_search_hit_are_reachable() {
     let mut v = Visit::new(8);
     let mut s = Sample::default();
     let home = read(&mut v, &mut s, "home");
     let films = read(&mut v, &mut s, &open(&home, "Films"));
-    assert_eq!(films.rows.len(), 2);
-    let mut total = 0;
-    for row in &films.rows {
-        let page = read(&mut v, &mut s, &target(row));
-        total += page.rows.len();
-        assert!(page.rows.iter().all(|r| target(r).starts_with("title.")));
-    }
-    assert_eq!(total, 83);
+    // One list, with the button for its order after the last film.
+    assert_eq!(films.rows.len(), 84);
+    assert_eq!(films.rows.last().unwrap().title, "Sort: Name, A to Z");
+    let posters = &films.rows[..83];
+    assert!(posters.iter().all(|r| target(r).starts_with("title.")));
     read(&mut v, &mut s, "home");
     for (query, expected) in [("Über", "Überfahrt nach Süden"), ("absent name", "Back")] {
         let (found, _) = ask_page(
@@ -798,12 +827,8 @@ fn only_a_known_unfinished_title_gets_a_progress_bar() {
     let mut film = Item::new("a".into(), Kind::Film, "Film".into());
     film.length = Duration::MAX;
     let card = |entry: &Item| {
-        let shelf = shelves::Shelf {
-            name: "list.a".into(),
-            title: "Movies".into(),
-            items: vec![entry.clone()],
-        };
-        shelf.page(None).unwrap().rows[0].progress
+        let shelf = shelves::Shelf::new("list.a".into(), "Movies".into(), vec![entry.clone()]);
+        shelf.page().unwrap().rows[0].progress
     };
     assert_eq!(card(&film), None);
     film.position = Duration::from_nanos(1);

@@ -11,8 +11,10 @@ mod letters;
 mod listing;
 mod music;
 mod skips;
+mod sorting;
 mod storage;
 use crate::failure::{ADDRESS, BAD, EXPIRED, GONE, SAVE, availability, error};
+use crate::library::sort::Sort;
 use crate::library::*;
 use crate::logins::{Place, random_id};
 use crate::wire::{Client, Denial, quote};
@@ -446,6 +448,9 @@ impl Library for Jellyfin {
     }
     fn list(&mut self, id: &str) -> Result<Vec<Item>> {
         self.with(|s, t| s.list(id, t))
+    }
+    fn sorted(&mut self, id: &str, shows: bool, sort: Sort) -> Result<Vec<Item>> {
+        self.with(|s, t| s.sorted(id, shows, sort, t))
     }
     fn search(&mut self, words: &str) -> Result<Vec<Item>> {
         self.with(|s, t| s.search(words, t))

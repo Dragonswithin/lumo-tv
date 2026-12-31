@@ -117,14 +117,10 @@ impl Visit {
             Kind::Photo if !resume => {
                 let photo = |i: &Item| i.kind == Kind::Photo;
                 let index = items[..at].iter().filter(|i| photo(i)).count();
-                let shelf = shelves::Shelf {
-                    name: name.clone(),
-                    title: "Photos".into(),
-                    items: items.into_iter().filter(photo).collect(),
-                };
-                let group = (shelf.items.len() > shelves::ROWS).then_some(index / shelves::ROWS);
-                let view = shelf.page(group)?;
-                (index % shelves::ROWS, "PHOTO", Pick::Photos(shelf), view)
+                let items = items.into_iter().filter(photo).collect();
+                let shelf = shelves::Shelf::new(name.clone(), "Photos".into(), items);
+                let view = shelf.page()?;
+                (index, "PHOTO", Pick::Photos(shelf), view)
             }
             _ => return Err(STALE),
         };
@@ -256,7 +252,7 @@ mod tests {
     use crate::sample::Sample;
 
     #[test]
-    fn phone_play_shows_the_selected_photo_and_keeps_adjacent_groups() {
+    fn phone_play_shows_the_selected_photo_among_all_the_others() {
         let mut library = Sample::default();
         let mut visit = Visit::new(8);
         let make = |i| Item::new(format!("p{i}"), Kind::Photo, format!("Photo {i}"));
@@ -266,7 +262,7 @@ mod tests {
             .prepare_phone(&mut library, Source::Jellyfin, photos, 59, false)
             .unwrap();
         assert_eq!(action, "PHOTO");
-        assert_eq!(row, 2);
+        assert_eq!(row, 58);
         let address = player::address(8, &name);
         let reply = visit
             .request(&mut library, &Order::Page(address.clone()), false)
@@ -277,15 +273,8 @@ mod tests {
         };
         assert_eq!(photo.number, 59);
         assert_eq!(photo.count, 60);
-        let earlier = page.rows.iter().find(|r| r.id == player::BEFORE).unwrap();
-        let Value::Page { id, .. } = &earlier.value else {
-            panic!()
-        };
-        let address = player::address(8, id);
-        let reply = visit
-            .request(&mut library, &Order::Page(address.clone()), false)
-            .unwrap();
-        assert_eq!(Page::read(&reply.lines, &address).unwrap().rows[0].id, "p0");
+        assert_eq!(page.rows.len(), 60);
+        assert_eq!(page.rows[0].id, "p0");
     }
 
     #[test]

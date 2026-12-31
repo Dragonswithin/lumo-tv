@@ -25,7 +25,7 @@ impl Access {
 }
 
 impl Visit {
-    pub(crate) fn with_access(mut self, file: crate::logins::AssistantFile) -> Self {
+    pub(crate) fn with_access(mut self, file: crate::logins::Preferences) -> Self {
         if !self.local {
             self.access = match file.read() {
                 Ok(None) => Access::Off,
@@ -37,6 +37,7 @@ impl Visit {
                     Access::Off
                 }
             };
+            self.sorts = file.sorts();
             self.access_file = Some(file);
         }
         self

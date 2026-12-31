@@ -72,7 +72,7 @@ impl Service {
         library: Box<dyn Library>,
         door: PathBuf,
         tv_user: u32,
-        access: crate::logins::AssistantFile,
+        access: crate::logins::Preferences,
     ) -> Result<Self> {
         // The base opens both doors in one folder.
         let door_of_pictures = Path::new(art::DOOR).file_name().unwrap_or_default();

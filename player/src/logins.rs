@@ -4,7 +4,8 @@
 //! `Allowed` opens them. It checks the marker of a reset while the starter can still read that, and
 //! opens the folder only after the program has given up its privileges. A `Folder` is locked as long as the
 //! program runs, and belongs to it alone. In it, each server has a `Place` with one file. A code that
-//! waits for somebody and a password are never in one.
+//! waits for somebody and a password are never in one. `Preferences` keeps
+//! what somebody has chosen apart from the accounts in one more file.
 //!
 //! The file of Jellyfin is as old as Player. If it is damaged, Player does not start. Those of the
 //! music and the photo server came later. An older Player leaves them alone, and one that cannot be read
@@ -12,11 +13,13 @@
 //! `start/src/releases.rs`, which removes them together with the program.
 use crate::immich::Immich;
 use crate::jellyfin::Jellyfin;
+use crate::library::sort::Sort;
 use crate::servers::Servers;
 use crate::subsonic::Subsonic;
 use lumo_line::reset::pending;
 use rustls::RootCertStore;
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::collections::BTreeMap;
 use std::ffi::CStr;
 use std::fs::File;
 use std::io::{self, Error, ErrorKind, Read, Result, Write};
@@ -56,7 +59,7 @@ impl Allowed {
         self,
         folder: &Path,
         roots: Arc<RootCertStore>,
-    ) -> Result<(Servers, AssistantFile)> {
+    ) -> Result<(Servers, Preferences)> {
         let folder = Arc::new(Folder::open(folder)?);
         let main = Place::new(&folder, MAIN)?;
         let music = Place::new(&folder, MUSIC)?;
@@ -66,26 +69,70 @@ impl Allowed {
             Subsonic::saved(music, roots.clone()),
             Immich::saved(photos, roots),
         );
-        Ok((servers, AssistantFile(folder)))
+        Ok((servers, Preferences(folder)))
     }
 }
 
-/// Keep this preference in the same locked private folder as the accounts.
-/// A bad preference must not keep Player from starting.
+/// What a person has chosen on this TV apart from the accounts: Assistant Access and the order of
+/// each library. It is in the same locked private folder, in the file `access.json`, which every
+/// installed starter already removes with Player. A bad preference must not keep Player from starting.
 #[derive(Clone)]
-pub struct AssistantFile(Arc<Folder>);
+pub struct Preferences(Arc<Folder>);
 
-impl AssistantFile {
-    pub(crate) fn read(&self) -> Result<Option<String>> {
-        Place::new(&self.0, ACCESS)?.read()
+/// An earlier Player has written only the word for Assistant Access.
+#[derive(Default, Serialize, Deserialize)]
+struct Chosen {
+    #[serde(default)]
+    access: Option<String>,
+    #[serde(default)]
+    sort: BTreeMap<String, Sort>,
+}
+
+impl Preferences {
+    fn chosen(&self) -> Result<Chosen> {
+        let value: Option<serde_json::Value> = Place::new(&self.0, ACCESS)?.read()?;
+        Ok(match value {
+            None => Chosen::default(),
+            Some(serde_json::Value::String(access)) => Chosen {
+                access: Some(access),
+                ..Chosen::default()
+            },
+            Some(value) => serde_json::from_value(value).map_err(|_| ErrorKind::InvalidData)?,
+        })
     }
 
-    pub(crate) fn save(&self, choice: &str) -> Result<()> {
-        let result = Place::new(&self.0, ACCESS).and_then(|place| place.save(&choice));
+    pub(crate) fn read(&self) -> Result<Option<String>> {
+        Ok(self.chosen()?.access)
+    }
+
+    /// The order of each library that somebody has changed. Without a readable file there is none.
+    pub(crate) fn sorts(&self) -> BTreeMap<String, Sort> {
+        self.chosen().map(|chosen| chosen.sort).unwrap_or_default()
+    }
+
+    pub(crate) fn save(&self, access: &str) -> Result<()> {
+        let result = self.write(Chosen {
+            access: Some(access.into()),
+            sort: self.sorts(),
+        });
         // Even with no space for a new file, try to revoke any old grant.
         result.inspect_err(|_| {
             let _ = self.0.remove(ACCESS[0]);
         })
+    }
+
+    pub(crate) fn save_sorts(&self, sort: BTreeMap<String, Sort>) -> Result<()> {
+        let access = self.chosen().ok().and_then(|chosen| chosen.access);
+        self.write(Chosen { access, sort })
+    }
+
+    /// Without an order to keep, the file has only the word, which an earlier Player reads too.
+    fn write(&self, chosen: Chosen) -> Result<()> {
+        let place = Place::new(&self.0, ACCESS)?;
+        match chosen.access {
+            Some(access) if chosen.sort.is_empty() => place.save(&access),
+            access => place.save(&Chosen { access, ..chosen }),
+        }
     }
 }
 
@@ -243,8 +290,8 @@ pub(crate) mod tests {
         }
 
         /// Opened again each time, as by a new start of the program.
-        pub fn access(&self) -> AssistantFile {
-            AssistantFile(Arc::new(Folder::open(&self.0).unwrap()))
+        pub fn access(&self) -> Preferences {
+            Preferences(Arc::new(Folder::open(&self.0).unwrap()))
         }
 
         pub fn places(&self) -> [Place; 3] {

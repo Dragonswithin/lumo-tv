@@ -291,9 +291,9 @@ a user of its own without administrator rights is the better choice.
 
 Artists, albums, recently added and recently played albums, favorites,
 playlists, a random mix and songs are lists of their own. Above 2,048
-artists or albums, choose a letter. An exceptionally long letter has
-numbered groups. On the TV the first albums open directly. **More albums**
-shows the remaining groups while Back returns to the same selection.
+artists or albums, choose a letter. On the TV the first albums of a long
+letter open directly. **More albums** shows the rest in one list while
+Back returns to the same selection.
 Player looks up the letters in the background and keeps the selected
 letter’s albums until you change letters or close Player. The assistant
 still sees the complete catalog in its original groups.
@@ -688,7 +688,7 @@ the saved choice before opening the library. USB and network-off visits
 keep access off.
 
 Base owns focus and history. Player names rows with stable item IDs
-and splits long lists into groups of 56. A title
+and sends each list whole. A title
 keeps the selected tracks while a film plays and uses the last
 reported display position on return. The next title prefers the last
 chosen languages during this visit. A server can change what is
@@ -1032,7 +1032,8 @@ clients. Choosing **Off** disconnects everyone and blocks new
 connections. Changing access or closing the visit discards existing
 connections and plans.
 
-The choice stays in Player’s private `access.json` across visits,
+The choice stays in Player’s private `access.json`, which also has
+the order of each library, across visits,
 standby, sign-outs and updates. Player checks the owner, file type
 and permissions and replaces the file atomically in its locked
 settings directory. A missing file means Off. An unreadable file

@@ -20,6 +20,7 @@ pub mod books;
 pub mod music;
 pub mod search;
 pub mod skips;
+pub mod sort;
 
 use lumo_line::player::{art::Art, day::Day, skip::Skip};
 use std::io::{Read, Seek};
@@ -476,6 +477,11 @@ pub trait Library: Send {
         self.list(id)
     }
     fn leave_browse(&mut self) {}
+    /// A library of films or shows in another order than by name. The server sorts it. Another
+    /// library keeps its own order.
+    fn sorted(&mut self, id: &str, _shows: bool, _sort: sort::Sort) -> Result<Vec<Item>> {
+        self.browse(id)
+    }
     fn search(&mut self, words: &str) -> Result<Vec<Item>>;
     /// Only for a film, an episode and a video. All that is known of a song or a chapter is in its `Item`.
     fn title(&mut self, id: &str) -> Result<Title>;

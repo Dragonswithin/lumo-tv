@@ -9,8 +9,9 @@ use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::Duration;
 
-/// Longer than every answer. A program that sends more is out of order.
-const LONGEST: u64 = 1 << 20;
+/// Longer than every answer, also a page with a whole library. A program that sends more is out of
+/// order.
+const LONGEST: u64 = 8 << 20;
 
 /// Hear what the program with this folder tells everybody.
 pub fn listen(folder: &Path) -> Result<Lines> {

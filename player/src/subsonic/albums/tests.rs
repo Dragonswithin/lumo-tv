@@ -164,7 +164,7 @@ fn the_first_albums_precede_the_tail_and_back_keeps_the_same_group() {
     let started = counts.blocks.load(Relaxed);
     assert_eq!(first.rows.len(), CHANCE);
     let last = opens(first.rows.last().unwrap());
-    let groups = page(last);
+    let rest = page(last);
     let full = start.elapsed();
     let loaded = counts.calls.load(Relaxed);
     let blocks = counts.blocks.load(Relaxed);
@@ -180,22 +180,18 @@ fn the_first_albums_precede_the_tail_and_back_keeps_the_same_group() {
         .take(FIRST)
         .map(|row| row.id.clone())
         .collect();
-    for group in &groups.rows {
-        let rows = page(opens(group));
-        ids.extend(rows.rows.into_iter().map(|row| row.id));
-    }
+    ids.extend(rest.rows.iter().map(|row| row.id.clone()));
     assert_eq!(ids.len(), S);
     assert!(
         ids.iter()
             .enumerate()
             .all(|(i, id)| *id == format!("sb-{}", i + START))
     );
-    let group = opens(&groups.rows[3]);
-    let row = page(group).rows[7].clone();
+    let row = rest.rows[7].clone();
     assert!(!row.art.is_empty());
     assert_eq!(page(opens(&row)).rows[0].title, "Play");
     let back = Instant::now();
-    assert_eq!(page(group).rows[7], row);
+    assert_eq!(page(last).rows[7], row);
     assert_eq!(page(opens(letter)), first);
     assert_eq!(counts.calls.load(Relaxed), loaded);
     eprintln!(

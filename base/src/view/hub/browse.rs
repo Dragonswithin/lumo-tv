@@ -91,6 +91,11 @@ impl Layout {
                 _ => (Page::Shelf(section), 4, 2, 0),
             }
         };
+        // A library of films or shows has its order above the posters.
+        let tools = tools
+            + usize::from(
+                matches!(page, Page::Shelf(_)) && rows.last().is_some_and(|row| row.id == "sort"),
+            );
         let cells = count.checked_sub(tools)?;
         let featured = if page == Page::Home(Source::Jellyfin) {
             rows[..cells]
@@ -202,7 +207,9 @@ impl Layout {
                 (self.featured + at).min(last)
             }
             Key::Up if at >= self.across => at - self.across,
-            Key::Up if matches!(self.page, Page::Home(_)) => self.cells + at.min(self.tools - 1),
+            Key::Up if matches!(self.page, Page::Home(_) | Page::Shelf(_)) && self.tools > 0 => {
+                self.cells + at.min(self.tools - 1)
+            }
             Key::Down
                 if at >= self.featured
                     && ((at - self.featured) / self.across + 1) * self.across + self.featured
@@ -210,7 +217,8 @@ impl Layout {
             {
                 (at + self.across).min(last)
             }
-            Key::Down if self.tools > 0 => self.cells,
+            // A held Down stops at the end of a long list.
+            Key::Down if self.tools > 0 && !matches!(self.page, Page::Shelf(_)) => self.cells,
             _ => at,
         }
     }

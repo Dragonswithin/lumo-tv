@@ -5,7 +5,7 @@ use super::browse::Accounts;
 use super::easel::Source;
 use crate::feed::{Feed, song::Song};
 use crate::library::{Account, Library, Moment, Result, Wish};
-use crate::logins::AssistantFile;
+use crate::logins::Preferences;
 use crate::pages::{Access, Reply, Visit};
 use crate::playback::Program;
 use crate::subtitles::Subtitles;
@@ -131,7 +131,7 @@ fn run(
     mut out: Slot<Delivery>,
     active: Arc<AtomicU64>,
     pictures: Source,
-    access: AssistantFile,
+    access: Preferences,
 ) {
     let mut session: Option<Session> = None;
     while let Some(Task(owner, job)) = jobs.recv() {
@@ -291,7 +291,7 @@ impl Worker {
     pub fn start(
         library: Box<dyn Library>,
         pictures: Source,
-        access: AssistantFile,
+        access: Preferences,
     ) -> io::Result<Self> {
         let active = Arc::new(AtomicU64::new(0));
         let current = active.clone();

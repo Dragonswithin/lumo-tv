@@ -40,8 +40,9 @@ one to see the [individual titles](changes/player-install.md#progress-on-player-
 
 Use the arrows to move within a gallery. Up from the first row of a
 server reaches **Search** and **Settings**. Search stays in that source.
-A long collection has an index with one cover and the range of names
-for each group. OK on a photo opens it at full size. Back returns to
+Every library, folder, collection and album is one list, up to 5,000
+entries, and Down held moves through it a screen at a time. Back from a
+title returns to the same place. OK on a photo opens it at full size. Back returns to
 the same tile. Player uses the [camera orientation](changes/player-install.md#camera-orientation-for-jpeg-photos)
 in JPEG files for both the tile and the full-screen photo. A home video also offers **Play Without Sound** for
 this viewing only. The volume setting stays where it was. This
@@ -249,6 +250,17 @@ Both films returned to the same search result. Both sign-outs reached
 the server, the local account was gone and HDMI-5 and sound settings
 were restored. A correctly declared 24 fps file, MP4 and a panel
 check remain open.
+
+## The order of films and shows
+
+A library of films or shows on Jellyfin has a button above its posters
+that says the order, such as **Sort: Name, A to Z**. Press Up from the
+first row and OK. Choose Name, Date Added, Release Date (for a show, when
+it was first on air), Latest Episode (shows only), Community Rating or
+Last Played, then OK. Names begin with A to Z, the others with the newest
+or highest first. Open the page again to turn the direction around. Back
+leaves without a change. The server does the sorting, and the TV keeps
+the choice for each library.
 
 ## Mixed libraries
 

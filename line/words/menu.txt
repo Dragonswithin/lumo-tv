@@ -3861,3 +3861,61 @@ Non terminé
 This phone hasn’t finished its setup. If it doesn’t within a day, the new pairing is removed.
 Este móvil no terminó la configuración. Si no lo hace en un día, se borra la vinculación nueva.
 Ce téléphone n’a pas terminé. S’il ne le fait pas d’ici un jour, la nouvelle association est retirée.
+
+# The order of a library in Lumo Player
+
+Sort
+Ordenar
+Trier
+
+Sort: {=}, {=}
+Orden: {=}, {=}
+Tri : {=}, {=}
+
+Choose the order of this list.
+Elija el orden de esta lista.
+Choisissez l’ordre de cette liste.
+
+Date Added
+Fecha de llegada
+Date d’ajout
+
+Release Date
+Fecha de estreno
+Date de sortie
+
+Latest Episode
+Último episodio
+Dernier épisode
+
+Community Rating
+Valoración del público
+Note du public
+
+Last Played
+Última reproducción
+Dernière lecture
+
+A to Z
+De la A a la Z
+De A à Z
+
+Z to A
+De la Z a la A
+De Z à A
+
+Newest First
+Primero lo más nuevo
+Les plus récents d’abord
+
+Oldest First
+Primero lo más antiguo
+Les plus anciens d’abord
+
+Highest First
+Primero lo mejor
+Les meilleurs d’abord
+
+Lowest First
+Primero lo peor
+Les moins bons d’abord

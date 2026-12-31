@@ -58,6 +58,8 @@ impl Layout {
         match self.page {
             Page::Home(Source::Usb) => Area::new(SAFE.right() - 274, 157, 274, 72),
             Page::Sources => Area::new(SAFE.right() - 264, 923, 264, 80),
+            // It says the order, in any of the three languages.
+            Page::Shelf(_) => Area::new(SAFE.right() - 720, 157, 720, 72),
             _ => Area::new(
                 SAFE.right() - 440 + 228 * (at - self.cells) as i32,
                 157,
@@ -243,13 +245,16 @@ impl Browse {
             Page::Sources => text(c, &TITLE, SAFE, 239, WHITE, title),
             Page::Home(_) => text(c, &NAME, Area::new(SAFE.x, 0, 1200, 0), 210, WHITE, title),
             p => {
+                let order = self.layout.tools > 0;
                 let tag = match p {
+                    _ if order => "",
                     Page::Shelf(s) | Page::Record(s) if s.label() != title => s.label(),
                     Page::Title if self.layout.hub => tag(hub),
                     _ => "",
                 };
                 let tag = SMALL.fit(tag, SAFE.width / 2);
                 let width = SAFE.width - SMALL.width(&tag) - if tag.is_empty() { 0 } else { 52 };
+                let width = width - if order { 760 } else { 0 };
                 text(c, &NAME, Area::new(SAFE.x, 0, width, 0), 212, WHITE, title);
                 right(c, &SMALL, SAFE.right(), 208, MINT, &tag);
             }

@@ -133,15 +133,11 @@ fn a_long_list_shows_the_songs_around_the_one_that_plays() {
         let lines = page.lines("test");
         assert_eq!(Page::read(&lines, "test").as_ref(), Some(&page));
     }
-    // Two groups of songs do not hide the way to play all of them.
-    let shelf = shelves::Shelf {
-        name: "list.a".into(),
-        title: "Songs".into(),
-        items: songs[..80].to_vec(),
-    };
-    let page = shelf.page(None).unwrap();
+    // A list of songs has the way to play all of them above it.
+    let shelf = shelves::Shelf::new("list.a".into(), "Songs".into(), songs[..80].to_vec());
+    let page = shelf.page().unwrap();
     assert_eq!(titles(&page)[..2], ["Play", "Shuffle"]);
-    assert_eq!(page.rows.len(), 4);
+    assert_eq!(page.rows.len(), 82);
 }
 
 #[test]
@@ -247,16 +243,16 @@ fn a_usb_album_can_have_other_folders_beside_its_tracks() {
     use crate::library::Item;
     use player::browse::Section;
 
-    let mut shelf = shelves::Shelf {
-        name: "list.u-a".into(),
-        title: "Concert".into(),
-        items: vec![
+    let mut shelf = shelves::Shelf::new(
+        "list.u-a".into(),
+        "Concert".into(),
+        vec![
             Item::new("u-b".into(), Kind::Folder, "Extras".into()),
             Item::new("u-c".into(), Kind::Song, "2.mp3".into()),
             Item::new("u-d".into(), Kind::Song, "10.mp3".into()),
         ],
-    };
-    let album = shelf.page(None).unwrap();
+    );
+    let album = shelf.page().unwrap();
     assert_eq!(
         titles(&album),
         ["Play", "Shuffle", "Extras", "2.mp3", "10.mp3"]
@@ -275,32 +271,26 @@ fn a_usb_album_can_have_other_folders_beside_its_tracks() {
     shelf
         .items
         .push(Item::new("u-e".into(), Kind::Video, "Show.mp4".into()));
-    let mixed = shelf.page(None).unwrap();
+    let mixed = shelf.page().unwrap();
     assert_eq!(mixed.summary, Section::Library.label());
     assert_eq!(titles(&mixed), ["Extras", "2.mp3", "10.mp3", "Show.mp4"]);
     shelf.items.truncate(1);
-    let folders = shelf.page(None).unwrap();
+    let folders = shelf.page().unwrap();
     assert_eq!(folders.summary, Section::Collections.label());
     assert_eq!(titles(&folders), ["Extras"]);
 }
 
 #[test]
-fn a_grouped_usb_album_keeps_the_whole_queue_on_its_index() {
+fn a_long_usb_album_is_one_list_with_the_whole_queue() {
     use crate::library::Item;
     let mut items = vec![Item::new("u-a".into(), Kind::Folder, "Booklet".into())];
     items.extend((1..=120).map(|i| Item::new(format!("u-{i:x}"), Kind::Song, format!("{i}.mp3"))));
-    let shelf = shelves::Shelf {
-        name: "list.u-0".into(),
-        title: "Box set".into(),
-        items,
-    };
-    let index = shelf.page(None).unwrap();
-    assert_eq!(titles(&index)[..2], ["Play", "Shuffle"]);
-    assert_eq!(index.rows[0].help, "120 songs");
-    let first = shelf.page(Some(0)).unwrap();
-    assert_eq!(first.rows[0].help, "Folder");
-    let last = shelf.page(Some(index.rows.len() - 3)).unwrap();
-    let end = last.rows.last().unwrap();
+    let shelf = shelves::Shelf::new("list.u-0".into(), "Box set".into(), items);
+    let page = shelf.page().unwrap();
+    assert_eq!(titles(&page)[..2], ["Play", "Shuffle"]);
+    assert_eq!(page.rows[0].help, "120 songs");
+    assert_eq!(page.rows.len(), 123);
+    let end = page.rows.last().unwrap();
     assert_eq!(end.title, "120.mp3");
     let q = super::super::songs::chosen(&shelf.items, &end.id).unwrap();
     assert_eq!((q.at, q.songs.len()), (119, 120));

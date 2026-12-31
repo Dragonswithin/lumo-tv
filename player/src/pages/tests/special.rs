@@ -181,9 +181,8 @@ fn an_album_has_rows_that_only_the_base_opens() {
     assert_eq!(folder.about, PHOTOS);
     assert_eq!(folder.rows[0].help, "2024");
     let album = open(&folder, "Harbor");
-    let groups = read(&mut visit, &mut s, &album);
-    assert_eq!(groups.rows.len(), COUNT.div_ceil(56));
-    let photos = read(&mut visit, &mut s, &target(&groups.rows[0]));
+    let photos = read(&mut visit, &mut s, &album);
+    assert_eq!(photos.rows.len(), COUNT);
     let first = &photos.rows[0];
     let photo = |row: &Row| match &row.value {
         Value::Photo(photo) => photo.clone(),
@@ -197,26 +196,12 @@ fn an_album_has_rows_that_only_the_base_opens() {
     let size = |name: &String| pictures.picture(name).unwrap().size;
     assert_eq!(size(whole), [1620, 1080]);
     assert_eq!(size(&first.art), [660, 440]);
-    // The parts lead to each other, and each photo has its number in all of them.
+    // The whole album is one list, and each photo has its number in it.
     let number = |row: &Row| [photo(row).number, photo(row).count];
     assert_eq!(
-        [number(first), number(&photos.rows[55])],
-        [[1, 60], [56, 60]]
+        [number(first), number(&photos.rows[59])],
+        [[1, 60], [60, 60]]
     );
-    let ends = |page: &Page| -> Vec<String> {
-        page.rows
-            .iter()
-            .filter(|row| row.id.starts_with("photos."))
-            .map(target)
-            .collect()
-    };
-    assert_eq!(ends(&photos), [target(&groups.rows[1])]);
-    let last = read(&mut visit, &mut s, &ends(&photos)[0]);
-    assert_eq!(
-        [number(&last.rows[0]), number(&last.rows[3])],
-        [[57, 60], [60, 60]]
-    );
-    assert_eq!(ends(&last), [target(&groups.rows[0])]);
     // Nothing on the TV asks for that.
     let name = visit.visible.as_ref().unwrap().0.clone();
     let order = choose(&name, &first.id, Choice::Action);
@@ -292,7 +277,7 @@ fn choose_between_signed_in_sources_without_showing_either_catalog() {
     let library = read(&mut visit, &mut s, &open(&sources, "Immich"));
     assert_eq!(library.rows[0].title, "Harbor");
     let found = type_in(&mut visit, &mut s, "search", "June 2");
-    assert_eq!(found.rows.len(), COUNT.div_ceil(56));
+    assert_eq!(found.rows.len(), COUNT);
     assert_eq!(read(&mut visit, &mut s, "home"), sources);
     let hidden = Order::Page(address(Source::Music.page()));
     assert!(visit.request(&mut s, &hidden, false).is_err());
@@ -383,15 +368,15 @@ fn a_missing_home_video_keeps_an_explanation_and_no_previous_play_action() {
     let id = s.home().unwrap().begun.remove(0).id;
     read(&mut visit, &mut s, &format!("title.{id}"));
     assert!(visit.offer().is_some());
-    visit.shelf = Some(shelves::Shelf {
-        name: "list.pm-short".into(),
-        title: "Short Videos".into(),
-        items: vec![Item::new(
+    visit.shelf = Some(shelves::Shelf::new(
+        "list.pm-short".into(),
+        "Short Videos".into(),
+        vec![Item::new(
             "pv-missing".into(),
             Kind::Video,
             "A video".into(),
         )],
-    });
+    ));
     let page = read(&mut visit, &mut s, "title.pv-missing");
     assert_eq!(page.rows[0].value, Value::Leave);
     assert_eq!(page.rows[1].id, "retry");

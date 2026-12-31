@@ -31,6 +31,7 @@
 //! Whoever reads a page trusts nothing: texts are cut, and rows without the right form are
 //! left out.
 use crate::json::{self, Value as Json};
+use std::collections::HashSet;
 use std::fmt;
 
 /// The Network page with live counters. The empty page still serves the System summary.
@@ -38,9 +39,9 @@ use std::fmt;
 /// A program that does not know it yet answers `failed`, and Base takes the empty page then.
 pub const NETWORK_DROPS: &str = "drops ";
 
-/// More rows are left out. Nobody would go through them with the arrows. A full list of paired
-/// devices has 100, and a few others are on the same page.
-const MOST_ROWS: usize = 104;
+/// A whole library is one list: up to the 5,000 entries of `lumo-player` and a few rows around
+/// them. The reader of an answer has to take this many, see `client`.
+const MOST_ROWS: usize = 5104;
 /// In letters. The menu has no room for more.
 pub(crate) const LONGEST_TITLE: usize = 64;
 const LONGEST_HELP: usize = 240;
@@ -276,6 +277,8 @@ impl Page {
     /// Find the page with this name in an answer. Lines about other things may be in it.
     pub fn read(lines: &[String], id: &str) -> Option<Self> {
         let mut page = None;
+        // A list can have thousands of rows. Each name counts once.
+        let mut known = HashSet::new();
         for line in lines {
             let Some(fields) = Fields::read(line) else {
                 continue;
@@ -287,12 +290,12 @@ impl Page {
                     summary: fields.clean("summary", LONGEST_TITLE),
                     rows: Vec::new(),
                 });
+                known.clear();
             }
             let Some(page) = &mut page else { continue };
-            let is_new = |row: &Row| page.rows.iter().all(|known| known.id != row.id);
-            let row = Row::read(&fields).filter(is_new);
+            let row = Row::read(&fields).filter(|_| page.rows.len() < MOST_ROWS);
             page.rows
-                .extend(row.filter(|_| page.rows.len() < MOST_ROWS));
+                .extend(row.filter(|row| known.insert(row.id.clone())));
         }
         page
     }
@@ -544,7 +547,7 @@ mod tests {
         assert_eq!(row.title.len(), LONGEST_TITLE);
         assert_eq!(row.value, Value::Fact(long[..LONGEST_TITLE].into()));
         assert_eq!(row.help.len(), LONGEST_HELP);
-        lines.extend((10..500).map(|id| format!(r#"{{"row":"{id}","title":"Row"}}"#)));
+        lines.extend((10..MOST_ROWS + 100).map(|id| format!(r#"{{"row":"{id}","title":"Row"}}"#)));
         assert_eq!(Page::read(&lines, "").unwrap().rows.len(), MOST_ROWS);
     }
 

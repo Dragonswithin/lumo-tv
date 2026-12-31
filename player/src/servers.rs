@@ -11,6 +11,7 @@
 //! to the server of the song that plays, and that is not always the one that was opened last.
 use crate::immich::{self, Immich};
 use crate::jellyfin::Jellyfin;
+use crate::library::sort::Sort;
 use crate::library::*;
 use crate::subsonic::{self, Subsonic};
 use crate::{usb, wire};
@@ -335,6 +336,13 @@ impl Library for Servers {
             self.music.browse(id)
         } else {
             self.list(id)
+        }
+    }
+
+    fn sorted(&mut self, id: &str, shows: bool, sort: Sort) -> Result<Vec<Item>> {
+        match Side::of(id) {
+            Side::Main => self.main.sorted(id, shows, sort),
+            _ => self.browse(id),
         }
     }
 
