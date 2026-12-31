@@ -5,14 +5,15 @@
 // resolved the whole library when main() begins, while the view still does the same for itself.
 //
 // launch.c starts it inside its finished sandbox, with the listening socket as number 3. relay.c in the
-// view's sandbox brings the connection. The user number says which of the two processes this is.
+// view's sandbox brings the connection. The user number says which of the two processes this is. That of
+// the network has another one for a website, see ipc.h.
 #include "ipc.h"
 
 int page_process(int argc, char **argv) __asm__("_ZN6WebKit14WebProcessMainEiPPc");
 int network_process(int argc, char **argv) __asm__("_ZN6WebKit18NetworkProcessMainEiPPc");
 
 int main(int argc, char **argv) {
-    int role = (int)getuid() - UI_UID;
+    int role = getuid() == WEBSITE_UID ? NET : (int)getuid() - UI_UID;
     if (argc != 1 || (role != WEB && role != NET) || prctl(PR_GET_SECCOMP) != 2)
         return 31;
     // It stays open until this process ends, which is how the relay notices that.

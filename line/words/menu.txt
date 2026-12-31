@@ -4082,6 +4082,10 @@ The website that the app shows. It comes from the Internet at each visit and is 
 El sitio web que muestra la aplicación. Llega de Internet en cada visita y no está en el paquete.
 Le site que l’appli affiche. Il vient d’Internet à chaque visite et n’est pas dans le paquet.
 
+The app may reach the Internet, but no device in your home network.
+La aplicación puede acceder a Internet, pero a ningún equipo de su red doméstica.
+L’appli peut joindre Internet, mais aucun appareil de votre réseau domestique.
+
 The app may reach the Internet and all devices in your home network.
 La aplicación puede acceder a Internet y a todos los equipos de su red doméstica.
 L’appli peut joindre Internet et tous les appareils de votre réseau domestique.

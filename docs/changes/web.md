@@ -1201,6 +1201,14 @@ closes the app with the first Back.
 and settings menus, no late text or key in the next page, and forgetting the old sign-in when a new one is
 too large to save. The viewer on the TV was built before them.
 
-**Not checked.** A real service, a film on such a website and the TV itself. An app with the Internet can also
-reach devices in the home network, as every online app before. A website of somebody else makes that more
-important, so it belongs to the security review at the end.
+**Nothing at home.** The network process of such a website has a user of its own, 26204, and `lumo-net` lets
+that one reach only public addresses and the name servers. In a second guest, with Base, `lumo-net`, `lumo-web`
+and the engine in one release, a made-up device at home had a name and a valid certificate:
+
+| Who asks for it | Result |
+| --- | --- |
+| An app with pages of its own, as the control | The device was asked, as before |
+| A website, with a picture, a frame and a script | Only its name was looked up. The website's own host still answered |
+| An app that opens the device itself as its website | The app's own page after 10.5 s |
+
+**Not checked.** A real service, a film on such a website and the TV itself.

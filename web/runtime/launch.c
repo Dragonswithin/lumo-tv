@@ -10,6 +10,8 @@
 
 int constrain(int online);
 static int networking;
+// How a network process is online: for the app's own pages, or for the website that it opens.
+enum { OWN_PAGES = 1, WEBSITE };
 static int partial;
 static char *drawing_mode(void) {
     return partial == 2 ? "motion" : (partial ? "regions" : "full");
@@ -36,7 +38,7 @@ static void desktop_creation_mask(int role) {
 #endif
 
 static int start(int role, int online, int login) {
-    unsigned uid = UI_UID + role;
+    unsigned uid = online == WEBSITE ? WEBSITE_UID : UI_UID + role;
     CHECK(setgroups(0, NULL));
     CHECK(setgid(uid));
     CHECK(setuid(uid));
@@ -418,7 +420,10 @@ static int sandbox(int role, int listener, int signal_fd, pid_t parent) {
     args[k++] = "/";
     args[k++] = "--";
     args[k++] = "/init";
-    args[k++] = online ? "http" : (!role && profile >= 0 ? "account" : (char *)labels[role]);
+    if (online)
+        args[k++] = *service ? "website" : "http";
+    else
+        args[k++] = !role && profile >= 0 ? "account" : (char *)labels[role];
     if (!role) {
         args[k++] = application;
         args[k++] = drawing_mode();
@@ -658,7 +663,9 @@ int main(int argc, char **argv) {
     if (argc == 5 && !strcmp(argv[1], labels[UI]) && service_learn(argv[4]))
         argc--;
     if (argc == 2 && !strcmp(argv[1], "http"))
-        return start(NET, 1, 0);
+        return start(NET, OWN_PAGES, 0);
+    if (argc == 2 && !strcmp(argv[1], "website"))
+        return start(NET, WEBSITE, 0);
     if (argc == 4 && (!strcmp(argv[1], "account") || !strcmp(argv[1], labels[UI]))) {
         if (!argv[2][0] || strlen(argv[2]) >= sizeof application ||
             strspn(argv[2], "abcdefghijklmnopqrstuvwxyz0123456789-") != strlen(argv[2]))

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Decides what the users of Lumo Desktop and the browser of the streaming apps may send. Everybody
-//! else on the TV may send anything.
+//! Decides what the users of Lumo Desktop, the browser of the streaming apps and the websites of web
+//! apps may send. Everybody else on the TV may send anything.
 //!
 //! The desktop runs programs and shows websites that nobody has checked. None of its users has a way
 //! out of its own. Two relays have one, which ask the person first (`desktop/src/network`):
@@ -19,6 +19,14 @@
 //! | User | What it may send |
 //! | --- | --- |
 //! | 26203, the streaming browser | As the relay for the internet and the search for names, and TCP to the three ports on the TV where the pages ask about it |
+//!
+//! A web app can open the website of somebody else (`opens` in `web/README.md`). The network process of
+//! such a visit has a user of its own, which `web/runtime/launch.c` gives it. That of every other web app
+//! stays 26185, which may send anything:
+//!
+//! | User | What it may send |
+//! | --- | --- |
+//! | 26204, the website of a web app | As the relay for the internet and the search for names |
 //!
 //! For all of them the rest of the TV is out of reach, and so is every address with a special meaning.
 //!
@@ -44,11 +52,13 @@ use std::ops::RangeInclusive;
 
 const DESKTOP: u32 = 7349;
 /// All the others. Whoever has no rule of its own among them may send nothing.
-const OTHERS: RangeInclusive<u32> = 26189..=STREAMING;
+const OTHERS: RangeInclusive<u32> = 26189..=WEBSITE;
 const INTERNET: u32 = 26200;
 const NAMES: u32 = 26202;
 /// Comes right after `NAMES`, so that both can share the rules for the name servers.
 const STREAMING: u32 = 26203;
+/// `WEBSITE_UID` in `web/runtime/ipc.h`. Comes right after `STREAMING`, for the same reason.
+const WEBSITE: u32 = 26204;
 /// Where the pages of a service ask for their helper script and about the TV, on the TV itself. The
 /// numbers are those of their scripts.
 const ANSWERS: [u16; 3] = [7346, 9001, 12345];
@@ -169,7 +179,7 @@ pub fn users(family: Family, near: &[Network], names: &[Ipv4Addr]) -> Vec<Rule> 
             for what in [What::Udp(ALL, NAME_SERVER), What::Tcp(NAME_SERVER)] {
                 let rule = Rule {
                     what,
-                    ..by(NAMES..=STREAMING, Then::Accept)
+                    ..by(NAMES..=WEBSITE, Then::Accept)
                 };
                 rules.push(to((IpAddr::V4(*name), 32), rule));
             }
@@ -178,8 +188,8 @@ pub fn users(family: Family, near: &[Network], names: &[Ipv4Addr]) -> Vec<Rule> 
     rules.push(by(NAMES..=NAMES, Then::Drop));
     let homes = HOME.iter().filter(fits).chain(&near);
     for home in homes {
-        for user in [INTERNET, STREAMING] {
-            rules.push(to(*home, by(user..=user, Then::Drop)));
+        for users in [INTERNET..=INTERNET, STREAMING..=WEBSITE] {
+            rules.push(to(*home, by(users, Then::Drop)));
         }
     }
     rules.push(Rule::new(What::Protocol(TCP), Then::Accept));
@@ -403,7 +413,8 @@ mod tests {
                 "{to}"
             );
             assert!(
-                [0, 7345, 7347, 7348, 7350, 26188, 26204].map(|user| tcp(user, to)) == [true; 7]
+                [0, 7345, 7347, 7348, 7350, 26185, 26188, 26205].map(|user| tcp(user, to))
+                    == [true; 8]
             );
         }
     }
@@ -436,6 +447,34 @@ mod tests {
         }
         assert!(may("192.168.1.1", "eth0", 17, 53) && may("9.9.9.9", "eth0", 6, 53));
         assert!(!may("1.1.1.1", "eth0", 17, 443) && !may("192.168.1.1", "eth0", 6, 443));
+    }
+
+    #[test]
+    fn a_website_reaches_the_internet_and_the_name_servers_only() {
+        let may = |to: &str, into, protocol, port| {
+            let to = to.parse().unwrap();
+            let packet = Packet {
+                user: WEBSITE,
+                to,
+                into,
+                protocol,
+                port,
+            };
+            leaves(&near(), &packet)
+        };
+        for to in PUBLIC {
+            assert!(tcp(WEBSITE, to), "{to}");
+        }
+        for to in AT_HOME.iter().chain(&NOWHERE) {
+            assert!(!tcp(WEBSITE, to), "{to}");
+        }
+        for port in ANSWERS.into_iter().chain([53, 7345, 9000]) {
+            assert!(!may("127.0.0.1", "lo", 6, port), "{port}");
+        }
+        assert!(may("192.168.1.1", "eth0", 17, 53) && may("9.9.9.9", "eth0", 6, 53));
+        assert!(!may("1.1.1.1", "eth0", 17, 443) && !may("192.168.1.1", "eth0", 6, 443));
+        let header = include_str!("../../web/runtime/ipc.h");
+        assert!(header.contains(&format!("#define WEBSITE_UID {WEBSITE}\n")));
     }
 
     #[test]

@@ -232,6 +232,7 @@ impl Fact {
                 let value = match &app.reach {
                     Reach::Nothing => say("Nothing").into(),
                     Reach::Site(site) => host(site).into(),
+                    Reach::Internet => say("Internet").into(),
                     Reach::Anything => say("Everything").into(),
                 };
                 ("May Reach", value)
@@ -257,6 +258,9 @@ impl Fact {
             }
             (Self::Reach, Reach::Nothing) => {
                 "The app works offline. It reaches neither the Internet nor your home network."
+            }
+            (Self::Reach, Reach::Internet) => {
+                "The app may reach the Internet, but no device in your home network."
             }
             (Self::Reach, Reach::Anything) => {
                 "The app may reach the Internet and all devices in your home network."

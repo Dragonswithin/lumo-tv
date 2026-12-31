@@ -18,9 +18,9 @@ const USER: u32 = 26203;
 const DEVICES: [&str; 6] = ["null", "zero", "full", "random", "urandom", "mali"];
 /// The one device of the helper that shows the pictures.
 pub const SCREEN_DEVICE: &str = "hidtv2dge";
-/// Who answers the pages: not the browser's user, whose packets the filter would hold back on the way
-/// to the browser.
-pub const ANSWERING: u32 = 26204;
+/// Who answers the pages. Its replies have to reach the browser, so it must be a user that
+/// `net/src/going.rs` has no rule for: not the browser's own, and not that of websites (26204).
+pub const ANSWERING: u32 = 26205;
 /// The first to go when memory runs out, so that the TV itself goes on.
 const GO_FIRST: &str = "800";
 /// Where FOLDER appears. It is inside the new `/system`, so no folder has to exist for it.

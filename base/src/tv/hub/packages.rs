@@ -51,6 +51,8 @@ pub enum Reach {
     Nothing,
     /// Only the server that is in its package.
     Site(String),
+    /// Public addresses, but nothing at home, because it `opens` a website.
+    Internet,
     Anything,
 }
 
@@ -74,6 +76,7 @@ impl Package {
             is_experimental: about["experimental"] == true,
             bytes: about["bytes"].as_u64().or(size)?,
             reach: match (about["online"] == true, site) {
+                (true, _) if !about["opens"].is_null() => Reach::Internet,
                 (false, _) => Reach::Nothing,
                 (true, Some(site)) => Reach::Site(site.into()),
                 (true, None) => Reach::Anything,
@@ -438,7 +441,7 @@ pub(crate) mod tests {
         let service = r#""online":true,"opens":"https://tv.example.test/live","#;
         let app = read("weather", service).unwrap();
         assert_eq!(app.opens.as_deref(), Some("tv.example.test"));
-        assert_eq!(app.reach, Reach::Anything);
+        assert_eq!(app.reach, Reach::Internet);
         let open = r#""license":"MPL-2.0","source":"https://git.example.test/a/b","bytes":7,"#;
         let app = read("weather", open).unwrap();
         assert_eq!((app.license.as_deref(), app.bytes), (Some("MPL-2.0"), 7));
