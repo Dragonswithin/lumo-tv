@@ -6,7 +6,8 @@
 //! network. It moves the standard files out of the library's reach, because the library prints what
 //! it does, loads the library, has the kernel refuse all that it does not need, and starts PlayReady
 //! and ends it again. It writes only the names of the steps, their answers and the names of files that
-//! the library asked for, in a check also the paths that it opened, see `opened`.
+//! the library asked for, in a check also the paths that it opened, see `opened`. A check also takes
+//! the licence calls as far as they go without an account, see `check`.
 //!
 //! This is no program of its own. The maker's library needs the TV's C library, as this one does, and
 //! the loader of the TV starts a library as well as a program if it has a first step, see `start`.
@@ -15,6 +16,7 @@
 #[path = "../../cast/src/sealed/filter.rs"]
 mod filter;
 
+use crate::check;
 use crate::credential::{self, Folders};
 use crate::licence::Licences;
 use crate::maker::Maker;
@@ -125,9 +127,10 @@ fn run(library: &CStr, is_check: bool) -> Result<bool> {
         tv: IDENTITY.into(),
     });
     let maker = Maker::open(library)?;
-    let serving = match is_check {
+    let calls = maker.calls()?;
+    let reader = match is_check {
         true => None,
-        false => Some((maker.calls()?, maker.reader()?)),
+        false => Some(maker.reader()?),
     };
     if is_check {
         opened::on();
@@ -142,11 +145,12 @@ fn run(library: &CStr, is_check: bool) -> Result<bool> {
             say(format_args!("{step}: {:#010x}", result as u32));
         };
         maker.run(DRM, credential::get_or_set, &mut told, &mut |state| {
-            let (Some((calls, reader)), Some([base, program])) = (&serving, &sockets) else {
+            let log = |line: &str| say(format_args!("{line}"));
+            let mut licences = Licences::new(&calls, state, &log);
+            let (Some(reader), Some([base, program])) = (&reader, &sockets) else {
+                check::run(&mut licences, &log);
                 return;
             };
-            let log = |line: &str| say(format_args!("{line}"));
-            let mut licences = Licences::new(calls, state, &log);
             if let Err(error) = serve(base.as_fd(), program.as_fd(), reader, &mut licences) {
                 say(format_args!("{error}"));
             }

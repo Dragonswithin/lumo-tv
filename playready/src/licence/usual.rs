@@ -18,6 +18,9 @@ const HEADER_KEY: u32 = 1;
 const NAME_ROOM: usize = 1024;
 /// The licence needs no signature of the service around it. The player's library says so, too.
 const NO_SIGNATURE: u32 = 1;
+/// The domain that a licence is asked for: none. Two names of 16 bytes and a revision, all zero, as
+/// the player's library passes them.
+static NO_DOMAIN: [u32; 9] = [0; 9];
 
 /// The maker's functions, by what the player calls them for.
 pub struct Usual {
@@ -84,7 +87,7 @@ impl Licences<'_> {
                         self.state,
                         rights.pointers.as_ptr(),
                         rights.pointers.len() as u32,
-                        null(),
+                        NO_DOMAIN.as_ptr().cast(),
                         null(),
                         0,
                         to.as_mut_ptr(),

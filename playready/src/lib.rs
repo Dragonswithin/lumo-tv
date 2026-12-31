@@ -18,6 +18,7 @@
 //! the library, and nothing it reads goes to a log.
 //!
 //! `old_libc`, the Cast receiver's, gives Rust what the TV's glibc lacks.
+mod check;
 pub mod credential;
 pub mod licence;
 pub mod maker;
