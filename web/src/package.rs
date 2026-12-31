@@ -2,7 +2,7 @@
 //! A release pins every runtime file, its mode, size and digest. The incoming
 //! stream has no instructions, paths, links, archive extensions or compression.
 use crate::seen::Seen;
-use lumo_line::web::{valid_id, valid_title, valid_version};
+use lumo_line::web::{service_host, valid_id, valid_title, valid_version};
 use ring::digest::{Context, SHA256};
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -98,6 +98,10 @@ pub struct App {
     pub online: bool,
     #[serde(default)]
     pub remember: Option<String>,
+    /// The website of a service that the app shows instead of its own page. `index.html` is then
+    /// for a service that can't be reached. Nothing of such an app is kept between visits.
+    #[serde(default)]
+    pub opens: Option<String>,
     /// What the owner of the TV reads before an installation, see `usb`. Packages from before
     /// have none of these.
     #[serde(default)]
@@ -574,6 +578,12 @@ impl App {
             require(
                 app.online && crate::profile::approved(&app.id, site),
                 "invalid session policy",
+            )?;
+        }
+        if let Some(site) = &app.opens {
+            require(
+                app.online && app.remember.is_none() && service_host(site).is_some(),
+                "invalid address of a service",
             )?;
         }
         Ok(app)

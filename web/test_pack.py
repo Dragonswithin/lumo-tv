@@ -215,6 +215,24 @@ class PublishedTrials(unittest.TestCase):
         self.assertIn(b"if(!this.isSeeking&&this.isPaused())", body)
         self.assertTrue(body.endswith(b"_tickCues(this.getCurrentPositionTicks()/1e7,t)}," + attach))
 
+    def test_a_service_needs_a_plain_https_address_and_keeps_nothing(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "index.html").write_text("Not there")
+            good = "https://tv.example.test/live"
+            header = package(root, "tele", "Tele", True, opens=good).split(b"\n", 1)[0]
+            self.assertEqual(json.loads(header)["opens"], good)
+            self.assertNotIn("opens", json.loads(package(root, "tele", "Tele", True).split(b"\n", 1)[0]))
+            for bad in ("http://tv.example.test/", "https://tv.example.test", "https://localhost/",
+                        "https://TV.example.test/", "https://tv.example.test:443/", "https://192.168.1.1/",
+                        "https://a@b.test/", "https://b.test/?a", "https://b.test/#a", good + "\n",
+                        "https://b.test/" + "a" * 190):
+                with self.subTest(bad), self.assertRaises(ValueError):
+                    package(root, "tele", "Tele", True, opens=bad)
+            for more in (dict(online=False), dict(online=True, remember=good)):
+                with self.subTest(more), self.assertRaises(ValueError):
+                    package(root, "litefin", "Tele", opens=good, **more)
+
     def test_read_web_files_only(self):
         self.read("js/main.js")
         self.assertEqual((self.site / "js/main.js").read_bytes(), b"page")

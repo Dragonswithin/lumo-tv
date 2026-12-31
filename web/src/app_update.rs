@@ -134,6 +134,7 @@ fn compatible(from: &App, to: &App) -> Result<()> {
             && from.online
             && to.online
             && same_server
+            && from.opens == to.opens
             && from.files.len() == to.files.len()
             && from
                 .files
@@ -413,6 +414,7 @@ pub(crate) mod tests {
                 title: "Litefin".into(),
                 online: true,
                 remember: Some("https://fixture.invalid".into()),
+                opens: None,
                 publisher: None,
                 version: None,
                 experimental: false,

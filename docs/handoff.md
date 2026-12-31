@@ -26,6 +26,8 @@ the new Base and `lumo-start` on the TV, so the update that brings them still wa
 desktop, an unsaved text refused the order after 2.7 s, and a paused desktop without one was closed after 0.8 s and the TV restarted.
 The order came from a test program there. Not run so far: a whole `deploy` with a desktop open, and the order for a desktop that has left
 the memory, which has up to 25 seconds to come back and close.
+A web app's package can name [the website of a service](../web/README.md#install-an-app-from-a-usb-drive) with `opens`. The menu shows
+it before the installation. The viewer doesn't go there yet, so no package has it so far.
 
 **Replaced** `9aa2726e6e5c` with the same Web Engine, on the TV from 18:32 to 21:56 PST on December 30, 2026. Built from `ce4c60fa`.
 The release before it is `def49b8095b7`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.1 s after the start.

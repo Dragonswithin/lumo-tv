@@ -11,7 +11,7 @@
 //! gets another app than the one that they have read about.
 use super::Tv;
 use lumo_line::desktop::Outcome;
-use lumo_line::web::{LIMIT, approved_site, valid_id, valid_title, valid_version};
+use lumo_line::web::{LIMIT, approved_site, service_host, valid_id, valid_title, valid_version};
 use std::time::Instant;
 
 const BUSY: &str = "Lumo is still working on a web app.";
@@ -31,6 +31,8 @@ pub struct Package {
     pub is_experimental: bool,
     pub bytes: u64,
     pub reach: Reach,
+    /// The host of the website that it shows, if it is for a service.
+    pub opens: Option<String>,
     /// These two are only for an installed one.
     pub is_on: bool,
     pub has_login: bool,
@@ -68,6 +70,7 @@ impl Package {
                 (true, Some(site)) => Reach::Site(site.into()),
                 (true, None) => Reach::Anything,
             },
+            opens: text("opens").and_then(service_host).map(Into::into),
             ..Self::default()
         })
     }
@@ -315,6 +318,10 @@ pub(crate) mod tests {
         let site = r#""online":true,"remember":"https://home.example.test","#;
         let home = Reach::Site("https://home.example.test".into());
         assert_eq!(read("litefin", site).unwrap().reach, home);
+        let service = r#""online":true,"opens":"https://tv.example.test/live","#;
+        let app = read("weather", service).unwrap();
+        assert_eq!(app.opens.as_deref(), Some("tv.example.test"));
+        assert_eq!(app.reach, Reach::Anything);
         assert_eq!(read("Not An ID", ""), None);
         assert_eq!(Package::read("d", b"nonsense"), None);
     }

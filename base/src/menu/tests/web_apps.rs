@@ -7,6 +7,7 @@ use crate::tv::{Package, PackageEnd as End};
 use lumo_line::desktop::Outcome;
 
 const SITE: &str = r#""online":true,"remember":"https://home.example.test/films","#;
+const SERVICE: &str = r#""online":true,"opens":"https://tv.example.test/live","#;
 
 fn on_page(installed: Vec<Package>) -> Person {
     let mut p = Person::new(1);
@@ -85,6 +86,15 @@ fn an_app_is_read_about_first_and_installed_second() {
     );
     assert_eq!(titles(&p), ["Weather", "Install From USB"]);
     assert_eq!(p.page().rows[0].value, Value::Page("1.0".into()));
+}
+
+#[test]
+fn the_website_of_a_service_is_there_before_the_installation() {
+    let mut p = on_page(vec![]);
+    p.press(&[Key::Ok]);
+    work(&mut p, &["usb-look"], found("tele", "1", SERVICE), vec![]);
+    let expected = [("Opens", "tv.example.test"), ("May Reach", "Everything")];
+    assert_eq!(facts(&p)[3..], expected.map(|(a, b)| (a.into(), b.into())));
 }
 
 #[test]
@@ -216,7 +226,7 @@ fn all_pages_have_words_in_all_languages() {
     look(&mut p);
     p.press(&[Key::Back]).open(&["Update From USB"]);
     look(&mut p);
-    let more = r#""online":true,"experimental":true,"#;
+    let more = &format!(r#"{SERVICE}"experimental":true,"#);
     let installed = vec![package("weather", "1.0")];
     work(
         &mut p,

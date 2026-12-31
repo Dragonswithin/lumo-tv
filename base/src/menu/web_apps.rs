@@ -3,7 +3,7 @@
 //! and may do. They are there as soon as the TV has Web Engine.
 //!
 //! Before anybody can install an app, its page says who made it, which version it is, how
-//! large it is and what it may reach. `tv/hub/packages.rs` keeps all that and the work, which
+//! large it is, which website it shows and what it may reach. `tv/hub/packages.rs` keeps all that and the work, which
 //! goes on when the menu closes. Removing an app also deletes its sign-in, so that needs the
 //! PIN if there is one.
 use super::{Entry, Menu, Place, Tv};
@@ -49,6 +49,8 @@ pub(super) enum Fact {
     /// The version that the offer would replace.
     Before,
     Size,
+    /// The website of a service.
+    Opens,
     Reach,
     Experimental,
 }
@@ -132,7 +134,9 @@ impl Sheet {
 }
 
 fn facts(app: &Package, number: Option<usize>) -> Vec<Action> {
-    let mut facts = vec![Fact::Publisher, Fact::Version, Fact::Size, Fact::Reach];
+    let mut facts = vec![Fact::Publisher, Fact::Version, Fact::Size];
+    facts.extend(app.opens.is_some().then_some(Fact::Opens));
+    facts.push(Fact::Reach);
     facts.extend(app.is_experimental.then_some(Fact::Experimental));
     let fact = |fact| Action::Fact(fact, number);
     facts.into_iter().map(fact).collect()
@@ -166,6 +170,7 @@ impl Fact {
             Self::Version => ("Version", version(app)),
             Self::Before => ("On This TV", before.map(version).unwrap_or_default()),
             Self::Size => ("Size", size(app.bytes)),
+            Self::Opens => ("Opens", app.opens.clone().unwrap_or_default()),
             Self::Reach => {
                 let value = match &app.reach {
                     Reach::Nothing => say("Nothing").into(),
@@ -186,6 +191,10 @@ impl Fact {
             (Self::Version, _) => "The version of the app, as its publisher counts.",
             (Self::Before, _) => "The version that this one replaces.",
             (Self::Size, _) => "The storage that the app needs on the TV.",
+            (Self::Opens, _) => {
+                "The website that the app shows. It comes from the Internet at each visit and is not \
+                 in the package."
+            }
             (Self::Reach, Reach::Nothing) => {
                 "The app works offline. It reaches neither the Internet nor your home network."
             }

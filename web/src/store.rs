@@ -230,6 +230,7 @@ impl<'a> Store<'a> {
                     "saved_login":a.saved_login,
                     "publisher":about.as_ref().and_then(|a| a.publisher.as_deref()),
                     "version":about.as_ref().and_then(|a| a.version.as_deref()),
+                    "opens":about.as_ref().and_then(|a| a.opens.as_deref()),
                     "experimental":about.as_ref().map(|a| a.experimental)
                 })
             })

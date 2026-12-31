@@ -254,6 +254,11 @@ bash web/drive.sh "$PACKAGE" /path/of/the/drive
 under another name, so the TV never takes one for the other. Add `--experimental`
 to the pack command for an app that is still a trial, and `--online` as above.
 
+An app can also be for the website of a service: `--online --opens https://tv.example.org/live`.
+The address has https, a public name in small letters and no port, `?` or `#`. The package's own
+`index.html` is then for a service that can't be reached. Such an app keeps nothing between visits,
+and the page before the installation names the website. An older `lumo-web` refuses the package.
+
 1. **Install From USB** checks the signature, the size, the hash and the same limits as
    `install.py`, and writes nothing. The page then shows publisher, version, size, what the
    app may reach and whether it is experimental. For an app that is there already it
@@ -555,7 +560,8 @@ the following command and arguments, substituting absolute paths.
 ```
 
 Call `web_status` first and check the reported scope. For each app it also has the
-publisher, the version and whether it is experimental, if the package says so. `web_capabilities`
+publisher, the version, the website that it `opens` and whether it is experimental, if the package
+says so. `web_capabilities`
 describes the limits. `web_verify` checks the payload. Review mode never
 reports live viewing or validates a running TV. The client can inspect
 only this one scope. Disconnect by removing the entry from the client.

@@ -3974,6 +3974,10 @@ Size
 Tamaño
 Taille
 
+Opens
+Abre
+Ouvre
+
 May Reach
 Accede a
 Peut joindre
@@ -4073,6 +4077,10 @@ L’espace dont l’appli a besoin sur la TV.
 The app works offline. It reaches neither the Internet nor your home network.
 La aplicación funciona sin conexión. No accede a Internet ni a su red doméstica.
 L’appli marche hors ligne. Elle ne joint ni Internet ni votre réseau domestique.
+
+The website that the app shows. It comes from the Internet at each visit and is not in the package.
+El sitio web que muestra la aplicación. Llega de Internet en cada visita y no está en el paquete.
+Le site que l’appli affiche. Il vient d’Internet à chaque visite et n’est pas dans le paquet.
 
 The app may reach the Internet and all devices in your home network.
 La aplicación puede acceder a Internet y a todos los equipos de su red doméstica.
