@@ -286,6 +286,10 @@ impl Visit {
         poll: bool,
         watching: bool,
     ) -> Result<Page> {
+        // A film can have fallen back to 1080p since its page was made.
+        if let Some(details) = &mut self.details {
+            details.reduced = library.reduced(&details.title.item.id);
+        }
         if name == player::ROOT {
             self.cancel_phone();
             return Ok(self.root(library, poll));
@@ -372,7 +376,9 @@ impl Visit {
                         return Err(STALE);
                     }
                     let before = self.details.take();
-                    self.details = Some(details::Details::after(title, &self.languages, before));
+                    let mut details = details::Details::after(title, &self.languages, before);
+                    details.reduced = library.reduced(id);
+                    self.details = Some(details);
                 }
                 Ok(self.details.as_ref().ok_or(STALE)?.page(false))
             }

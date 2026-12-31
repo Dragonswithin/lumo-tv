@@ -21,6 +21,7 @@ use crate::logins::{Place, random_id};
 use crate::pace::Latest;
 use crate::wire::{Client, Denial, quote};
 use crate::words;
+pub(crate) use delivery::is_large;
 use rustls::RootCertStore;
 use serde_json::{Value, json};
 use std::io;
@@ -454,6 +455,9 @@ impl Library for Jellyfin {
     }
     fn list(&mut self, id: &str) -> Result<Vec<Item>> {
         self.with(|s, t| s.list(id, t))
+    }
+    fn reduced(&self, id: &str) -> bool {
+        matches!(&self.session, Session::Active(active) if active.pace.gave_up(id))
     }
     fn sorted(&mut self, id: &str, shows: bool, sort: Sort) -> Result<Vec<Item>> {
         self.with(|s, t| s.sorted(id, shows, sort, t))

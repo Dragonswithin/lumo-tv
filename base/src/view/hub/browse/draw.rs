@@ -218,7 +218,9 @@ impl Browse {
         for at in layout.cells..layout.cells + layout.tools {
             let area = layout.tool(at);
             if !c.visible(area).is_empty() {
-                button(c, area, &hub.page.rows[at], at == current);
+                let mut row = hub.page.rows[at].clone();
+                row.title = crate::language::tell(&row.title);
+                button(c, area, &row, at == current);
             }
         }
         if matches!(layout.page, Page::Record(_) | Page::Title) && !c.visible(FEATURE).is_empty() {

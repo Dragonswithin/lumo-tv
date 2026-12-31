@@ -9,8 +9,7 @@ use std::io::{self, BufReader, ErrorKind, Read};
 use std::time::Duration;
 
 /// Nobody converts these files. So the title page names the way out, within its 80 letters.
-pub(crate) const AVC_SIZE: &str =
-    "This TV plays H.264 only up to 1920 x 1088. Use an HEVC copy for 4K.";
+pub(crate) const AVC_SIZE: &str = "The TV's video chip can't play H.264 in 4K. Use an HEVC copy.";
 
 /// What the headers of a file tell before somebody presses Play.
 #[derive(Clone, Debug, PartialEq, Eq)]

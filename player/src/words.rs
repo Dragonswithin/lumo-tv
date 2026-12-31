@@ -273,8 +273,14 @@ fn picture(picture: &Picture) -> String {
     format!("{size} {range}")
 }
 
-/// What the TV gets of a film with these tracks, in one honest line.
-pub fn form(title: &Title, sound: Option<&Track>, subtitles: Option<&Track>) -> String {
+/// What the TV gets of a film with these tracks, in one honest line. `reduced` says that the server
+/// could not make this film in 4K, or not fast enough, so that it now makes it in 1080p.
+pub fn form(
+    title: &Title,
+    sound: Option<&Track>,
+    subtitles: Option<&Track>,
+    reduced: bool,
+) -> String {
     if title.only_picture {
         return format!("{}   ·   Picture only", picture(&title.picture));
     }
@@ -289,14 +295,12 @@ pub fn form(title: &Title, sound: Option<&Track>, subtitles: Option<&Track>) -> 
         };
         return format!("{file}   ·   {form}");
     }
-    // Nobody knows yet how large the new picture will be, and it never has HDR. So the size stands
-    // for the file here and not for what the TV shows.
-    let sound = if is_sound_original {
-        ""
-    } else {
-        " and its sound"
-    };
-    format!("The server converts this {file} picture{sound}")
+    // A new picture never has HDR, and it is as large as the file unless the server gave up on 4K.
+    if reduced && crate::jellyfin::is_large(&title.picture) {
+        return "Converted to 1080p".into();
+    }
+    let size = file.split(' ').next().unwrap_or_default();
+    format!("{size}   ·   Converted by the server")
 }
 
 /// The beginning of a longer text, up to the end of a word.
@@ -433,31 +437,33 @@ mod tests {
             let id = sample.search(name).unwrap().remove(0).id;
             let mut title = sample.title(&id).unwrap();
             let sound = title.tracks[0].clone();
-            let first = super::form(&title, Some(&sound), None);
+            let first = super::form(&title, Some(&sound), None, false);
             title.picture.is_original = false;
             title.picture.range = Range::DolbyVision;
-            [first, super::form(&title, Some(&sound), None)]
+            [first, super::form(&title, Some(&sound), None, false)]
         };
         assert_eq!(
             form("Blue Hour"),
             [
                 "4K HDR10   ·   Plays as it is",
-                "The server converts this 4K Dolby Vision picture",
+                "4K   ·   Converted by the server",
             ]
         );
         assert_eq!(
             form("Night Flight"),
             [
                 "1080p   ·   The server converts the sound",
-                "The server converts this 1080p Dolby Vision picture and its sound",
+                "1080p   ·   Converted by the server",
             ]
         );
         let blue = sample.search("Blue").unwrap().remove(0).id;
         let title = sample.title(&blue).unwrap();
-        let of = |track: &Track| super::form(&title, Some(&title.tracks[0]), Some(track));
+        let of = |track: &Track| super::form(&title, Some(&title.tracks[0]), Some(track), false);
         assert_eq!(of(&title.tracks[2]), "4K HDR10   ·   Plays as it is");
         let mut disc = title.tracks[4].clone();
-        assert_eq!(of(&disc), "The server converts this 4K HDR10 picture");
+        assert_eq!(of(&disc), "4K   ·   Converted by the server");
+        let slow = super::form(&title, Some(&title.tracks[0]), Some(&disc), true);
+        assert_eq!(slow, "Converted to 1080p");
         // The TV needs no letters for these.
         disc.language = Some("ell".into());
         assert_eq!(obstacle(&disc), "");

@@ -49,6 +49,8 @@ pub(super) struct Details {
     pub selected: Selection,
     /// All files of a film that has several, in their order. The server gives them the same name.
     files: Vec<Item>,
+    /// The server has given up on 4K for this film, see `Library::reduced`.
+    pub reduced: bool,
 }
 
 /// A phone clip can lack a playable copy. Leave its explanation
@@ -109,6 +111,7 @@ impl Details {
             title,
             selected,
             files,
+            reduced: false,
         }
     }
 
@@ -216,7 +219,7 @@ impl Details {
 
     pub fn form(&self) -> String {
         let [sound, subtitles] = [Medium::Sound, Medium::Subtitles].map(|of| self.lookup(of));
-        words::form(&self.title, sound, subtitles)
+        words::form(&self.title, sound, subtitles, self.reduced)
     }
 
     pub fn page(&self, tracks: bool) -> Page {
@@ -372,9 +375,11 @@ impl Details {
             );
             row.obstacle = words::obstacle(track).into();
             if sound {
-                row.help = words::form(&self.title, Some(track), self.lookup(Medium::Subtitles));
+                let subtitles = self.lookup(Medium::Subtitles);
+                row.help = words::form(&self.title, Some(track), subtitles, self.reduced);
             } else if track.is_drawn {
-                row.help = words::form(&self.title, self.lookup(Medium::Sound), Some(track));
+                let sound = self.lookup(Medium::Sound);
+                row.help = words::form(&self.title, sound, Some(track), self.reduced);
             }
             page.rows.push(row);
         }

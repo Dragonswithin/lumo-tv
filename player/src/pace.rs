@@ -55,6 +55,11 @@ impl Latest {
         }
         self.pace.clone()
     }
+
+    /// Whether this film has been too much for the server in 4K.
+    pub fn gave_up(&self, film: &str) -> bool {
+        self.film == film && !self.pace.keeps_up()
+    }
 }
 
 /// For one open stream, from its first picture on. How long the server needs to begin says nothing

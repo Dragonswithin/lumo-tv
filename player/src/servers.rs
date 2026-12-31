@@ -339,6 +339,10 @@ impl Library for Servers {
         }
     }
 
+    fn reduced(&self, id: &str) -> bool {
+        Side::of(id) == Side::Main && self.main.reduced(id)
+    }
+
     fn sorted(&mut self, id: &str, shows: bool, sort: Sort) -> Result<Vec<Item>> {
         match Side::of(id) {
             Side::Main => self.main.sorted(id, shows, sort),

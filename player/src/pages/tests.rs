@@ -583,18 +583,10 @@ fn subtitles_of_a_disc_are_only_on_after_a_choice() {
     assert!(off(&title) && title.summary.ends_with("Plays as it is"));
     let page = read(&mut v, &mut s, &subs);
     let row = page.rows.last().unwrap();
-    assert!(
-        row.help
-            .starts_with("The server converts this 4K HDR10 picture")
-    );
+    assert_eq!(row.help, "4K   ·   Converted by the server");
     assert!(matches!(&row.value, Value::Pick { chosen: false, note } if note == "Pictures"));
     let title = action(&mut v, &mut s, "pick.5");
-    assert!(
-        !off(&title)
-            && title
-                .summary
-                .ends_with("The server converts this 4K HDR10 picture")
-    );
+    assert!(!off(&title) && title.summary == "4K   ·   Converted by the server");
     let order = choose(&name, "play", Choice::Action);
     let (_, Effect::Play(start)) = ask_page(&mut v, &mut s, &order, false) else {
         panic!()

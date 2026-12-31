@@ -549,9 +549,10 @@ client and has no effect on the separate Cast HLS stall.
 
 The TV decodes H.264 only up to 1920 × 1088, and some formats such as AV1 not
 at all. Jellyfin then makes a new picture while the film plays. The title page
-says so and names the file: **The server converts this 4K HDR10 picture**. A
-line such as **4K HDR10 · Plays as it is** or **4K · The server converts the
-sound** means that the picture stays as it is.
+then says what arrives, such as **4K · Converted by the server**, or
+**Converted to 1080p** once the server could not do it in 4K. A line such as
+**4K HDR10 · Plays as it is** or **4K · The server converts the sound** means
+that the picture stays as it is.
 
 Player asks for up to 3840 × 2160 in HEVC. If the server has no encoder for it
 or is too slow, the film goes on in 1080p. A new picture is SDR. Jellyfin has an

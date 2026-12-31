@@ -487,6 +487,11 @@ pub trait Library: Send {
         self.list(id)
     }
     fn leave_browse(&mut self) {}
+    /// Whether a new picture of this film now comes in 1080p, because the server cannot make it in
+    /// 4K or not fast enough.
+    fn reduced(&self, _id: &str) -> bool {
+        false
+    }
     /// A library of films or shows in another order than by name. The server sorts it. Another
     /// library keeps its own order.
     fn sorted(&mut self, id: &str, _shows: bool, _sort: sort::Sort) -> Result<Vec<Item>> {

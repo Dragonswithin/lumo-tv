@@ -3923,3 +3923,7 @@ Les moins bons d’abord
 OK turns the order around.
 Pulse OK para invertir el orden.
 OK inverse l’ordre.
+
+The TV's video chip can't play H.264 in 4K. Use an HEVC copy.
+El chip de vídeo de la TV no reproduce H.264 en 4K. Use una copia en HEVC.
+La puce vidéo de la TV ne lit pas le H.264 en 4K. Utilisez une copie en HEVC.

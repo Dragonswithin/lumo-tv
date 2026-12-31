@@ -138,7 +138,7 @@ fn chosen(title: &Title, want: Option<u32>) -> Result<Option<&Track>> {
 }
 
 /// Whether 1080p would take something away from it.
-fn is_large(picture: &Picture) -> bool {
+pub(crate) fn is_large(picture: &Picture) -> bool {
     let [width, height, _] = Made::Full.bounds();
     picture.width > width || picture.height > height
 }
