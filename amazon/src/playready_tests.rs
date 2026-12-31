@@ -28,7 +28,7 @@ unsafe extern "C" fn key(_: *mut c_void, id: u32, name: *mut u8, length: *mut u3
     let letters: Vec<u8> = LETTERS.encode_utf16().flat_map(u16::to_le_bytes).collect();
     // SAFETY: the room is longer than these letters.
     unsafe {
-        assert!(id == 1 && *length as usize >= letters.len());
+        assert!(id == 0 && *length as usize >= letters.len());
         name.copy_from_nonoverlapping(letters.as_ptr(), letters.len());
         length.write(letters.len() as u32);
     }

@@ -30,7 +30,7 @@ const HEADER: u32 = 7;
 /// The one film's decrypt context.
 const SLOT: u32 = 1;
 /// What a licence is asked for, as PlayReady calls it.
-const RIGHT: &str = "Playback";
+const RIGHT: &str = "Play";
 
 /// The library's number and the rest of the answer. One question and its answer at a time.
 fn call(question: Writer) -> (i32, Vec<u8>) {

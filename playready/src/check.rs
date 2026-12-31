@@ -13,7 +13,10 @@ use crate::wire::{self, Reader, Writer, ask};
 const KEY: &str = "THVtbyBjaGVjayBrZXkhIQ==";
 /// The number of the property that is the header of a film.
 const HEADER: u32 = 7;
-/// Room for the address of a service, which a header without one does not have.
+/// The address of a service in the header. The library wants one before it writes a question and only
+/// hands it back. Nothing is sent there, and `.invalid` can never be a place.
+const SERVICE: &str = "https://licence.invalid/";
+/// Room for that address.
 const ADDRESS: u32 = 1024;
 
 /// A PlayReady object with one record, the header, as the licence scheme describes both.
@@ -21,7 +24,8 @@ fn header() -> Vec<u8> {
     let text = format!(
         "<WRMHEADER xmlns=\"http://schemas.microsoft.com/DRM/2007/03/PlayReadyHeader\" \
          version=\"4.0.0.0\"><DATA><PROTECTINFO><KEYLEN>16</KEYLEN><ALGID>AESCTR</ALGID>\
-         </PROTECTINFO><KID>{KEY}</KID></DATA></WRMHEADER>"
+         </PROTECTINFO><KID>{KEY}</KID><LA_URL>{SERVICE}</LA_URL></DATA>\
+         </WRMHEADER>"
     );
     let record: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
     // The object's length and number of records, then the record's kind and length.

@@ -12,9 +12,9 @@ use crate::wire::{self, Reader, Writer, ask};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 
-/// The library's word for the name of the key in a header, and more than its length: 16 bytes in
-/// letters for messages, two bytes each.
-const HEADER_KEY: u32 = 1;
+/// The library's number for the name of the key in a header, and more than its length: 16 bytes in
+/// letters for messages, two bytes each. 1 is the header's version, a number of 4 bytes.
+const HEADER_KEY: u32 = 0;
 const NAME_ROOM: usize = 1024;
 /// The licence needs no signature of the service around it. The player's library says so, too.
 const NO_SIGNATURE: u32 = 1;
