@@ -22,6 +22,8 @@ the pages look like was not seen, because nobody was at the TV and Lumo has no p
 
 A release with a new engine goes on with `start/alone.sh root@TV update FOLDER`, without `--from`, and then `web/install.py root@TV FOLDER
 --upgrade`. The folder `streaming` beside it has 11 links that have to come along.
+`tools/streaming_put.sh root@TV FOLDER/streaming` brings it, and an open Hub shows new apps only when it opens again. In a closed guest that
+was enough for the two apps to stand in Hub.
 
 **Installed and kept** `c7db3b347bfb` with the same Web Engine `6e339987bf8d` and the same desktop image, December 30, 2026, 22:52 PST.
 Built from `0ceef73a`. The release before it is `39fe327d0157`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with
