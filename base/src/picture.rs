@@ -26,8 +26,8 @@
 //! no picture comes, `link` the line between the chips, `look` the picture settings, `light`
 //! how bright the room is, `fit` the size on the screen, `panel` the cover, the lamps and the
 //! power, `retimer` the help for HDMI-1, `movie` what comes from the TV's own decoder,
-//! `noise_store` how much of the memory is left for that, and `cards` what the sockets tell
-//! their devices.
+//! `noise_store` how much of the memory is left for that, `cards` what the sockets tell
+//! their devices, and `resting` that HDMI-5 also does that beside another source.
 //! Every method can block, `follow` for a second and `switch_off` for longer than that.
 //! One thread should own this value and do nothing that the keys or the sign of life
 //! have to wait for.
@@ -63,10 +63,12 @@ use std::time::{Duration, Instant};
 mod cards;
 mod movie;
 mod noise_store;
+mod resting;
 
 use cards::Cards;
 use movie::Movie;
 use noise_store::{Load, NoiseStore};
+use resting::Resting;
 
 /// Functions of the picture processor.
 mod chip {
@@ -112,6 +114,8 @@ mod converter {
     pub const DELAY: u16 = 0x01f3;
     pub const SIGNAL: u16 = 0x0506;
     pub const SOURCE: u16 = 0x050e;
+    /// Whether the receiver behind HDMI-5 has a steady clock.
+    pub const CLOCK: u16 = 0x051c;
     pub const LAYER_SOURCE: u16 = 0x050f;
     /// The format of a picture at one of its inputs, see `NO_FORMAT`.
     pub const FORMAT: u16 = 0x0527;
@@ -288,6 +292,8 @@ pub struct Picture {
     /// What a device on that socket gets that sends nothing, and which sockets have a device.
     silent: Silent,
     plugged: Sockets,
+    /// What HDMI-5 needs while something else is on the screen.
+    resting: Resting,
     /// Whether the processor is ready for Dolby Vision, so that HDMI-1 to HDMI-4 promise it.
     dolby_vision: bool,
 }
@@ -344,6 +350,7 @@ impl Picture {
             cable: Cable::default(),
             silent: Silent::default(),
             plugged: Sockets::default(),
+            resting: Resting::default(),
             dolby_vision: false,
         };
         picture.chips.call(chip::LAYER_APART, &[1]);
@@ -402,10 +409,13 @@ impl Picture {
         let promise = self.promise;
         setup::give_card(&self.chips, promise.full_color[HDMI_5], promise.sound);
         self.take_from(false);
+        self.resting.plugged_in(Instant::now());
         setup::end_logo(&self.chips);
     }
 
-    /// Change to another socket. The screen is black until `follow` finds a picture.
+    /// Change to another socket. The screen is black until `follow` finds a picture. The device there
+    /// sees a TV that has just been plugged in, because the chips hide the TV for a moment. That
+    /// also helps if the socket was chosen already.
     pub fn choose(&mut self, input: Input) {
         if std::mem::take(&mut self.ahead) && self.input == Some(input) {
             return;
@@ -420,28 +430,26 @@ impl Picture {
         self.chips.tell(converter::FORMAT, &NO_FORMAT);
         match input.path() {
             Path::Chip(source) => {
-                if self.from_socket {
-                    self.take_from(false);
-                }
+                self.leave_socket();
                 self.listen_to(source);
                 self.chips.run(&self.link.expect(source));
             }
             Path::Converter => {
                 self.chips.call(chip::SOURCE, &[0, 0, 0]);
+                // The converter does nothing for a source that it has already.
+                self.leave_socket();
                 self.take_from(true);
+                self.resting.chosen();
             }
             Path::Inside => {
-                if self.from_socket {
-                    self.take_from(false);
-                }
+                self.leave_socket();
                 self.chips.call(chip::SOURCE, &[DECODER, 0, 0]);
             }
         }
-        self.arrival = Arrival::new(Instant::now());
-        self.silent = match input.path() {
-            Path::Inside => Silent::default(),
-            Path::Chip(_) | Path::Converter => Silent::chosen(Instant::now()),
-        };
+        let now = Instant::now();
+        self.arrival = Arrival::new(now);
+        let socket = Some(input).filter(|input| input.is_socket());
+        self.silent.choose(socket, now);
     }
 
     /// Let the processor look for the signal of a source.
@@ -463,11 +471,19 @@ impl Picture {
     }
 
     /// Let the converter show the main chip's picture or its own socket. Lumo's layer
-    /// has to be named again with it.
+    /// has to be named again with it. The receiver of the socket goes on beside the other picture, see
+    /// `resting`. It has to be off before it is shown, because the converter only prepares it
+    /// together with its power.
     fn take_from(&mut self, socket: bool) {
         self.from_socket = socket;
+        if socket {
+            setup::keep_socket_on(&self.chips, false);
+        }
         let source = if socket { FROM_SOCKET } else { FROM_CHIP };
         self.chips.tell(converter::SOURCE, &source);
+        if !socket {
+            setup::keep_socket_on(&self.chips, true);
+        }
         self.link.chosen_again();
         self.chips.call(chip::LAYER_APART, &[1]);
         self.chips.tell(converter::LAYER_SOURCE, &LAYER);
@@ -1029,18 +1045,6 @@ impl Picture {
             Path::Converter => voltage == [1],
             Path::Inside => true,
         }))
-    }
-
-    /// Take what `connected` has found.
-    pub fn plugged(&mut self, now: Sockets) {
-        let before = std::mem::replace(&mut self.plugged, now);
-        let has_power = |sockets: Sockets| match self.input {
-            Some(input) if input.path() != Path::Inside => sockets[cards::place(input)],
-            _ => false,
-        };
-        if !has_power(before) && has_power(now) {
-            self.silent.powered(Instant::now());
-        }
     }
 
     /// Send the sound of the TV back to the device on HDMI-1, or stop that. `sound_bar` says

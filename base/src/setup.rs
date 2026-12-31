@@ -40,11 +40,15 @@ mod converter {
     pub const SWAY: u16 = 0x0409;
     pub const CARD: u16 = 0x0514;
     pub const READ_CARD: u16 = 0x0515;
+    /// Switches one part of the converter on or off.
+    pub const PART: u16 = 0x051b;
     pub const SOCKET_ON: u16 = 0x051d;
 }
 
 /// The converter's number for the TV's main chip.
 const MAIN_CHIP: u8 = 2;
+/// The converter's number for its receiver behind HDMI-5, the same as for that source.
+const RECEIVER: u8 = 6;
 /// The mark in the converter's memory after Lumo has written there.
 const LUMO: [u8; 4] = *b"Lumo";
 /// The clock of the lines to the panel sways a little all the time. That spreads what
@@ -94,9 +98,6 @@ fn remind(chips: &Chips, panel: Option<u8>) {
 
 /// Tell the devices on HDMI-5 what the TV can do. The converter only gets this if it has
 /// something else, because a new card makes the device start again.
-///
-/// The socket is on for five seconds then, so that the device can read the card. After that
-/// the converter switches it off, except if somebody has chosen it in the meantime.
 pub fn give_card(chips: &Chips, full_color: bool, sound: Formats) {
     let mut card = (edid::LENGTH as u32).to_le_bytes().to_vec();
     card.extend(edid::card(5, full_color, sound, false));
@@ -104,5 +105,18 @@ pub fn give_card(chips: &Chips, full_color: bool, sound: Formats) {
     if kept.ok().as_ref() != Some(&card) {
         chips.tell(converter::CARD, &card);
     }
+    plug_in(chips);
+}
+
+/// Show the device on HDMI-5 a TV that has just been plugged in: the plug is away for 0.8 seconds,
+/// and then the socket answers. After five seconds the converter switches its receiver off, except if
+/// it has got another source in the meantime, see `picture::resting`.
+pub fn plug_in(chips: &Chips) {
     chips.tell(converter::SOCKET_ON, &[]);
+}
+
+/// Let the converter's receiver behind HDMI-5 answer its device while something else is on the
+/// screen, or switch it off. The plug stays as it is.
+pub fn keep_socket_on(chips: &Chips, on: bool) {
+    chips.tell(converter::PART, &[RECEIVER, on.into()]);
 }

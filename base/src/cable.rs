@@ -17,8 +17,9 @@
 //! `News::Doubt`.
 //!
 //! Whatever helps without a new start of the device has its turn before that, see `arrival` and
-//! `retimer`. A device that sends nothing at all is asleep, and no reason for anything. This does
-//! not find a cable that only makes single mistakes: there is a picture then.
+//! `retimer`. A device that sends nothing at all, or that has just got its power, is no reason for
+//! anything, see `silent`. This does not find a cable that only makes single mistakes: there is a
+//! picture then.
 //!
 //! `Cable` only keeps count and decides which socket is hidden and which one has the careful card.
 //! `picture::cards` tells it what the socket does and brings the chips to that state.

@@ -89,11 +89,19 @@ brightness has not been measured. The emulator has no source for this kind yet.
 60 Hz in HDR without a visit to the menu. Not every cable can carry that. If a device sends and no picture
 comes, the TV lets it start again, and then once more with a simpler offer. When a picture comes of the
 simpler one, the cable was the reason: the TV turns the setting off for this socket and says so on the
-screen. That takes about 20 seconds. Anything else that keeps the picture away leaves the setting on. Once a
+screen. That takes about 20 seconds, and it only begins a minute after the device got its power, so that it
+cannot disturb a start. Anything else that keeps the picture away leaves the setting on. Once a
 person has turned it on, the TV never turns it off again and only says what can help. The TV
 does not notice a cable that only makes single mistakes, such as dots or a short black screen. HDMI-1 takes
 up to 600 MHz, the others 375 MHz. With the setting off, each of them takes up to 300 MHz, still enough for
 1080p at 60 Hz with 10 bits and all colors.
+
+**A computer can start at any time.** It asks the TV what it can show, and may not ask again if nobody
+answers. HDMI-1 to HDMI-4 always answer. HDMI-5 [now also does](src/picture/resting.rs) while Lumo Hub or
+another input is on the screen. For the first minute after a device got its power, the TV
+[keeps still](src/silent.rs). If nothing has come by then, the device sees the TV plugged in anew every 15
+seconds, until 3 minutes after its power. Choosing its input does the same at once, also if it is chosen
+already. This works in a guest and is not on the TV yet.
 
 **The menu comes up from below.** The display can move between two
 pictures by changing which row comes first. Filling the next picture

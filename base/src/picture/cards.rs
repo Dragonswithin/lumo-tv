@@ -7,12 +7,16 @@
 //! both with what the sockets have and gives the orders for what is missing. What fails is tried
 //! again a little later. A socket whose full color somebody has turned on keeps that card.
 //!
-//! `silent` decides what a plugged device gets that sends nothing at all. That has nothing to do
-//! with full color, but it uses the same orders.
+//! `silent` decides when a plugged device that sends nothing at all sees the TV plugged in anew.
+//! That has nothing to do with full color, but it uses the same orders. While a device starts, it
+//! also keeps `cable` from doing anything.
 //!
-//! The controller has the cards of HDMI-1 to HDMI-4, see `Controller::full_color`. The converter
-//! has the one of HDMI-5. It never hides this socket for longer than the device needs to notice.
-use super::{HDMI_5, Picture, Sockets, Stage, chip};
+//! The controller has the cards of HDMI-1 to HDMI-4, see `Controller::full_color`, and gives them to
+//! the devices at any time. The converter has the one of HDMI-5. It hides this socket for 0.8 seconds
+//! when the socket is chosen, so `Picture::plug_in_again` does just that. For the time in which
+//! something else is on the screen, see `resting`.
+use super::resting::Order;
+use super::{HDMI_5, Picture, Sockets, Stage, chip, converter};
 use crate::arrival::Arrival;
 use crate::cable::{News, Sight};
 use crate::edid::Promise;
@@ -20,7 +24,7 @@ use crate::format::Formats;
 use crate::input::{Input, Path};
 use crate::note;
 use crate::setup;
-use crate::silent::{Device, Step};
+use crate::silent::Device;
 use std::io::Result;
 use std::time::{Duration, Instant};
 
@@ -64,14 +68,29 @@ impl Picture {
         self.promise = promise;
     }
 
+    /// Take what `connected` has found.
+    pub fn plugged(&mut self, now: Sockets) {
+        let before = std::mem::replace(&mut self.plugged, now);
+        for input in Input::ALL {
+            if !before[place(input)] && now[place(input)] {
+                self.silent.powered(input, Instant::now());
+            }
+        }
+    }
+
     /// Find out whether the cable of the chosen socket carries what its card promises, and give
     /// all sockets what they need now. Call this after each `follow`.
     pub fn follow_cards(&mut self) -> Option<News> {
         let now = Instant::now();
-        let has_full_color =
-            |input: &Input| input.path() != Path::Inside && self.promise.full_color[place(*input)];
-        let input = self.input.filter(has_full_color);
-        let sight = input.map_or(Sight::Nothing, |input| self.sight(input, now));
+        let chosen = self.input.filter(|input| input.is_socket());
+        let seen = chosen.map_or(Sight::Nothing, |input| self.sight(input, now));
+        let input = chosen.filter(|input| self.promise.full_color[place(*input)]);
+        let is_starting = input.is_some_and(|input| self.silent.is_starting(input, now));
+        let sight = match seen {
+            // A new start would come into that of the device, and its signal can still change.
+            Sight::Stuck if is_starting => Sight::Something,
+            _ => seen,
+        };
         let by_hand = input.is_some_and(|input| self.promise.by_hand[place(input)]);
         let news = self.cable.look(input, by_hand, sight, now);
         match news {
@@ -82,33 +101,50 @@ impl Picture {
             Some(News::Doubt(input)) => note!("{input}: no picture, and full color has to stay"),
             _ => {}
         }
-        self.follow_silent(now);
+        if let Some(input) = chosen {
+            self.follow_silent(input, seen, now);
+        }
         self.give_cards(news == Some(News::Again), now);
+        self.follow_resting(now);
         news
     }
 
     /// Help a device on the chosen socket that has power and sends nothing.
-    fn follow_silent(&mut self, now: Instant) {
-        let Some(input) = self.input.filter(|input| input.path() != Path::Inside) else {
-            return;
-        };
-        let device = match self.sight(input, now) {
+    fn follow_silent(&mut self, input: Input, sight: Sight, now: Instant) {
+        let device = match sight {
             Sight::Nothing if self.plugged[place(input)] => Device::Silent,
             Sight::Nothing => Device::Absent,
             Sight::Something | Sight::Stuck | Sight::Picture => Device::Sends,
         };
-        let Some(step) = self.silent.look(device, now) else {
+        if !self.silent.look(device, now) {
             return;
-        };
-        note!("{input}: a device that sends nothing, {step}");
-        match (input.path(), step) {
-            // Its card and the time without the TV are one order there.
-            (Path::Converter, _) => {
-                self.give_converter_card(self.cards.full_color, self.cards.sound);
-            }
-            (_, Step::Hide) if input == Input::HDMI_1 => self.retimer.restart(),
-            (_, Step::Hide) => {}
-            (_, Step::Renew) => self.renew_cards(),
+        }
+        note!("{input}: a device that sends nothing, it sees the TV plugged in again");
+        match input.path() {
+            Path::Converter => self.plug_in_again(),
+            _ if input == Input::HDMI_1 => self.retimer.restart(),
+            _ => {}
+        }
+    }
+
+    /// Let the converter show the main chip's picture if it still shows its own socket.
+    pub(super) fn leave_socket(&mut self) {
+        if self.from_socket {
+            self.take_from(false);
+            self.resting.left(self.plugged[HDMI_5]);
+        }
+    }
+
+    /// Give HDMI-5 the orders that it needs while something else is on the screen.
+    fn follow_resting(&mut self, now: Instant) {
+        if self.from_socket || self.is_busy() {
+            return;
+        }
+        let is_calm = !self.expects_picture();
+        match self.resting.look(self.plugged[HDMI_5], is_calm, now) {
+            Some(Order::PlugIn) => setup::plug_in(&self.chips),
+            Some(Order::KeepOn) => setup::keep_socket_on(&self.chips, true),
+            None => {}
         }
     }
 
@@ -116,6 +152,9 @@ impl Picture {
     /// of its device has had its turn.
     fn sight(&self, input: Input, now: Instant) -> Sight {
         let has_clock = input == Input::HDMI_1 && self.retimer.has_clock();
+        if input.path() == Path::Converter && !self.has_sent_to_converter() {
+            return Sight::Nothing;
+        }
         let is_stuck = match input.path() {
             _ if has_clock => self.retimer.has_failed(now),
             Path::Chip(_) => !self.arrival.is_first() && self.arrival.is_stuck(now),
@@ -128,6 +167,17 @@ impl Picture {
             _ if has_clock || self.arrival.has_signal() => Sight::Something,
             _ => Sight::Nothing,
         }
+    }
+
+    /// Whether anything arrives at HDMI-5. After somebody has chosen the socket, the converter can
+    /// speak of an unknown signal although the device sends nothing. With a real one there is a clock.
+    fn has_sent_to_converter(&self) -> bool {
+        self.signal.is_some()
+            || self.arrival.has_signal()
+                && match self.chips.converter.ask(converter::CLOCK, &[]) {
+                    Ok(clock) => clock.first().is_some_and(|clock| *clock != 0),
+                    Err(_) => false,
+                }
     }
 
     /// Give the sockets what they do not have yet. `again` says that the device on the chosen one
@@ -145,8 +195,10 @@ impl Picture {
         }
         let [.., hdmi_5] = Input::ALL;
         let has_new_color = full_color[HDMI_5] != self.cards.full_color[HDMI_5];
-        if has_new_color || has_new_sound || again && self.input == Some(hdmi_5) {
+        if has_new_color || has_new_sound {
             self.give_converter_card(full_color, sound);
+        } else if again && self.input == Some(hdmi_5) {
+            self.plug_in_again();
         }
         if (self.cards.failed).is_some_and(|failed| now - failed < PAUSE) {
             return;
@@ -168,14 +220,22 @@ impl Picture {
             note_color(input, full_color);
         }
         setup::give_card(&self.chips, full_color[HDMI_5], sound);
+        // This only wakes the socket for a moment, even if its picture is on the screen.
+        self.resting.plugged_in(Instant::now());
         if self.from_socket {
-            // The new card only wakes the socket for a moment, even if its picture is on the
-            // screen. It stays on once it is chosen, and choosing what is shown already does
-            // nothing.
-            self.take_from(false);
-            self.take_from(true);
+            self.plug_in_again();
         }
         self.cards.full_color[HDMI_5] = full_color[HDMI_5];
+    }
+
+    /// Let the device on HDMI-5, which is on the screen, see a TV that has just been plugged in. That
+    /// takes the same orders as if somebody chose another input and came back. The converter does
+    /// nothing for a source that it has already.
+    fn plug_in_again(&mut self) {
+        self.start_over();
+        self.take_from(false);
+        self.take_from(true);
+        self.resting.chosen();
     }
 
     /// Let HDMI-1 to HDMI-4 show the right one of their two cards, and hide the one that `cable`
