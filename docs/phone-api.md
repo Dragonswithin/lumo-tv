@@ -439,8 +439,9 @@ installing Scoreboard in the local store, send
 Use the input menu to select HDMI, Chromecast or Hub. A shortcut
 accepts no URL, deep link, installation or account action. It can
 start from an available input, the first Hub page, Streaming Apps or Manage apps. Use
-the ordinary navigation and PIN prompt for a lock. It leaves a different active
-app, private sheet or blank screen alone.
+the ordinary navigation and PIN prompt for a lock. It closes an open
+streaming app first. It leaves every other active app, a private sheet
+or a blank screen alone.
 
 [Base](../base/src/tv/hub/shortcut.rs) prepares the exact enabled
 row, with a new display ticket after adding local Web and Player

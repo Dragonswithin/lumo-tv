@@ -74,7 +74,7 @@ impl Tv {
     }
 
     /// The app of the list that is open, also while a menu is over it. It may still be starting.
-    fn service_open(&self) -> Option<&App> {
+    pub(super) fn service_open(&self) -> Option<&App> {
         let web = self.hub.as_ref()?.web.as_ref()?;
         self.streaming.iter().find(|app| app.id == web.id())
     }

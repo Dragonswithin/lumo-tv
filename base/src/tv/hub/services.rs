@@ -348,6 +348,39 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_goes_from_one_streaming_app_to_another() {
+        let now = Instant::now();
+        let mut tv = tv(some(), now);
+        press(&mut tv, &[Key::Ok], now);
+        let first = tv.web_visit().unwrap();
+        assert_eq!(tv.web_command().unwrap().1, "tubi");
+        tv.web_below(first);
+        tv.presented(&scene(&tv, false));
+        assert_eq!(tv.foreground().as_deref(), Some("web.tubi"));
+        // An app behind a lock changes nothing.
+        tv.set_pin(Some("4711")).unwrap();
+        tv.settings.lock_app("web.bbc", true);
+        assert!(!tv.prepare_shortcut("web.bbc", now) && tv.streaming_open());
+        assert!(tv.prepare_shortcut("web.arte", now));
+        assert!(!tv.streaming_open() && tv.web_command().is_none());
+        let ticket = tv.shortcut().unwrap().0.to_string();
+        first_page(&mut tv, now);
+        tv.presented(&scene(&tv, false));
+        assert!(tv.take_shortcut("web.arte", &ticket, now));
+        // The first one says only now that it has ended.
+        tv.web_left(first);
+        assert_eq!(tv.web_command().unwrap().1, "arte");
+        assert!(tv.streaming_open());
+        // One that is not there any more leads to the first page, and nothing comes back.
+        tv.web_below(tv.web_visit().unwrap());
+        tv.presented(&scene(&tv, false));
+        assert!(tv.prepare_shortcut("web.gone", now));
+        first_page(&mut tv, now);
+        assert!(tv.shortcut().is_none() && !tv.streaming_open());
+        assert!(tv.hub_selected());
+    }
+
+    #[test]
     fn an_app_opens_from_the_page_and_leads_back_to_its_tile() {
         let now = Instant::now();
         let mut tv = tv(some(), now);

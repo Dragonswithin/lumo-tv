@@ -60,8 +60,11 @@ impl Visit {
 }
 
 impl Tv {
+    /// An open streaming app closes for this, as with Home: a phone that asks for an app wants to
+    /// leave the other one. If nothing comes of the request, Hub's first page is there.
     pub(in crate::tv) fn prepare_shortcut(&mut self, id: &str, now: Instant) -> bool {
         let key = if id == ID { "player" } else { id };
+        let leaves = self.service_open().is_some();
         if !hub::program(id)
             || id == hub::ID
             || !self.has_hub()
@@ -74,13 +77,13 @@ impl Tv {
                 v.shortcut.is_some()
                     || !matches!(v.name.as_str(), ROOT | "apps" | services::ALL)
                     || v.player.is_some()
-                    || v.has_app()
+                    || v.has_app() && !leaves
                     || v.read_web
             })
         {
             return false;
         }
-        let previous = self.hub.take();
+        let previous = self.hub.take().filter(|_| !leaves);
         self.select_hub(now);
         self.hub = Some(Box::new(Visit {
             visible: previous.is_some(),
