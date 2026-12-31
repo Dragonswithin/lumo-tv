@@ -1,6 +1,24 @@
 # Lumo TV handoff
 ## December 30 closeout
 
+**Ready, not installed**: `0941c4bf5fe8`, for `b3b4855222ae`, with the same Web Engine `1f6ad788b166`. Built from `aef7f6da`. Only for the reference TV,
+because it has Add a Phone. New since `b3b4855222ae`:
+
+- [Info in Player](lumo-player.md) says what a film plays as, such as 4K HDR10, with its sound and whether the server converts it.
+- Hub has [a page with all streaming apps](../base/README.md#lumo-hub-as-an-input), and "Choose for Hub" puts them on the first page or takes them away.
+- YouTube and YouTube TV open in Cobalt, the TV's own program for them. Pluto TV opens in the TV's browser.
+- The browser has a way to Widevine's protected films, [through the sealed part of the chip](roadmap.md). [`look`](../streaming/src/look.rs) lets somebody who
+  cannot see the TV read the browser's messages and see the page.
+
+Base, Hub, Player, `lumo-net`, `lumo-start`, `lumo-update` and `lumo-streaming` changed. Everything else is byte for byte as installed, `lumo-web` too, so an entry for
+Lumo's own engine stays hidden. The folder `streaming` beside the package has 33 links. YouTube and YouTube TV also need Cobalt's image, which
+a new file of `tools/streaming_parts.py` brings back through `lumo-start parts`. Without the image they are not in Hub.
+
+In closed guests a film from USB showed Info and played on, and the new page and its choice worked with a hundred made-up apps, both with the
+same Player and Hub built from `738dd495`. The package itself then started, and a page of our own opened in the TV's browser from the new page,
+took three keys, played a film and closed after 0.7 s. No protected film and no page of YouTube has run with it. The guest had none of the maker's
+signed programs.
+
 **On the TV and kept** since December 31, 00:39: `b3b4855222ae`, before it `c7db3b347bfb`, with the new Web Engine `1f6ad788b166`. Built from `f9a02515`. Only for the reference TV,
 because it has Add a Phone. New since `c7db3b347bfb`:
 

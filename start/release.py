@@ -68,6 +68,8 @@ PAIRING_BUILD = frozenset({
     # b3b4855222ae, streaming apps in the TV's own browser: Base and Phone Control.
     "92278996d1c428b2edee277f3166f0e0947e31992d30b3a4f0175e7296e1200a",
     "1d300c7e703c22511642c1304cbae40747dcc8435fa97cedd0c8f5673e7b03ce",
+    # 0941c4bf5fe8, a page for the streaming apps, YouTube, and Info in Player. Phone Control is the same as before.
+    "0b2c7ba66cf8db77219b543ee138e240d443d3906e845b1ff7f9967eb6ef33ae",
 })
 LIMIT = 512
 RECORD = 20 * 512  # tar's normal output record

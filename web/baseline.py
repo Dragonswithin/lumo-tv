@@ -267,6 +267,9 @@ LICENSED_WORKERS = {
     # b3b4855222ae, streaming apps in the TV's own browser.
     "92278996d1c428b2edee277f3166f0e0947e31992d30b3a4f0175e7296e1200a":
         "0624d8170401febd49a64856f92db51bf0aae061fb8dac8e7d58b5f91bfcc20c",
+    # 0941c4bf5fe8, a page for the streaming apps, YouTube, and Info in Player.
+    "0b2c7ba66cf8db77219b543ee138e240d443d3906e845b1ff7f9967eb6ef33ae":
+        "0e9e7053393c20f6886aacc6e894aaa190d9936adbda3fd321e4bab5e716f404",
 }
 MEDIA_SOURCES = {**SLOT_WORKERS, **HOLDER_WORKERS, **REJECTION_WORKERS, **TOGETHER_WORKERS,
                  **DRAW_WORKERS, **SEEK_WORKERS, **LICENSED_WORKERS}
