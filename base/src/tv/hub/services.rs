@@ -22,6 +22,8 @@ pub(crate) const CHOOSE: &str = "tv.streaming-choice";
 pub(super) const SWITCH: &str = "tv.streaming-switch";
 
 const TITLE: &str = "Streaming Apps";
+/// The title has no room on the card.
+pub(crate) const CARD: &str = "Streaming";
 const CHOICE_TITLE: &str = "Apps on Lumo Hub";
 const FULL: &str = "Lumo Hub has no room for another streaming app. Take one away first.";
 
@@ -34,7 +36,7 @@ fn link(id: &str, title: &str, target: &str, summary: &str) -> Row {
 }
 
 pub(super) fn card() -> Row {
-    link(ALL, TITLE, LINK, "").with_help("All of them, from A to Z")
+    link(ALL, CARD, LINK, "").with_help("All of them, from A to Z")
 }
 
 impl Visit {

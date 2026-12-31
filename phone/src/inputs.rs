@@ -178,6 +178,10 @@ pub fn devices(tv: &State) -> Value {
     tv.devices().filter_map(row).collect()
 }
 
+/// The longest list: Player, Hub's twelve packages, the web apps and the streaming apps. Lumo
+/// Remote and Lumo CLI refuse a longer one, so they have the same number.
+const MOST: usize = 1 + 12 + lumo_line::web::LIMIT + lumo_line::streaming::LIMIT;
+
 /// Limit the result to the same IDs the launch route can understand.
 /// A failed or older Base is different from an empty installation.
 pub(crate) fn installed(base: &mut dyn Program) -> Result<Fields, Refusal> {
@@ -193,44 +197,40 @@ pub(crate) fn installed(base: &mut dyn Program) -> Result<Fields, Refusal> {
     inventory(&reply["apps"])
 }
 
+/// An entry that a phone could not take is left out, and so is one too many. The list then says
+/// that it is not complete. The others stay, because without them no app could be opened.
 fn inventory(report: &Value) -> Result<Fields, Refusal> {
-    let source = report["items"]
-        .as_array()
-        .filter(|v| v.len() <= 1 + 12 + lumo_line::web::LIMIT)
-        .ok_or(Refusal::FAILURE)?;
+    let source = report["items"].as_array().ok_or(Refusal::FAILURE)?;
     let complete = report["complete"].as_bool().ok_or(Refusal::FAILURE)?;
     let mut seen = std::collections::BTreeSet::new();
-    let mut items = Vec::with_capacity(source.len());
-    for row in source {
-        let id = row["id"]
-            .as_str()
-            .filter(|id| hub::program(id) && *id != hub::ID && seen.insert(*id))
-            .ok_or(Refusal::FAILURE)?;
-        let title = row["name"].as_str().ok_or(Refusal::FAILURE)?;
-        let named = if id == lumo_line::player::ID {
-            title == lumo_line::player::NAME
-        } else if id.starts_with("web.") {
-            lumo_line::web::valid_title(title)
-        } else {
-            !title.is_empty()
-                && title.trim() == title
-                && title.len() <= 24
-                && title.bytes().all(|b| (32..=126).contains(&b))
-        };
-        if !named {
-            return Err(Refusal::FAILURE);
-        }
-        let enabled = row["enabled"].as_bool().ok_or(Refusal::FAILURE)?;
-        let locked = row["locked"].as_bool().ok_or(Refusal::FAILURE)?;
-        items.push(json!({
-            "NAME":title,"TYPE":"T_APP_V1","ENABLED":enabled,"LOCKED":locked,
-            "VALUE":{"NAME_SPACE":app_namespace(id),"APP_ID":id,"MESSAGE":null}
-        }));
-    }
+    let entry = |row| entry(row).filter(|_| seen.insert(row["id"].as_str()));
+    let items: Vec<Value> = source.iter().filter_map(entry).take(MOST).collect();
+    let complete = complete && items.len() == source.len();
     Ok(Fields::from_iter([
         ("ITEMS".into(), Value::Array(items)),
         ("COMPLETE".into(), json!(complete)),
     ]))
+}
+
+/// One app in the form of the interface, or none if a phone could not name or open it.
+fn entry(row: &Value) -> Option<Value> {
+    let id = row["id"].as_str()?;
+    let title = row["name"].as_str()?;
+    let named = if id == lumo_line::player::ID {
+        title == lumo_line::player::NAME
+    } else if id.starts_with("web.") {
+        lumo_line::web::valid_title(title)
+    } else {
+        !title.is_empty()
+            && title.trim() == title
+            && title.len() <= 24
+            && title.bytes().all(|b| (32..=126).contains(&b))
+    };
+    (named && hub::program(id) && id != hub::ID).then_some(())?;
+    Some(json!({
+        "NAME":title,"TYPE":"T_APP_V1","ENABLED":row["enabled"].as_bool()?,"LOCKED":row["locked"].as_bool()?,
+        "VALUE":{"NAME_SPACE":app_namespace(id),"APP_ID":id,"MESSAGE":null}
+    }))
 }
 
 #[test]
@@ -247,7 +247,13 @@ fn installed_entries_allow_no_catalog_actions_urls_or_duplicate_ids() {
     );
     assert_eq!(list["ITEMS"][1]["VALUE"]["NAME_SPACE"], 3);
     assert_eq!(list["ITEMS"][1]["ENABLED"], false);
-    assert!(inventory(&json!({"complete":true,"items":[local,local]})).is_err());
+    // What a phone could not take costs its own entry and nothing else.
+    let without = |bad: &Value| {
+        let list = inventory(&json!({"complete":true,"items":[bad,local,bad]})).unwrap();
+        assert_eq!(list["COMPLETE"], false, "{bad}");
+        list["ITEMS"].as_array().unwrap().len()
+    };
+    assert_eq!(without(&local), 1);
     for id in [
         "lumohub",
         "web.screen",
@@ -261,7 +267,36 @@ fn installed_entries_allow_no_catalog_actions_urls_or_duplicate_ids() {
     ] {
         let mut row = web.clone();
         row["id"] = json!(id);
-        assert!(inventory(&json!({"complete":true,"items":[row]})).is_err());
+        assert_eq!(without(&row), 1, "{id}");
+    }
+    for (field, bad) in [
+        ("name", json!(" Photos")),
+        ("enabled", json!(1)),
+        ("locked", json!(null)),
+    ] {
+        let mut row = web.clone();
+        row[field] = bad;
+        assert_eq!(without(&row), 1, "{field}");
     }
     assert!(inventory(&json!({"items":[web]})).is_err());
+    assert!(inventory(&json!({"complete":true})).is_err());
+}
+
+#[test]
+fn a_phone_gets_every_one_of_many_streaming_apps() {
+    let app = |n| json!({"name":format!("Service {n}"),"id":format!("web.a{n}"),"enabled":true,"locked":false});
+    let list = |count: usize| {
+        let apps: Vec<_> = (0..count).map(app).collect();
+        let list = inventory(&json!({"complete":true,"items":apps})).unwrap();
+        let answer = crate::http::answer(200, &json!(list), false).len();
+        // Lumo Remote and Lumo CLI read this much of an answer.
+        assert!(answer < 1 << 20, "{answer}");
+        (
+            list["ITEMS"].as_array().unwrap().len(),
+            list["COMPLETE"] == true,
+        )
+    };
+    assert_eq!(list(80), (80, true));
+    assert_eq!(list(MOST), (MOST, true));
+    assert_eq!(list(MOST + 1), (MOST, false));
 }

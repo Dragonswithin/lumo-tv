@@ -389,9 +389,15 @@ a PIN stays visible but cannot be opened by shortcut. Hub and Cast
 are inputs. Store offers, diagnostics, logins, pins, keyboard text and
 the active library are outside this list.
 
+`ITEMS` has at most 221 entries: Player, twelve Hub packages, eight
+Web apps and 200 streaming apps. Until December 31, 2026 the limit was
+21 on the TV, in Lumo Remote up to 1.9.0 and in Lumo CLI. A client with
+that limit refuses a longer list and can open an app only from a button
+that it had saved before.
+
 `COMPLETE` is false when an installation record could not be read
-reliably. Keep partial results separate from an authoritative empty
-list. Older builds return `URI_NOT_FOUND`. Every request checks the
+reliably, or when an entry had no valid name or ID and was left out.
+Keep partial results separate from an authoritative empty list. Older builds return `URI_NOT_FOUND`. Every request checks the
 current local installation. A subsequent launch still requires a
 fresh, unlocked card on the first page. The list does not change when
 someone reorders the Hub cards in Settings. There is no installation

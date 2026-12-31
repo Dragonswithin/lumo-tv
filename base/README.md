@@ -359,7 +359,7 @@ Hub and its apps use the TV’s internal picture and sound path. Switching to Hu
 
 Standby and restart remember the selected input. A temporary Cast visit keeps that choice. If Hub cannot open, the input list stays available until someone chooses a source.
 
-With the streaming extra, five streaming apps stand among the cards as far as they are installed: Prime Video, Tubi, YouTube, YouTube TV and Netflix. The card **Streaming Apps** after them opens [all of them](src/tv/hub/services.rs) from A to Z. **Choose for Hub** above the tiles leads to the same tiles again, and there OK puts an app on Hub’s first page or takes it away. Up to 12 can be there. Phones, **Apps** and the app locks know all of them, wherever they stand.
+With the streaming extra, five streaming apps stand among the cards as far as they are installed: Prime Video, Tubi, YouTube, YouTube TV and Netflix. The card **Streaming** after them opens [all of them](src/tv/hub/services.rs) from A to Z. **Choose for Hub** above the tiles leads to the same tiles again, and there OK puts an app on Hub’s first page or takes it away. Up to 12 can be there. Phones, **Apps** and the app locks know all of them, wherever they stand.
 
 ## Locked inputs
 

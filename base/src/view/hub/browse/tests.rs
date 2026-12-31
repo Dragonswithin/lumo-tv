@@ -606,6 +606,19 @@ fn services(name: &str, count: usize, focus: usize) -> Hub {
 }
 
 #[test]
+fn the_card_of_the_streaming_apps_has_its_whole_name() {
+    use crate::language::{say, speak};
+    use crate::text::LABEL;
+    let [(_, home), ..] = hub_pages();
+    // `source_card` leaves 34 pixels at each side.
+    let room = Layout::of(&home).unwrap().cell(0, 0).width - 68;
+    for language in lumo_line::language::Language::ALL {
+        let name = speak(language, || say(services::CARD));
+        assert!(LABEL.width(name) <= room, "{name}");
+    }
+}
+
+#[test]
 fn a_hundred_apps_move_past_the_focus_line_by_line() {
     let hub = services(services::ALL, 98, 0);
     let layout = Layout::of(&hub).unwrap();

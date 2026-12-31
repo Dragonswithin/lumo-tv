@@ -71,7 +71,7 @@ impl Layout {
         }
     }
 
-    fn cell(self, index: usize, first: usize) -> Area {
+    pub(super) fn cell(self, index: usize, first: usize) -> Area {
         if index < self.featured {
             let n = self.featured as i32;
             let width = (SAFE.width - (n - 1) * SPACE) / n;
