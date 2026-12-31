@@ -5,7 +5,7 @@
 The release before it is `def49b8095b7`. The fixed fallback remains `2f4561eaaa97`. HDMI-5 came back by itself, with 1080p120 13.1 s after the start.
 Only for the reference TV, because it has Add a Phone. It took the place of `da87d665e288`, which was never installed.
 The owner's episode of 1920x804 with such dots, refused before, played 47 s from Jellyfin in Player with no picture left out.
-**Not seen on the TV yet:** Player's long lists and their order with a real server.
+The owner then watched a full show in Player without a fault, and the new order of a library works with the real server.
 In a closed guest the package's own programs opened HDMI-5, paired a virtual phone and played a film with such dots from USB in Player, with
 pause, a jump and the end. The desktop part [passed with `da87d665e288`](desktop.md) and is the same here. Both guests started
 directly with the new version. The update from `def49b8095b7` ran on the TV without a retry.
