@@ -6,9 +6,9 @@
 //! TV. It has the 22 names that are taken from them, learned with `tools/amazon_try` in
 //! `lumo-tv-vizio`.
 //!
-//! What the server can learn here: that there is a network, and the model's name from `LUMO_MODEL`.
-//! **It gets no address of a network card**, see `Tplf_NET_GetIfaceMacAddress`. Everything about
-//! pictures and protection is refused, so no film plays yet.
+//! What the server can learn here: the model's name from `LUMO_MODEL`. **It gets no address of a
+//! network card**, see `Tplf_NET_Init`. Everything about pictures and protection is refused, so no film
+//! plays yet.
 #![allow(non_snake_case)]
 use std::ffi::{CStr, c_char};
 
@@ -29,16 +29,19 @@ macro_rules! answers {
     };
 }
 
-// The network is there. Nobody is told of changes.
-answers!(OK; Tplf_NET_Init, Tplf_NET_Exit, Tplf_NET_InstallCallback, Tplf_NET_UnInstallCallback, Dsl_SYS_Init);
+// The maker's library would make the address of the network card into Amazon's device ID. The owner of
+// the TV has not allowed that. If only the address is refused, the library leaves the ID's place in the
+// memory as it was, and Amazon would get whatever was there. If the service does not start, the library
+// writes an empty ID itself and asks nothing more. **Nothing is made up in its place, ever.**
+answers!(NO; Tplf_NET_Init);
+// So nobody asks these any more, but the library does not load without them.
+answers!(OK; Tplf_NET_Exit, Tplf_NET_InstallCallback, Tplf_NET_UnInstallCallback, Dsl_SYS_Init);
 answers!(1; Tplf_NET_IsInitializationDone, Tplf_NET_IsConnected);
 // No name of an interface, no picture, and no PlayReady for now.
 answers!(NO; Tplf_NET_GetActivedIface, Tplf_NET_GetIfaceName, Tplf_VCTRL_Init, Tplf_VCTRL_Exit,
     Tplf_VCTRL_EnableSeamless, Tplf_VCTRL_SetAR, Tplf_SETUP_CrashProcess, amazon_playready_getKID);
 
-/// The address of the network card, which the maker's library makes into Amazon's device ID. The
-/// owner of the TV has not allowed it, so the answer is that there is none, and the ID stays empty.
-/// **This is the one switch.** Nothing is made up in its place, ever.
+/// The address of the network card. See `Tplf_NET_Init` above for why nobody gets it.
 #[unsafe(no_mangle)]
 pub extern "C" fn Tplf_NET_GetIfaceMacAddress() -> i32 {
     NO

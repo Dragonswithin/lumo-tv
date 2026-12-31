@@ -7,12 +7,14 @@
 //! TV it gets `libamazon_lumo.so`, see `amazon/src/lib.rs`, which also says what it can learn.
 //!
 //! - It has **no network** but a loopback of its own and **no device** but `null` and `urandom`. It
-//!   would listen on every interface it has, so it has none that leads anywhere. It has no file of
-//!   the TV's owner and no identity, and what it prints goes nowhere.
+//!   would listen on every interface it has, so it has none that leads anywhere. Without a second one
+//!   that is up it never answers its first question, so an empty tunnel has an address, see
+//!   `interfaces`. It has no file of the TV's owner and no identity, and what it prints goes nowhere.
 //! - The door, `lumo-streaming amazon-door PID`, listens on the loopback of the TV for the browser
-//!   and passes each connection into the server's space. Nothing else reaches the server.
-//! - `lumo-streaming amazon-check [FOLDER]` starts both, asks for the page's WebSocket and says
-//!   whether the server answered.
+//!   and passes each connection into the server's space. Nothing else reaches the server. `talk` has a
+//!   line in the log for the kinds of messages that go through it.
+//! - `lumo-streaming amazon-check [FOLDER]` starts both, asks what the page asks first, and says
+//!   whether the server answered and kept the TV's ID empty.
 //!
 //! Films are not there yet: the chip's decoder and PlayReady are refused.
 use crate::cage::{self, check as done, mount};
@@ -26,8 +28,13 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown, symlink};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+use talk::Talk;
+
+#[path = "amazon/talk.rs"]
+mod talk;
 
 /// The words that ask for the check and for the door.
 pub const CHECK: &str = "amazon-check";
@@ -85,6 +92,11 @@ const STOOD_FOR: [&str; 22] = [
 const DIRECTFB: &str = "libdirectfb-1.4.so.0";
 const OURS: &str = "oem/libamazon_lumo.so";
 const CHIP: &str = "/system/chip";
+/// The tunnel that the kernel puts into every new network space. It has no hardware address that the
+/// server could read, and nothing is at its other end.
+const TUNNEL: &str = "sit0";
+/// Addresses of this kind are only for examples and belong to nobody (RFC 5737).
+const EXAMPLE: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
 /// The size of the panel, as the TV's own start script gives it to the server.
 const SCREEN: [(&str, &str); 2] = [
     ("AMAZON_DPI_VIDEOSCREENWIDTH", "3840"),
@@ -185,7 +197,7 @@ pub fn start(folder: &str, others: &[libc::c_int], is_heard: bool) -> Result<Ama
 fn shut_in(files: &[(PathBuf, String)]) -> Result<()> {
     // SAFETY: the call only changes what this process sees.
     done(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWNET | libc::CLONE_NEWIPC) })?;
-    loopback()?;
+    interfaces()?;
     // The files are taken hold of here, before the folders that they are in get covered.
     let held = files
         .iter()
@@ -232,8 +244,17 @@ fn shut_in(files: &[(PathBuf, String)]) -> Result<()> {
     cage::cover_the_rest()
 }
 
-/// Bring up the loopback of a new network space. It is its only interface.
-fn loopback() -> Result<()> {
+/// Bring up the loopback of a new network space, and the tunnel with an address. The server looks for an
+/// interface with an address that is up and is no loopback, or its player does not start.
+fn interfaces() -> Result<()> {
+    switch_on("lo", None)?;
+    if let Err(error) = switch_on(TUNNEL, Some(EXAMPLE)) {
+        eprintln!("lumo-streaming: Amazon's server has no {TUNNEL}: {error}");
+    }
+    Ok(())
+}
+
+fn switch_on(name: &str, address: Option<Ipv4Addr>) -> Result<()> {
     // SAFETY: a socket of this process, only to name the interface to the kernel.
     let any = unsafe { libc::socket(libc::AF_INET, libc::SOCK_DGRAM | libc::SOCK_CLOEXEC, 0) };
     done(any)?;
@@ -241,11 +262,25 @@ fn loopback() -> Result<()> {
     let any = unsafe { OwnedFd::from_raw_fd(any) };
     // SAFETY: all of the structure may be 0.
     let mut order: libc::ifreq = unsafe { std::mem::zeroed() };
-    for (at, letter) in order.ifr_name.iter_mut().zip(b"lo") {
-        *at = *letter as _;
+    for (at, letter) in order.ifr_name.iter_mut().zip(name.bytes()) {
+        *at = letter as _;
     }
-    // SAFETY: the kernel reads the name and writes the flags, then reads both.
+    // SAFETY: the kernel reads the name and the address. Then it reads the name and writes the flags, and
+    // reads both. All of these are plain numbers, and an address of the Internet fits into any address.
     unsafe {
+        if let Some(address) = address {
+            let mut place: libc::sockaddr_in = std::mem::zeroed();
+            place.sin_family = libc::AF_INET as _;
+            place.sin_addr.s_addr = u32::from(address).to_be();
+            (&raw mut order.ifr_ifru.ifru_addr)
+                .cast::<libc::sockaddr_in>()
+                .write_unaligned(place);
+            done(libc::ioctl(
+                any.as_raw_fd(),
+                libc::SIOCSIFADDR as _,
+                &raw const order,
+            ))?;
+        }
         done(libc::ioctl(
             any.as_raw_fd(),
             libc::SIOCGIFFLAGS as _,
@@ -303,20 +338,28 @@ fn reach() -> Result<TcpStream> {
 
 /// Copy both ways until either side ends.
 fn pass(page: TcpStream, server: TcpStream) -> Result<()> {
+    static CONNECTIONS: AtomicU32 = AtomicU32::new(0);
+    let number = CONNECTIONS.fetch_add(1, Relaxed) + 1;
     let (from_page, to_server) = (page.try_clone()?, server.try_clone()?);
-    let up = thread::spawn(move || copy(from_page, to_server));
-    copy(server, page);
+    let up = thread::spawn(move || copy(from_page, to_server, Talk::new("page", number)));
+    copy(server, page, Talk::new("server", number));
     let _ = up.join();
     Ok(())
 }
 
-fn copy(mut from: TcpStream, mut to: TcpStream) {
-    let _ = std::io::copy(&mut from, &mut to);
+fn copy(mut from: TcpStream, mut to: TcpStream, mut talk: Talk) {
+    let mut room = [0; 16 * 1024];
+    while let Ok(length @ 1..) = from.read(&mut room) {
+        if to.write_all(&room[..length]).is_err() {
+            break;
+        }
+        talk.take(&room[..length], |line| eprintln!("{line}"));
+    }
     let _ = to.shutdown(Shutdown::Both);
     let _ = from.shutdown(Shutdown::Both);
 }
 
-/// Start both, ask for a WebSocket as the page does, and end them again.
+/// Start both, ask what the page asks first, and end them again.
 pub fn check(folder: Option<&str>) -> Result<()> {
     // SAFETY: this program has one thread. The calls only change what it and its children see.
     done(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
@@ -328,25 +371,85 @@ pub fn check(folder: Option<&str>) -> Result<()> {
     }
     amazon.end()?;
     let answer = answer?;
-    println!("Amazon's server answers: {answer}");
-    if !answer.starts_with("HTTP/1.1 101") {
+    println!("Amazon's server answers: {}", answer.first_line);
+    if !answer.first_line.starts_with("HTTP/1.1 101") {
         return Err(Error::other("Amazon's server did not take the socket"));
+    }
+    match answer.is_id_empty {
+        Some(true) => println!("Amazon's server describes the TV, with an empty ID"),
+        Some(false) => {
+            return Err(Error::other(
+                "Amazon's server has an ID that nobody gave it",
+            ));
+        }
+        None => return Err(Error::other("Amazon's server does not describe the TV")),
     }
     Ok(())
 }
 
-/// The first line of the answer to a page's request. The server only takes one that says it comes
-/// from a page of Amazon's, so this one says where Prime Video's page is from.
-fn ask() -> Result<String> {
+struct Answer {
+    first_line: String,
+    /// Nothing if the TV was not described.
+    is_id_empty: Option<bool>,
+}
+
+/// Ask for the description of the TV, as Prime Video's page does before anything else. The server only
+/// takes a request that says it comes from a page of Amazon's, so this one says where that page is from.
+/// The server sends what it has when the page sends `tick`, which it does every second.
+fn ask() -> Result<Answer> {
     let mut server = TcpStream::connect(SocketAddr::from((Ipv4Addr::LOCALHOST, PORT)))?;
     server.set_read_timeout(Some(Duration::from_secs(20)))?;
     server.write_all(
         b"GET / HTTP/1.1\r\nHost: localhost:4567\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
           Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\
-          Origin: https://atv-ext.amazon.com\r\n\r\n",
+          Sec-WebSocket-Protocol: json\r\nOrigin: https://atv-ext.amazon.com\r\n\r\n",
     )?;
-    let mut answer = [0; 200];
-    let count = server.read(&mut answer)?;
-    let answer = String::from_utf8_lossy(&answer[..count]);
-    Ok(answer.lines().next().unwrap_or("nothing").to_string())
+    let mut room = [0; 4096];
+    let count = server.read(&mut room)?;
+    let first_line = String::from_utf8_lossy(&room[..count]);
+    let mut answer = Answer {
+        first_line: first_line.lines().next().unwrap_or("nothing").to_string(),
+        is_id_empty: None,
+    };
+    server.write_all(&talk::from_a_page(
+        r#"{"cmd":"device_description_request","params":{}}"#,
+    ))?;
+    server.set_read_timeout(Some(Duration::from_secs(1)))?;
+    let start = Instant::now();
+    let mut said = Vec::new();
+    while answer.is_id_empty.is_none() && start.elapsed() < Duration::from_secs(10) {
+        match server.read(&mut room) {
+            Ok(0) => break,
+            Ok(count) => said.extend_from_slice(&room[..count]),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                server.write_all(&talk::from_a_page("tick"))?;
+            }
+            Err(error) => return Err(error),
+        }
+        answer.is_id_empty = is_id_empty(&String::from_utf8_lossy(&said));
+    }
+    Ok(answer)
+}
+
+/// Whether the description of the TV in `said` has an empty ID, or nothing if it is not there yet.
+fn is_id_empty(said: &str) -> Option<bool> {
+    let description = said.split_once(r#""cmd":"device_description","#)?.1;
+    let id = description.split_once(r#""udid":""#)?.1;
+    (!id.is_empty()).then(|| id.starts_with('"'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_id_that_nobody_gave_is_found() {
+        let said = |id| {
+            format!(r#"..{{"time_stamp":8,"cmd":"device_description","params":{{"udid":"{id}"#)
+        };
+        assert_eq!(is_id_empty(&said("\",\"manufacturer")), Some(true));
+        assert_eq!(is_id_empty(&said("@\"")), Some(false));
+        assert_eq!(is_id_empty(&said("")), None, "not all of it is there");
+        assert_eq!(is_id_empty(r#"{"cmd":"device_update"}"#), None);
+    }
 }
