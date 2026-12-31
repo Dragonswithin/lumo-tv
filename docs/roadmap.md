@@ -416,6 +416,15 @@ own in a closed guest, through Lumo's own [media library](../streaming/media/src
 of it has run on the TV yet, and each service decides whether it accepts a changed TV. Netflix
 and YouTube were programs of their own.
 
+**Prime Video and Netflix come first,** as the owner asked on December 30, 2026. Prime Video is
+the first real service on the TV, because there is an account to test it with. Its page is one of
+the browser's, but the original also ran Amazon's own player beside it, and it isn't known yet
+which of the two plays the films today. Netflix needs its own unchanged program and Lumo's
+versions of what that program asked of the stock software, which is the larger job. Without an
+account only its sign-in page can be checked. Both probably need the TV's own PlayReady identity,
+and Netflix also its Netflix identity. The owner allowed both back on the TV for these two apps, still
+encrypted and only for the original's copy protection.
+
 **Only copy protection is a reason for it,** see [the rule](board.md#managed-not-rewritten).
 Tubi falls under it, because 15 of 18 films from its front page needed a license. Its live TV and
 open films also played in the Web Engine's version on a computer, but opening the page would take
