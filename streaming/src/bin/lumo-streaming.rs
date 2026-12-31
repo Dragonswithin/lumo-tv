@@ -12,9 +12,8 @@
 //! - `fonts` and `etc/fonts.conf` are what it writes with.
 //!
 //! The browser is from 2019 and opens pages of others. So, like Google's receiver in `cast/src`, it
-//! runs as a user without rights in mounts of its own, with `/system`, `/data` and `/tmp` new and in
-//! memory, and only the devices in `DEVICES`. Nothing of it stays. Its own sandbox is off, as the
-//! original started it. It still shares the TV's network.
+//! runs as a user without rights in mounts of its own, see `cage`. Nothing of it stays. Its own
+//! sandbox is off, as the original started it.
 //!
 //! Three processes: this one mounts and watches, a helper shows the finished pictures on the screen
 //! layer, with the only other device, see `cast/src/screen.rs`, and the first process in a namespace
@@ -22,6 +21,8 @@
 //! of the browser.
 /// The parts of the Cast receiver's program that this one shares. They are declared inside one
 /// module so that `screen` finds its own parts, and are named at the root as they expect.
+#[path = "../cage.rs"]
+mod cage;
 #[path = "../../../cast/src"]
 mod shared {
     pub mod frames;
@@ -29,30 +30,18 @@ mod shared {
     pub mod screen;
 }
 
+use cage::{HERE, HOME, SCREEN_DEVICE, check, mount};
 use shared::names::Names;
 use shared::{frames, screen};
-use std::ffi::CString;
-use std::fs::{self, DirBuilder, File};
-use std::io::{Error, ErrorKind, Result, Write};
+use std::fs::{self, File};
+use std::io::{ErrorKind, Result, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, chown, symlink};
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
-use std::ptr::null;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-/// The same user as Google's receiver. The two never run together.
-const USER: u32 = 1000;
-/// What the browser may open: the empty and random devices and the graphics chip.
-const DEVICES: [&str; 6] = ["null", "zero", "full", "random", "urandom", "mali"];
-/// The one device of the helper that shows the pictures.
-const SCREEN_DEVICE: &str = "hidtv2dge";
-/// The first to go when memory runs out, so that the TV itself goes on.
-const GO_FIRST: &str = "800";
-/// Where FOLDER appears. It is inside the new `/system`, so no folder has to exist for it.
-const HERE: &str = "/system/stream";
-const HOME: &str = "/data/chromium";
 /// Where the browser's end of the pipe for keys is, `keys::FILE` of the library.
 const KEYS: libc::c_int = 5;
 /// The letters that are passed on.
@@ -60,12 +49,15 @@ const LETTERS: &[u8] = b"UDLROB";
 /// The argument that makes this program the first process of the browser's namespace.
 const FIRST: &str = "first";
 const MYSELF: &str = "/proc/self/exe";
-/// Without the first, the browser drops every key. The second closes the port for developer tools, which
-/// is open to the whole network otherwise. The third keeps reports of crashes on the TV.
-const CLOSED: [&str; 3] = [
+/// Without the first, the browser drops every key. The second keeps the server for developer tools shut,
+/// which would answer the whole network: only root may open port 1, and the browser is not root. (0 does
+/// not mean none, but any free port.) The third keeps reports of crashes on the TV.
+const CLOSED: [&str; 4] = [
     "--enable-input=true",
-    "--remote-debugging-port=0",
+    "--remote-debugging-port=1",
     "--disable-crash-reporter",
+    // The packet filter lets no other traffic of this kind out than a name search.
+    "--disable-quic",
 ];
 /// Draw with the graphics chip, in the size of the frames in `frames`.
 const PICTURE: [&str; 6] = [
@@ -114,7 +106,7 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
     // SAFETY: this program has one thread. The call only changes what it and its children see.
     check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWIPC) })?;
     mount("none", "/", "", libc::MS_REC | libc::MS_PRIVATE, "")?;
-    shut_in(folder)?;
+    cage::shut_in(folder)?;
     names.follow()?;
 
     let (helper_end, browser_end) = pair()?;
@@ -126,7 +118,7 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
         .stdin(Stdio::from(helper_end))
         .stdout(Stdio::from(for_screen));
     // SAFETY: only system calls in the child, and this program has one thread.
-    unsafe { helper.pre_exec(move || screen_space(screen_number)) };
+    unsafe { helper.pre_exec(move || cage::screen_space(screen_number, KEYS)) };
     let mut helper = helper.spawn()?;
     // From here on, the next process is the first one in a namespace of its own.
     // SAFETY: as above.
@@ -139,7 +131,7 @@ fn trial(folder: &str, time: Duration, address: &str, options: &[String]) -> Res
         .env_clear()
         .stdin(Stdio::from(browser_end));
     // SAFETY: one system call in the child.
-    unsafe { first.pre_exec(end_with_parent) };
+    unsafe { first.pre_exec(cage::end_with_parent) };
     let mut first = first.spawn()?;
 
     let mut words = File::from(words);
@@ -209,59 +201,6 @@ fn pass_keys(keys: &mut File) -> Result<bool> {
     Ok(count > 0)
 }
 
-/// Build what the browser sees of the TV.
-fn shut_in(folder: &str) -> Result<()> {
-    let numbers = DEVICES.map(|name| fs::metadata(format!("/dev/{name}")).map(|it| it.rdev()));
-    let quiet = libc::MS_NOSUID | libc::MS_NOEXEC;
-    let own = quiet | libc::MS_NODEV;
-    let seen = libc::MS_NOSUID | libc::MS_NODEV;
-    // FOLDER can be in one of the places that get covered, so it is taken hold of first.
-    let kept = File::open(folder)?;
-    let kept = format!("/proc/self/fd/{}", kept.as_raw_fd());
-    // Of the system partition only what is put here. `/etc` leads to `/system/etc`.
-    mount("tmpfs", "/system", "tmpfs", seen, "size=64k,mode=755")?;
-    for name in [HERE, "/system/bin", "/system/bin/chromium", "/system/etc"] {
-        fs::create_dir(name)?;
-    }
-    read_only(&kept, HERE)?;
-    read_only(&format!("{HERE}/browser"), "/system/bin/chromium")?;
-    mount("tmpfs", "/dev", "tmpfs", quiet, "size=64k,mode=755")?;
-    for (name, number) in DEVICES.iter().zip(numbers) {
-        match number {
-            Ok(number) => device(&format!("/dev/{name}"), number)?,
-            Err(error) => eprintln!("lumo-streaming: no /dev/{name}: {error}"),
-        }
-    }
-    symlink("/proc/self/fd", "/dev/fd")?;
-    fs::create_dir("/dev/shm")?;
-    let shared = quiet | libc::MS_NODEV;
-    mount("tmpfs", "/dev/shm", "tmpfs", shared, "size=64m,mode=1777")?;
-    mount("tmpfs", "/tmp", "tmpfs", own, "size=16m,mode=1777")?;
-    mount("tmpfs", "/data", "tmpfs", own, "size=100m,mode=755")?;
-    DirBuilder::new().mode(0o700).create(HOME)?;
-    chown(HOME, Some(USER), Some(USER))
-}
-
-fn read_only(what: &str, at: &str) -> Result<()> {
-    mount(what, at, "", libc::MS_BIND, "")?;
-    let flags =
-        libc::MS_BIND | libc::MS_REMOUNT | libc::MS_RDONLY | libc::MS_NOSUID | libc::MS_NODEV;
-    mount("", at, "", flags, "")
-}
-
-/// The helper gets no network, only the screen, and no rights.
-fn screen_space(number: u64) -> Result<()> {
-    // SAFETY: the call only changes what this process sees.
-    check(unsafe { libc::unshare(libc::CLONE_NEWNS | libc::CLONE_NEWNET) })?;
-    let quiet = libc::MS_NOSUID | libc::MS_NOEXEC;
-    mount("tmpfs", "/dev", "tmpfs", quiet, "size=64k,mode=755")?;
-    device(&format!("/dev/{SCREEN_DEVICE}"), number)?;
-    // SAFETY: the helper has no use for the browser's keys.
-    unsafe { libc::close(KEYS) };
-    drop_rights()?;
-    end_with_parent()
-}
-
 /// The first process of the browser's namespace. It must have one thread only: Linux 3.10 did not get
 /// to the end of a namespace whose first process had many, see `cast/src/main.rs`.
 fn first(args: &[String]) -> Result<()> {
@@ -272,6 +211,7 @@ fn first(args: &[String]) -> Result<()> {
     // SAFETY: this process has one thread.
     check(unsafe { libc::unshare(libc::CLONE_NEWNS) })?;
     mount("proc", "/proc", "proc", flags, "")?;
+    cage::cover_the_rest()?;
     let mut browser = Command::new("/system/bin/chromium/conjure");
     browser
         .args(["--no-sandbox", "--no-zygote"])
@@ -293,9 +233,13 @@ fn first(args: &[String]) -> Result<()> {
         .stdout(std::io::stderr());
     // The second one has to come last, because the kernel forgets it with a change of the user.
     // SAFETY: both make system calls and take no lock.
-    unsafe { browser.pre_exec(give_up_rights).pre_exec(end_with_parent) };
+    unsafe {
+        browser
+            .pre_exec(cage::give_up_rights)
+            .pre_exec(cage::end_with_parent)
+    };
     let browser = browser.spawn()?.id();
-    drop_rights()?;
+    cage::drop_rights()?;
     loop {
         let mut status = 0;
         // SAFETY: the kernel writes one number to `status`.
@@ -307,26 +251,6 @@ fn first(args: &[String]) -> Result<()> {
     }
 }
 
-fn give_up_rights() -> Result<()> {
-    fs::write("/proc/self/oom_score_adj", GO_FIRST)?;
-    drop_rights()
-}
-
-fn drop_rights() -> Result<()> {
-    // SAFETY: these calls only take rights away from this process.
-    unsafe {
-        check(libc::setgroups(0, null()))?;
-        check(libc::setgid(USER))?;
-        check(libc::setuid(USER))?;
-        check(libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))
-    }
-}
-
-fn end_with_parent() -> Result<()> {
-    // SAFETY: the call changes one number of this process.
-    check(unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) })
-}
-
 /// Each message arrives as a whole or not at all.
 fn pair() -> Result<(OwnedFd, OwnedFd)> {
     let mut ends = [0; 2];
@@ -335,36 +259,5 @@ fn pair() -> Result<(OwnedFd, OwnedFd)> {
     unsafe {
         check(libc::socketpair(libc::AF_UNIX, kind, 0, ends.as_mut_ptr()))?;
         Ok((OwnedFd::from_raw_fd(ends[0]), OwnedFd::from_raw_fd(ends[1])))
-    }
-}
-
-fn device(path: &str, number: u64) -> Result<()> {
-    let name = CString::new(path)?;
-    // SAFETY: the name ends with a 0.
-    check(unsafe { libc::mknod(name.as_ptr(), libc::S_IFCHR | 0o600, number as _) })?;
-    chown(path, Some(USER), Some(USER))
-}
-
-fn mount(what: &str, at: &str, kind: &str, flags: libc::c_ulong, options: &str) -> Result<()> {
-    let [source, target, kind, options] = [what, at, kind, options].map(CString::new);
-    let (source, target, kind, options) = (source?, target?, kind?, options?);
-    // SAFETY: all four texts end with a 0 and live until the call is over.
-    let result = unsafe {
-        libc::mount(
-            source.as_ptr(),
-            target.as_ptr(),
-            kind.as_ptr(),
-            flags,
-            options.as_ptr().cast(),
-        )
-    };
-    check(result).map_err(|error| Error::new(error.kind(), format!("{what} at {at}: {error}")))
-}
-
-fn check(result: libc::c_int) -> Result<()> {
-    if result < 0 {
-        Err(Error::last_os_error())
-    } else {
-        Ok(())
     }
 }

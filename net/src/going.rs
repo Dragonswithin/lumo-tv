@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Decides what the users of Lumo Desktop may send. Everybody else on the TV may send anything.
+//! Decides what the users of Lumo Desktop and the browser of the streaming apps may send. Everybody
+//! else on the TV may send anything.
 //!
 //! The desktop runs programs and shows websites that nobody has checked. None of its users has a way
 //! out of its own. Two relays have one, which ask the person first (`desktop/src/network`):
@@ -12,7 +13,14 @@
 //! | 26201, the relay with the home | The same, and TCP to other devices at home |
 //! | 26202, the search for names | Port 53 of the name servers that the TV uses |
 //!
-//! For all of them the TV itself is out of reach, and so is every address with a special meaning.
+//! The TV's own browser for the streaming apps is old and gets no fixes (`streaming/`). It has no
+//! relay, so its user has rules of its own:
+//!
+//! | User | What it may send |
+//! | --- | --- |
+//! | 26203, the streaming browser | As the relay for the internet and the search for names, and TCP to the three ports on the TV where the pages ask about it |
+//!
+//! For all of them the rest of the TV is out of reach, and so is every address with a special meaning.
 //!
 //! These are plain lists of rules for `filter`. `firewall` puts them into the same table as its own
 //! and gives the kernel both in one step. They are there on every TV, whether it has the desktop or
@@ -36,9 +44,14 @@ use std::ops::RangeInclusive;
 
 const DESKTOP: u32 = 7349;
 /// All the others. Whoever has no rule of its own among them may send nothing.
-const OTHERS: RangeInclusive<u32> = 26189..=NAMES;
+const OTHERS: RangeInclusive<u32> = 26189..=STREAMING;
 const INTERNET: u32 = 26200;
 const NAMES: u32 = 26202;
+/// Comes right after `NAMES`, so that both can share the rules for the name servers.
+const STREAMING: u32 = 26203;
+/// Where the pages of a service ask for their helper script and about the TV, on the TV itself. The
+/// numbers are those of their scripts.
+const ANSWERS: [u16; 3] = [7346, 9001, 12345];
 
 /// The ports of a name server, for UDP and for TCP.
 const NAME_SERVER: RangeInclusive<u16> = 53..=53;
@@ -122,15 +135,21 @@ pub fn users(family: Family, near: &[Network], names: &[Ipv4Addr]) -> Vec<Rule> 
     let near = near_ones(family, near);
     let fits = |network: &&Network| is(family, &network.0);
     let drop = || Rule::new(What::Anything, Then::Drop);
-    let mut rules = vec![
-        by(*OTHERS.start()..=INTERNET - 1, Then::Drop),
+    let mut rules = vec![by(*OTHERS.start()..=INTERNET - 1, Then::Drop)];
+    // Before the rule that keeps everybody else here off the TV.
+    rules.extend(ANSWERS.map(|port| Rule {
+        what: What::Tcp(port..=port),
+        into: Some("lo"),
+        ..by(STREAMING..=STREAMING, Then::Accept)
+    }));
+    rules.push(
         // The kernel sends all that is for one of the TV's own addresses this way, so this is right
         // at any moment, also while an address changes.
         Rule {
             into: Some("lo"),
             ..drop()
         },
-    ];
+    );
     rules.extend(
         SPECIAL
             .iter()
@@ -150,7 +169,7 @@ pub fn users(family: Family, near: &[Network], names: &[Ipv4Addr]) -> Vec<Rule> 
             for what in [What::Udp(ALL, NAME_SERVER), What::Tcp(NAME_SERVER)] {
                 let rule = Rule {
                     what,
-                    ..by(NAMES..=NAMES, Then::Accept)
+                    ..by(NAMES..=STREAMING, Then::Accept)
                 };
                 rules.push(to((IpAddr::V4(*name), 32), rule));
             }
@@ -158,7 +177,11 @@ pub fn users(family: Family, near: &[Network], names: &[Ipv4Addr]) -> Vec<Rule> 
     }
     rules.push(by(NAMES..=NAMES, Then::Drop));
     let homes = HOME.iter().filter(fits).chain(&near);
-    rules.extend(homes.map(|home| to(*home, by(INTERNET..=INTERNET, Then::Drop))));
+    for home in homes {
+        for user in [INTERNET, STREAMING] {
+            rules.push(to(*home, by(user..=user, Then::Drop)));
+        }
+    }
     rules.push(Rule::new(What::Protocol(TCP), Then::Accept));
     rules
 }
@@ -380,9 +403,39 @@ mod tests {
                 "{to}"
             );
             assert!(
-                [0, 7345, 7347, 7348, 7350, 26188, 26203].map(|user| tcp(user, to)) == [true; 7]
+                [0, 7345, 7347, 7348, 7350, 26188, 26204].map(|user| tcp(user, to)) == [true; 7]
             );
         }
+    }
+
+    #[test]
+    fn the_streaming_browser_reaches_the_internet_names_and_its_answers_only() {
+        let may = |to: &str, into, protocol, port| {
+            let to = to.parse().unwrap();
+            let packet = Packet {
+                user: STREAMING,
+                to,
+                into,
+                protocol,
+                port,
+            };
+            leaves(&near(), &packet)
+        };
+        for to in PUBLIC {
+            assert!(tcp(STREAMING, to), "{to}");
+        }
+        for to in AT_HOME.iter().chain(&NOWHERE) {
+            assert!(!tcp(STREAMING, to), "{to}");
+        }
+        for port in ANSWERS {
+            assert!(may("127.0.0.1", "lo", 6, port), "{port}");
+        }
+        // The phone's interface and SSH of the TV stay closed to it.
+        for port in [22, 53, 2222, 7345, 9000] {
+            assert!(!may("127.0.0.1", "lo", 6, port), "{port}");
+        }
+        assert!(may("192.168.1.1", "eth0", 17, 53) && may("9.9.9.9", "eth0", 6, 53));
+        assert!(!may("1.1.1.1", "eth0", 17, 443) && !may("192.168.1.1", "eth0", 6, 443));
     }
 
     #[test]
@@ -446,7 +499,7 @@ mod tests {
         assert_eq!(
             rules
                 .iter()
-                .filter(|rule| rule.user == Some(NAMES..=NAMES))
+                .filter(|rule| rule.user.as_ref().is_some_and(|of| *of.start() == NAMES))
                 .count(),
             2 * MOST + 1
         );
