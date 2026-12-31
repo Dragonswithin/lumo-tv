@@ -9,8 +9,9 @@
 //! as one from a USB drive (`Store::put`).
 //!
 //! `lumo-player fetch` does the downloads, as its own user and without a word about the TV.
-//! `look` keeps the last good list in `KEPT`, where Base reads it after a restart. A list with a lower number is refused, so nobody
-//! can bring an old one back, and `take` installs only what the kept list has.
+//! `look` keeps the last good list in `KEPT`, where Base reads it after a restart. A list with a
+//! lower number is refused, so nobody can bring an old one back, and `take` installs only what the
+//! kept list has.
 use crate::package::{App, MAX_APP, MAX_HEADER, digest, hash, read_small, require, write_new};
 use crate::store::{Store, sync};
 use crate::usb::{header, whole};
@@ -28,7 +29,7 @@ use std::process::{Command, Stdio};
 const ADDRESS: &str = "https://github.com/Dragonswithin/lumo-tv/releases/download/web-apps/";
 const FILE: &str = "lumo-web-apps.bin";
 const KIND: &[u8; usb::KIND] = b"Lumo weblist 1\n\0";
-/// 64 hexadecimal digits. Without them no list is good.
+/// 64 hexadecimal digits. Without them no list is good, and `look` contacts nobody.
 const KEY: &str = include_str!("../list.pub");
 const PLAYER: &str = "/system/bin/lumo-player";
 /// Room for some hundred apps.
@@ -46,6 +47,10 @@ struct List {
 
 /// Print the digest and the description of every app, in two lines each.
 pub fn look(root: &Path) -> Result<Option<Outcome>> {
+    // A build without a key takes no list, so it doesn't ask for one either.
+    if public(KEY).is_none() {
+        return Ok(Some(Outcome::NotOwners));
+    }
     let list = match fetch(FILE, MAX_LIST)? {
         Ok(file) => accept(root, &file, KEY)?,
         Err(outcome) => Err(outcome),
