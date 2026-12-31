@@ -414,6 +414,13 @@ protected films. The browser stays unchanged and closed in, only opens the servi
 is never in a download of Lumo. Nothing of it runs yet, and each service decides whether it
 accepts a changed TV. Netflix and YouTube were programs of their own.
 
+**A fresh installation must keep these parts,** as the owner decided. An installation deletes
+nothing by itself, but `clean now` does, and [its list](../start/src/clean.rs) doesn't name
+them yet. The browser, its libraries and what it uses as its identity stay in their places, and
+so does Google's receiver. Lumo never reads, copies or passes on a certificate or key. The
+reference TV was cleaned before, so its owner's own saved copy goes back there once. Until the
+list has changed, don't run `clean now` on another TV.
+
 Lumo does not write its own version of any service. Each one is an extra, and the person using
 the TV decides about it on the Manage apps page with Lumo Remote.
 
