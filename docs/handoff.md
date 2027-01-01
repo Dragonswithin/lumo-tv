@@ -1,8 +1,22 @@
 # Lumo TV handoff
 ## December 30 closeout
 
-**Ready, not installed**: `cd0040204c92`, for `9a8113f3b03d`, with the same Web Engine `c1bcf7017a35`. Built from `00d72a98`. Only for the reference TV,
-because it has Add a Phone. New since `9a8113f3b03d`:
+**On the TV and kept** since December 31, 16:33: `aaccd06fcb29`, before it `cd0040204c92`, with the same Web Engine `c1bcf7017a35`. Built from `5798efb9`. Only for the
+reference TV, because it has Add a Phone. Only `lumo-player` changed, everything else is byte for byte as before. The update took 89 s.
+
+- [Player](../player/README.md#reading-mp4) opens an MP4 directly when only the tables of sound tracks that it does not play made the index too large. Before, Jellyfin
+  repacked such a film while it played, without a loss.
+- On the TV the owner's film of three hours with a lossless third sound track and an index of 39 MiB plays directly from Jellyfin, in 3840x2160 HDR10 with 24 pictures a
+  second and AC-3. The owner resumed it at 47 minutes and watched 116.6 s: 2802 pictures shown, none left out, no wait. Picture and sound were good. Player took at most 81 MB
+  of addresses.
+- In one closed guest the package played a made-up 4K HDR10 film from USB whose index has 30 MiB, with a jump and the end, and left out no picture.
+- On a computer 10 of 11 converted films open, each in less than 48 MiB of addresses, and 16,000 packets are the ones that ffprobe finds. The eleventh has its first
+  sound 2.004 s ahead of the picture, over the limit of 2 s, and stays with Jellyfin. A film with TrueHD and an index of 61 MiB opens after 6.1 MiB.
+
+The way back, with the TV on, is `start/alone.sh root@TV update FOLDER/rollback --from FOLDER/release.tar`. The folder of the streaming apps did not change.
+
+**Replaced** `cd0040204c92` with the same Web Engine, on the TV from about 09:30 to 16:32 on December 31, for `9a8113f3b03d`. Built from `00d72a98`. Only for the
+reference TV, because it has Add a Phone. New since `9a8113f3b03d`:
 
 - Bloomberg, Angel Studios, FOX One and Fox Nation can get [the number of the TV](../web/README.md) that they ask for, once `tools/device_number.py` has put it on
   the TV. Without that they get an empty answer, as before.
@@ -17,13 +31,7 @@ TV from the same script. Not shown: the real number, the four services, the list
 Without a new engine the update is `start/alone.sh root@TV update FOLDER --from INSTALLED/release.tar`, where `INSTALLED` is the folder of `9a8113f3b03d`. The way back to it,
 with the TV on, is `start/alone.sh root@TV update FOLDER/rollback --from FOLDER/release.tar`, and then the folder of the streaming apps that is there now.
 
-**In the source, in no package yet**, since December 31: [Player](../player/README.md#reading-mp4) opens an MP4 from Jellyfin directly when only the tables of sound
-tracks that it does not play made the index too large. Before, Jellyfin repacked such a film while it played, without a loss. Of 11 converted films 10 open on a computer,
-each in less than 48 MiB of addresses, and 16,000 packets of a film of three hours with a lossless third sound track are the ones that ffprobe finds. The eleventh has its
-first sound 2.004 s ahead of the picture, which is over the limit of 2 s, and stays with Jellyfin. The program for the TV's processor starts. Not shown: such a film in a
-guest and on the TV. Only `lumo-player` changes.
-
-**On the TV and kept** since December 31, 08:15: `9a8113f3b03d`, before it `97cd415e6e64`, with the new Web Engine `c1bcf7017a35`. Built from `de41c9bb`. Only for the
+**Replaced** `9a8113f3b03d`, on the TV from December 31, 08:15 until `cd0040204c92`, before it `97cd415e6e64`, with the new Web Engine `c1bcf7017a35`. Built from `de41c9bb`. Only for the
 reference TV, because it has Add a Phone. Seen there:
 
 - Player showed 418 pictures of a 4K HDR10 film with 24 pictures a second from a USB drive before a jump and 68 after it, with none left out.
