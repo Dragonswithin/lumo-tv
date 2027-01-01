@@ -18,18 +18,20 @@
 <main>
   <p><a href="/remote/">← Lumo Remote</a></p>
   <h1>Privacy policy</h1>
-  <p class="tagline">Last updated December 30, 2026</p>
+  <p class="tagline">Last updated January 1, 2027</p>
 
   <p>Lumo Remote collects no personal information automatically. The app contains no analytics, ads,
     crash reporting, or tracking SDK. You can use the remote without an account.</p>
 
   <h2>Data stored on your phone</h2>
   <p>Pairing sends commands directly between your phone and the device you choose on your local network.
-    Your phone stores paired-device addresses, serial numbers, certificate fingerprints, TV authorization tokens,
-    preferences, and cached app listings and artwork in app-private storage. Lumo uses the serial number and
-    certificate to recognize a TV or soundbar when its local address changes. Android backup is disabled for this data.
-    Remove a device in Paired devices to delete its saved pairing. Clearing app storage deletes all local
-    data. The TV may retain its own authorized-device entry, which you can remove in its settings.</p>
+    Your phone stores paired-device addresses, models, serial numbers, certificate fingerprints, TV
+    authorization tokens, preferences, and cached app listings and artwork in app-private storage. Lumo uses
+    the serial number and certificate to recognize a SmartCast device when its local address changes. For a
+    Samsung TV, Lumo saves the hardware address if the TV provides one. It uses that address with the
+    certificate to recognize the TV and can use the address to wake it. Android backup is disabled for this
+    data. Remove a device in Paired devices to delete its saved pairing. Clearing app storage deletes all
+    local data. The TV may retain its own authorized-device entry, which you can remove in its settings.</p>
 
   <p>If you turn on <strong>Control without Wi-Fi</strong> for a paired TV running Lumo TV, the app saves
     that TV’s Bluetooth address and channel number in app-private storage. It gets them from the TV over
@@ -89,8 +91,12 @@
     in memory for that pairing. These readings stay on your phone. Pinning an app saves
     its ID and label with the buttons for that TV.</p>
 
+  <p>On a Samsung TV, <strong>Apps</strong> asks the TV for its app list or checks common apps individually.
+    Lumo saves the ID, name and launch method of each app you pin with that TV’s pairing. Removing the
+    pairing deletes those buttons. They stay out of settings backups.</p>
+
   <h2>Optional feedback</h2>
-  <p>For TV models this version has yet to confirm, Lumo counts up to three different days of remote use on
+  <p>For unconfirmed SmartCast and Lumo TV models, Lumo counts up to three different days of remote use on
     your phone. It keeps the model number, count and most recent day until the question is due, then only
     the model and reminder status. This lets Lumo ask once per model, even after re-pairing. This history
     stays on the phone and is excluded from reports. Clearing app storage removes it.</p>
@@ -209,7 +215,7 @@
     are public. Never include
     passwords, keys, PINs or private network details.</p>
 
-  <footer>Lumo Remote is an independent open-source project. It is not made, endorsed or supported by Vizio.</footer>
+  <footer>Lumo Remote is an independent open-source project. Neither Vizio nor Samsung is affiliated with the project or endorses it.</footer>
 </main>
 </body>
 </html>

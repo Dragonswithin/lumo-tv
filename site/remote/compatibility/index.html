@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
-  <title>Vizio TV compatibility by model | Lumo Remote for Android</title>
-  <meta name="description" content="Lumo Remote should work with any Vizio TV that has SmartCast or Vizio OS. Look up your model and try it on Android 10 or newer. The M60-D1 and V555-H1 are confirmed so far. Other models are untested.">
+  <title>TV compatibility by model | Lumo Remote for Android</title>
+  <meta name="description" content="Look up a Vizio or Samsung TV. See tested SmartCast models, partial support, Samsung preview candidates and older TVs that cannot pair with Lumo Remote.">
   <link rel="canonical" href="https://lumotv.org/remote/compatibility/">
   <link rel="stylesheet" href="./guide.css">
   <link rel="icon" type="image/png" sizes="192x192" href="./lumo-remote.png?v=1.1.1">
@@ -20,15 +20,20 @@
       <img src="./lumo-remote-logo.svg" width="202" height="44" alt="Lumo Remote">
     </a>
     <nav aria-label="Guide">
-      <a href="#models">TV models</a>
+      <a href="#model">Look up a TV</a>
       <a class="action" href="#try">Download</a>
     </nav>
   </header>
   <main id="guide">
-    <p class="eyebrow">SmartCast &amp; Vizio OS</p>
-    <h1>Vizio TV compatibility</h1>
-    <p class="intro">Lumo Remote is an open-source TV remote for Android 10 and newer.
-      It uses your home network and should work with any Vizio TV that has SmartCast or Vizio OS.</p>
+    <p class="eyebrow">Lumo Remote · Android 10 and newer</p>
+    <h1>TV compatibility</h1>
+    <p class="intro">Check your model, see which TVs people have tried with Lumo and
+      help us test the Samsung preview.</p>
+    <nav class="series" aria-label="Find your TV">
+      <a href="#samsung">Samsung preview</a>
+      <a href="#models">Vizio by series</a>
+      <a href="#try">Pair and report a TV</a>
+    </nav>
 
     <div class="overview">
       <section class="confirmed" id="M60-D1">
@@ -36,8 +41,8 @@
         <h2>Vizio M60-D1</h2>
         <p class="firmware">Tested firmware &nbsp; 11.0.120.1-1</p>
         <h2 id="V555-H1">Vizio V555-H1</h2>
-        <p>A tester reported that Lumo works on this TV. <strong>You don’t need either model.</strong>
-          Other SmartCast and Vizio OS TVs should work too, but they’re still untested.</p>
+        <p>A tester reported that Lumo works on the V555-H1.
+          Other TVs with SmartCast or Vizio OS may work too.</p>
       </section>
       <section class="lookup">
         <h2><label for="model">Look up your TV</label></h2>
@@ -107,6 +112,8 @@
           <option value="E75-F2 · Untested"></option>
           <option value="E80-E3 · Untested"></option>
           <option value="E80-F3 · Untested"></option>
+          <option value="GQ65Q7FNG · Untested"></option>
+          <option value="GU65TU7079UXZG · Untested"></option>
           <option value="M437-G0 · Untested"></option>
           <option value="M43Q6-J04 · Untested"></option>
           <option value="M43Q6M-K04 · Untested"></option>
@@ -149,7 +156,7 @@
           <option value="M70Q7-J03 · Untested"></option>
           <option value="M75-E1 · Untested"></option>
           <option value="M75Q6-J03 · Untested"></option>
-          <option value="M75Q6-L4 · Untested"></option>
+          <option value="M75Q6-L4 · Partly worked"></option>
           <option value="M75Q6M-K03 · Untested"></option>
           <option value="M75Q7-J03 · Untested"></option>
           <option value="M75QXM-K03 · Untested"></option>
@@ -180,6 +187,21 @@
           <option value="P85QX-J01 · Untested"></option>
           <option value="PX65-G1 · Untested"></option>
           <option value="PX75-G1 · Untested"></option>
+          <option value="QA65LS03BAWXXY · Untested"></option>
+          <option value="QE43Q67BAUXXH · Untested"></option>
+          <option value="QE55Q80TATXXC · Untested"></option>
+          <option value="QN50LS03BAGXZD · Untested"></option>
+          <option value="QN65LS03BAFXZA · Untested"></option>
+          <option value="S90D · Untested"></option>
+          <option value="TQ50LS03FAUXXC · Untested"></option>
+          <option value="UA50MU7000 · Untested"></option>
+          <option value="UA65CU7700KLXL · Untested"></option>
+          <option value="UE32EH4003W · Unsupported"></option>
+          <option value="UE32K5600 · Untested"></option>
+          <option value="UE40D5000 · Unsupported"></option>
+          <option value="UE50NU7405 · Untested"></option>
+          <option value="UN50AU8000FXZA · Untested"></option>
+          <option value="UN55KU6290 · Legacy PIN"></option>
           <option value="V405-G9 · Untested"></option>
           <option value="V405-H19 · Untested"></option>
           <option value="V405-H9 · Untested"></option>
@@ -280,10 +302,121 @@
           <option value="VQP75C-84 · Untested"></option>
           <!-- end suggestions -->
         </datalist>
-        <p class="minor">No match? <a href="#models">Browse by series</a> or
-          <a href="#try">try an unlisted TV</a>.</p>
+        <p class="minor">No match? Check the <a href="#samsung">Samsung guide</a> or
+          <a href="#models">Vizio series</a>. An unlisted TV can still work.</p>
       </section>
     </div>
+
+    <section class="partial">
+      <h2>Partial support</h2>
+      <!-- reports -->
+      <p id="M75Q6-L4"><strong>Vizio M75Q6-L4</strong> · A tester reported partial support with Lumo Remote 1.4.0.</p>
+      <!-- end reports -->
+    </section>
+
+    <section id="samsung">
+      <p class="eyebrow">Samsung TV preview · 1.10.0</p>
+      <h2>Which Samsung TVs should I try?</h2>
+      <p><strong>No physical Samsung TV is confirmed with Lumo yet.</strong> We tested on
+        Android 10 through 17 emulators with simulated TVs. The examples below come from
+        other remote projects and TV specifications.</p>
+      <p>Start with the TV on and connected to your home network. In Lumo, tap
+        <strong>Add a TV</strong>. Choose the TV or enter its address. Use the TV’s own
+        remote to choose <strong>Allow</strong>. No SmartThings or Samsung account is needed.</p>
+      <ul class="years">
+        <li><strong>2018–2023.</strong> Good first candidates include NU, RU, TU, AU, BU and CU
+          series TVs, QLED and The Frame. Art Mode is outside this preview.</li>
+        <li><strong>2024 and newer.</strong> Try pairing. Some firmware versions block phone
+          remotes. One S90D report does not rule out the whole series.</li>
+        <li><strong>2016–2017.</strong> Mixed results in other apps. The MU7000 example accepted
+          encrypted pairing. The KU6290 needed an older PIN that Lumo cannot use.</li>
+        <li><strong>2015 and older, or non-smart TVs.</strong> Expect no support.
+          Lumo does not use legacy TV protocols or infrared.</li>
+      </ul>
+      <p>The TV must share its description over HTTPS and return a pairing token after
+        <strong>Allow</strong> over an encrypted WebSocket on port 8002. Models limited to
+        unencrypted port 8001 cannot pair. Leave your router’s ports closed.</p>
+      <p>Try the arrows and volume first. Then check Source, typing, launching apps and
+        waking from standby. These can vary independently by firmware.</p>
+      <p><a href="https://lumotv.org/remote/test/">Join the U.S. Google Play test</a> ·
+        <a href="https://www.samsung.com/au/support/tv-audio-video/what-model-year-is-your-samsung-tv/">Find the model year</a> ·
+        <a href="https://github.com/Dragonswithin/lumo-remote/blob/main/docs/setup.md#samsung-tv-preview">Pairing help</a></p>
+      <h3>Samsung models and other apps’ results</h3>
+      <p class="minor">“Untested” means no Lumo hardware result. Each source describes a
+        particular model or firmware. For S90D, look for the family name in the full code.</p>
+      <ul class="examples">
+        <!-- samsung -->
+        <li id="UE40D5000">
+          <strong>UE40D5000</strong> · D series · Unsupported
+          <p>This model has no Smart TV remote service. <a href="https://www.coolblue.nl/product/179961/samsung-ue40d5000.html" aria-label="Source for UE40D5000">Source</a></p>
+        </li>
+        <li id="UE32EH4003W">
+          <strong>UE32EH4003W</strong> · EH series · Unsupported
+          <p>This model lacks Smart TV support. <a href="https://www.tien21.pt/source/FICHAS_TECNICAS/13900290.pdf#page=2" aria-label="Source for UE32EH4003W">Source</a></p>
+        </li>
+        <li id="UE32K5600">
+          <strong>UE32K5600</strong> · 2016 · Untested
+          <p>A WebSocket remote was reported. Encrypted pairing with a token remains uncertain. <a href="https://github.com/home-assistant/core/issues/177252" aria-label="Source for UE32K5600">Source</a></p>
+        </li>
+        <li id="UN55KU6290">
+          <strong>UN55KU6290</strong> · 2016 · Legacy PIN
+          <p>The reported firmware needs an older PIN method. Lumo cannot use it. <a href="https://github.com/home-assistant/core/issues/177252" aria-label="Source for UN55KU6290">Source</a></p>
+        </li>
+        <li id="UA50MU7000">
+          <strong>UA50MU7000</strong> · 2017 · Untested
+          <p>Encrypted pairing and keys worked in another client. The token worked again after reconnecting. <a href="https://github.com/Gathin23/cleanyourtv/blob/main/docs/devices/samsung-tizen.md" aria-label="Source for UA50MU7000">Source</a></p>
+        </li>
+        <li id="GQ65Q7FNG">
+          <strong>GQ65Q7FNG</strong> · 2018 · Untested
+          <p>FHEM reports encrypted remote control with firmware 1153. <a href="https://www.fhemwiki.de/wiki/SamsungAV" aria-label="Source for GQ65Q7FNG">Source</a></p>
+        </li>
+        <li id="UE50NU7405">
+          <strong>UE50NU7405</strong> · 2018 · Untested
+          <p>The encrypted port answered. Pairing and keys were not checked. <a href="https://github.com/Gathin23/cleanyourtv/blob/main/docs/devices/samsung-tizen.md" aria-label="Source for UE50NU7405">Source</a></p>
+        </li>
+        <li id="GU65TU7079UXZG">
+          <strong>GU65TU7079UXZG</strong> · 2020 · Untested
+          <p>Another remote sent keys successfully but could not fetch the app list. <a href="https://github.com/xchwarze/samsung-tv-ws-api/issues/23" aria-label="Source for GU65TU7079UXZG">Source</a></p>
+        </li>
+        <li id="QE55Q80TATXXC">
+          <strong>QE55Q80TATXXC</strong> · 2020 · Untested
+          <p>An event before the pairing reply caused a problem in another client. <a href="https://github.com/xchwarze/samsung-tv-ws-api/issues/193" aria-label="Source for QE55Q80TATXXC">Source</a></p>
+        </li>
+        <li id="UN50AU8000FXZA">
+          <strong>UN50AU8000FXZA</strong> · 2021 · Untested
+          <p>Another client sent keys after the owner approved the remote on the TV. <a href="https://github.com/Gathin23/cleanyourtv/blob/main/docs/devices/samsung-tizen.md" aria-label="Source for UN50AU8000FXZA">Source</a></p>
+        </li>
+        <li id="QA65LS03BAWXXY">
+          <strong>QA65LS03BAWXXY</strong> · 2022 · Untested
+          <p>An owner reported working remote commands outside Art Mode. <a href="https://github.com/xchwarze/samsung-tv-ws-api/issues/108" aria-label="Source for QA65LS03BAWXXY">Source</a></p>
+        </li>
+        <li id="QE43Q67BAUXXH">
+          <strong>QE43Q67BAUXXH</strong> · 2022 · Untested
+          <p>The TV returned its description over HTTPS. Pairing still needs a test. <a href="https://github.com/Gathin23/cleanyourtv/blob/main/docs/devices/samsung-tizen.md" aria-label="Source for QE43Q67BAUXXH">Source</a></p>
+        </li>
+        <li id="QN50LS03BAGXZD">
+          <strong>QN50LS03BAGXZD</strong> · 2022 · Untested
+          <p>Another client sent keys over the encrypted channel after handling early events. <a href="https://github.com/xchwarze/samsung-tv-ws-api/issues/193" aria-label="Source for QN50LS03BAGXZD">Source</a></p>
+        </li>
+        <li id="QN65LS03BAFXZA">
+          <strong>QN65LS03BAFXZA</strong> · 2022 · Untested
+          <p>An owner launched an app from another remote outside Art Mode. <a href="https://github.com/xchwarze/samsung-tv-ws-api/issues/108" aria-label="Source for QN65LS03BAFXZA">Source</a></p>
+        </li>
+        <li id="UA65CU7700KLXL">
+          <strong>UA65CU7700KLXL</strong> · 2023 · Untested
+          <p>Another client paired and reconnected over the encrypted channel. The app list did not answer. <a href="https://github.com/Gathin23/cleanyourtv/blob/main/docs/devices/samsung-tizen.md" aria-label="Source for UA65CU7700KLXL">Source</a></p>
+        </li>
+        <li id="S90D">
+          <strong>S90D</strong> · 2024 family · Untested
+          <p>One owner reported that the remote ports were unreachable. Check the firmware on your set. <a href="https://github.com/home-assistant/core/issues/156659" aria-label="Source for S90D">Source</a></p>
+        </li>
+        <li id="TQ50LS03FAUXXC">
+          <strong>TQ50LS03FAUXXC</strong> · 2025 · Untested
+          <p>This Frame can report standby while showing art. Lumo does not control Art Mode. <a href="https://github.com/xchwarze/samsung-tv-ws-api/issues/185" aria-label="Source for TQ50LS03FAUXXC">Source</a></p>
+        </li>
+        <!-- end samsung -->
+      </ul>
+    </section>
 
     <section id="try">
       <h2>Try Lumo Remote on your TV</h2>
@@ -294,17 +427,19 @@
       <ol>
         <li>Install Lumo from Google Play. If you chose the APK, open <strong>Lumo-Remote.apk</strong>
           on your phone and follow Android’s installation prompts.</li>
-        <li>Connect your Android phone and TV to the same home network.
-          Review <a href="https://github.com/Dragonswithin/lumo-remote/blob/main/docs/setup.md#what-changes-on-the-tv">the Quick Start and privacy changes</a>
+        <li>Connect your Android phone and TV to the same home network. For SmartCast,
+          review <a href="https://github.com/Dragonswithin/lumo-remote/blob/main/docs/setup.md#what-changes-on-the-tv">the Quick Start and privacy changes</a>
           Lumo requests on first pairing.</li>
-        <li>In Lumo, choose <strong>Add a TV</strong>, select your TV and enter its four-digit PIN.
-          Check the input list and try the arrow keys, volume and mute.</li>
+        <li>Choose <strong>Add a TV</strong> and select your TV. On SmartCast or Lumo TV, enter
+          the four digits from the TV into Lumo. On Samsung, choose <strong>Allow</strong>
+          on the TV. Try the arrow keys, volume and mute, then reopen the remote.</li>
       </ol>
       <h3>Tell us what worked</h3>
       <p>Open <strong>Settings → Feedback</strong> or <strong>? → Give feedback</strong>.
         Choose <strong>TV report</strong>, check your model number and pick
         <strong>Worked</strong>, <strong>Partly</strong> or <strong>Didn’t work</strong>.
-        If pairing failed, you can also open Feedback during setup.</p>
+        If pairing failed, you can also open Feedback during setup. For Samsung, enter the
+        full model code from the TV label, including the size and region.</p>
       <p class="minor">Diagnostics are optional. Review your report, then copy it or open an
         email draft. Sending email shares your sender address with support.
         We review reports before updating the list.
@@ -315,7 +450,7 @@
     <section id="models">
       <p class="eyebrow">Model directory</p>
       <h2>Untested Vizio TVs</h2>
-      <p>These 229 TVs should work with Lumo, but none is confirmed yet. A shared firmware version or
+      <p>These 228 TVs should work with Lumo, but none is confirmed yet. A shared firmware version or
         support for a different remote app cannot confirm Lumo compatibility. Available features vary by
         TV and firmware.</p>
       <nav class="series" aria-label="Jump to a TV series">
@@ -409,7 +544,7 @@
         </ul>
       </section>
       <section class="group" id="m-series">
-        <div class="group-heading"><h3>M-Series</h3><span>46 untested</span></div>
+        <div class="group-heading"><h3>M-Series</h3><span>45 untested</span></div>
         <ul>
           <li id="M437-G0">M437-G0</li>
           <li id="M43Q6-J04">M43Q6-J04</li>
@@ -452,7 +587,6 @@
           <li id="M70Q7-J03">M70Q7-J03</li>
           <li id="M75-E1">M75-E1 <small>Group 215</small></li>
           <li id="M75Q6-J03">M75Q6-J03</li>
-          <li id="M75Q6-L4">M75Q6-L4</li>
           <li id="M75Q6M-K03">M75Q6M-K03</li>
           <li id="M75Q7-J03">M75Q7-J03</li>
           <li id="M75QXM-K03">M75QXM-K03</li>
@@ -637,10 +771,12 @@
 
     <section id="evidence">
       <h2>Why these models are listed</h2>
+      <p>SmartCast has been tested on a physical phone with Android 17. Android 10 through 16
+        were checked only on emulators. The Samsung preview used emulators on all these versions.</p>
       <p>The 15 TVs marked <strong>Group 215</strong> share the
         <a href="https://support.vizio.com/s/article/Firmware-Information-215?language=en_US">M60-D1 firmware package</a>.
         They are the closest candidates. None of them has been tested with Lumo.</p>
-      <p>Other entries come from Vizio manuals, firmware lists and reports about other apps.
+      <p>Other Vizio entries come from manuals, firmware lists and reports about other apps.
         For example, a <a href="https://github.com/home-assistant/core/issues/133922">Home Assistant report</a>
         shows the input list on a P65Q9-H1, and a
         <a href="https://github.com/Seagey/couch-tv/blob/main/docs/VIZIO.md">couch-tv tester</a>
@@ -659,8 +795,8 @@
       <a href="https://lumotv.org/remote/privacy/">Privacy policy</a>
       <a href="#guide">Back to top ↑</a>
     </nav>
-    <p>Lumo Remote is an independent open-source project. Vizio has no affiliation with the project
-      and does not endorse it.</p>
+    <p>Lumo Remote is an independent open-source project. Neither Vizio nor Samsung is affiliated
+      with the project or endorses it.</p>
   </footer>
 </body>
 </html>

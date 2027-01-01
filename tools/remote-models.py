@@ -1,4 +1,4 @@
-"""Refresh the static Lumo Remote lookup and directory from its reviewed model CSV.
+"""Refresh the static Lumo Remote lookup and directory from the reviewed Vizio and Samsung CSV.
 
 Run python3 tools/remote-models.py from this checkout. Pass a CSV path if the
 lumo-remote checkout is elsewhere. The site needs no generator at deployment.
@@ -30,24 +30,50 @@ def replace_block(text, name, lines):
 def render(source, page):
     with source.open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
-    models = [r["Model"] for r in rows]
-    if len(set(m.upper() for m in models)) != len(rows) or any(
-        not re.fullmatch(r"[A-Za-z0-9]+-[A-Za-z0-9]+", m) for m in models
-    ):
-        raise ValueError("Check the model numbers for duplicates or unexpected characters")
-    if {r["Series"] for r in rows} != set(SERIES):
+    vizio = [row for row in rows if row["Series"] in SERIES]
+    samsung = [row for row in rows if row["Series"].startswith("Samsung ")]
+    if len(vizio) + len(samsung) != len(rows) or {r["Series"] for r in vizio} != set(SERIES):
         raise ValueError("Update the series navigation to match the model list")
-    tested = [r["Model"] for r in rows if r["Lumo Remote status"] == "Tested and confirmed"]
-    other = [r for r in rows if r["Lumo Remote status"] == "Untested"]
-    if tested != ["M60-D1", "V555-H1"] or len(other) != len(rows) - len(tested):
+    statuses = {r["Model"]: r["Lumo Remote status"] for r in rows}
+    if (len({m.upper() for m in statuses}) != len(rows)
+            or any(not re.fullmatch(r"[A-Za-z0-9]+-[A-Za-z0-9]+", r["Model"]) for r in vizio)
+            or any(not re.fullmatch(r"[A-Z0-9]+", r["Model"]) for r in samsung)):
+        raise ValueError("Check the model numbers for duplicates or unexpected characters")
+    tested = {m for m, status in statuses.items() if status == "Tested and confirmed"}
+    partial = [r for r in vizio if statuses[r["Model"]] == "Partly worked"]
+    other = [r for r in vizio if statuses[r["Model"]] == "Untested"]
+    if (tested != {"M60-D1", "V555-H1"} or not partial or len(vizio) != len(tested) + len(partial) + len(other)
+            or not samsung or any(statuses[r["Model"]] not in {"Untested", "Legacy PIN", "Unsupported"}
+                                  for r in samsung)):
         raise ValueError("Review the confirmed TVs, status text and metadata before publishing")
     shared = {r["Model"] for r in other if GROUP_215 in r.values()}
     if f"These {len(other)} TVs" not in page or f"The {len(shared)} TVs marked" not in page:
         raise ValueError("Update the counts in the guide before publishing")
     options = []
-    for model in sorted(models, key=str.casefold):
-        status = "Confirmed" if model in tested else "Untested"
+    for model in sorted(statuses, key=str.casefold):
+        status = "Confirmed" if model in tested else statuses[model]
         options.append(f'<option value="{model} · {status}"></option>')
+    reports = []
+    for row in partial:
+        model = row["Model"]
+        note = escape(row["Why this model is listed"])
+        reports.append(f'<p id="{model}"><strong>Vizio {model}</strong> · {note}</p>')
+    examples = []
+    for row in samsung:
+        model = row["Model"]
+        year = escape(row["Series"].removeprefix("Samsung "))
+        note = escape(row["Why this model is listed"])
+        url = row["Source"]
+        if not note or not url.startswith("https://"):
+            raise ValueError(f"Missing evidence for {model}")
+        examples.extend([
+            f'<li id="{model}">',
+            f'  <strong>{model}</strong> · {year} · {statuses[model]}',
+            f'  <p>{note} <a href="{escape(url)}" aria-label="Source for {model}">Source</a></p>',
+            '</li>',
+        ])
+    page = replace_block(page, "reports", reports)
+    page = replace_block(page, "samsung", examples)
     links, groups = [], []
     for name in SERIES:
         slug = name.lower().replace(" ", "-")

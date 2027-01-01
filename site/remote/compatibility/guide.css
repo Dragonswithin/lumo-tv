@@ -74,7 +74,7 @@ main { padding-top: clamp(2rem, 6vw, 3.5rem); }
 .confirmed { background: #153e31; color: #f3faf1; }
 .confirmed .eyebrow { color: #a9f0bc; }
 .confirmed h2 { font-size: 2rem; }
-.firmware { font-size: .9rem; color: #bde2ca; padding-top: 1rem; margin-top: auto; }
+.firmware { font-size: .9rem; color: #bde2ca; margin: .35rem 0 1rem; }
 .lookup { background: var(--paper); border: 1px solid var(--line); }
 .lookup h2 { font-size: 1.4rem; }
 .lookup p, .minor, .group-heading span, footer { color: var(--muted); font-size: .94rem; }
@@ -90,11 +90,33 @@ input {
   color: var(--ink);
 }
 input::placeholder { color: var(--muted); }
-#try, #evidence { max-width: 78ch; }
+#try, #evidence, #samsung > p, .years { max-width: 78ch; }
+.partial { background: var(--tag-bg); color: var(--tag); padding: 1.25rem; border-radius: 1rem; }
+.partial h2 { font-size: 1.25rem; }
+.years { padding-left: 1.3rem; }
+.years li { margin-block: .55rem; }
+#samsung h3, #try h3 { margin-top: 1.6rem; }
+.examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: .75rem;
+  padding: 0;
+  list-style: none;
+}
+.examples li {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+  font-size: .94rem;
+}
+.examples strong { font-size: 1rem; }
+.examples p { color: var(--muted); margin-top: .4rem; }
 ol { padding-left: 1.45rem; margin: .7rem 0; }
 ol li { padding-left: .3rem; margin: .35rem 0; }
 ol li::marker { color: var(--link); font-weight: bold; }
-#models, #evidence, footer { margin-top: 2.5rem; border-top: 1px solid var(--line); padding-top: 2rem; }
+#samsung, #try, #models, #evidence, footer { margin-top: 2.5rem; border-top: 1px solid var(--line); padding-top: 2rem; }
 #models > p { max-width: 75ch; }
 .series { margin: 1rem 0; gap: .55rem; }
 .series a {
@@ -127,7 +149,7 @@ ol li::marker { color: var(--link); font-weight: bold; }
   align-items: center;
   gap: .35rem;
 }
-.group li:target { outline: 3px solid var(--highlight); }
+.examples li:target, .partial p:target, .group li:target { outline: 3px solid var(--highlight); }
 .group small {
   font-size: .73rem;
   font-weight: 640;
