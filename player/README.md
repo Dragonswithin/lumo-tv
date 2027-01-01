@@ -524,8 +524,16 @@ A [Dolby Vision record](https://professional.dolby.com/siteassets/content-creati
 is no obstacle if it names an ordinary HDR10, HLG or SDR picture, as on
 films from a phone. A picture that needs the description stays out.
 
-The metadata limit is 12 MiB, with at most 1,500,000 samples per
+The metadata limit is 18 MiB, with at most 1,500,000 samples per
 selected track. Check every selected byte range before playback.
+Only the pictures and the sound that is played count. The reader skips
+the tables of all other tracks while it reads the index. Those of one
+lossless sound track alone can take 20 MiB. It does not skip them for a
+track that names its kind only behind its tables, nor in a file that
+repeats its index, where the two copies have to agree. `video_info`,
+which names the format of a video on a photo server, keeps every track.
+The tables take no more memory than they have in the file, so the limit
+stands for at most 36 MiB while a film opens.
 The reader keeps the original timing runs and at most one seek
 checkpoint per 512 samples. A seek walks the tables from a checkpoint
 to the preceding key picture, without requesting intermediate packets.

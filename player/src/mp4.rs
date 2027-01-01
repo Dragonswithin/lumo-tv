@@ -14,7 +14,7 @@ use crate::library::File;
 use crate::matroska::{Format, Packet, Tracks};
 use crate::video::Preview;
 use boxes::{Boxes, Input};
-use description::{Description, SECOND, movie_scale, sound_choice};
+use description::{Description, SECOND, has_decoder, is_sound, movie_scale, sound_choice};
 use std::io::{Error, ErrorKind, Result};
 use std::time::Duration;
 use table::Index;
@@ -134,7 +134,9 @@ impl Movie {
         length: u64,
         brand: Brand,
     ) -> Result<crate::library::VideoInfo> {
-        let (data, _) = Input::new(file).index(length, brand, &mut Step::default())?;
+        // This also looks at the format of every sound track.
+        let (data, _) =
+            Input::new(file).index(length, brand, &mut Step::default(), &mut |_, _, _| false)?;
         let info = Boxes::read(&data)?;
         info.exclude(&[*b"mvex", *b"cmov"])?;
         description::video_info(&info, brand)
@@ -214,7 +216,21 @@ impl Movie {
 
     fn index(file: Box<dyn File>, length: u64, wanted: Sound, check: &mut Check) -> Result<Self> {
         let mut input = Input::new(file);
-        let (data, media) = input.index(length, check.brand, &mut check.step)?;
+        // Only the pictures and one sound track are played, and nothing below needs the tables of
+        // another track. Of a file that nobody has listed, `sound_choice` takes the first sound with
+        // a decoder, so no sound track behind that one counts.
+        let mut unused = |number: usize, kind: &[u8; 4], before: &[u8]| {
+            kind != b"vide"
+                && match wanted {
+                    Sound::Ordinal(selected) => selected != Some(number),
+                    Sound::First | Sound::Preview => Boxes::read(before).is_ok_and(|movie| {
+                        movie.all(b"trak").any(|t| {
+                            is_sound(t).unwrap_or(false) && has_decoder(t).unwrap_or(false)
+                        })
+                    }),
+                }
+        };
+        let (data, media) = input.index(length, check.brand, &mut check.step, &mut unused)?;
         check.step = Step::Movie;
         let info = Boxes::read(&data)?;
         info.exclude(&[*b"mvex", *b"cmov"])?;

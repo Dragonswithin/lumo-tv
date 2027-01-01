@@ -39,21 +39,47 @@ fn table<const N: usize>(data: &[u8], signed: bool) -> Result<Vec<[u32; N]>> {
     Ok(result)
 }
 
-fn offsets(samples: &Boxes<'_>) -> Result<Vec<u64>> {
-    match (samples.get(b"stco")?, samples.get(b"co64")?) {
-        (Some(narrow), None) => Ok(rows(narrow, 4, false)?
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|b| u64::from(u32::from_be_bytes(*b)))
-            .collect()),
-        (None, Some(wide)) => Ok(rows(wide, 8, false)?
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .map(|b| u64::from_be_bytes(*b))
-            .collect()),
-        _ => Err(bad()),
+/// Where the chunks begin, no larger in memory than in the file.
+enum Offsets {
+    Narrow(Vec<u32>),
+    Wide(Vec<u64>),
+}
+
+impl Offsets {
+    fn new(samples: &Boxes<'_>) -> Result<Self> {
+        match (samples.get(b"stco")?, samples.get(b"co64")?) {
+            (Some(narrow), None) => Ok(Self::Narrow(
+                rows(narrow, 4, false)?
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|b| u32::from_be_bytes(*b))
+                    .collect(),
+            )),
+            (None, Some(wide)) => Ok(Self::Wide(
+                rows(wide, 8, false)?
+                    .as_chunks::<8>()
+                    .0
+                    .iter()
+                    .map(|b| u64::from_be_bytes(*b))
+                    .collect(),
+            )),
+            _ => Err(bad()),
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Narrow(all) => all.len(),
+            Self::Wide(all) => all.len(),
+        }
+    }
+
+    fn get(&self, chunk: usize) -> Option<u64> {
+        match self {
+            Self::Narrow(all) => all.get(chunk).copied().map(u64::from),
+            Self::Wide(all) => all.get(chunk).copied(),
+        }
     }
 }
 
@@ -185,7 +211,7 @@ pub(super) struct Index {
     pub(super) format: Format,
     clock: Clock,
     sizes: Sizes,
-    offsets: Vec<u64>,
+    offsets: Offsets,
     chunks: Vec<[u32; 3]>,
     steps: Vec<[u32; 2]>,
     shifts: Vec<[u32; 2]>,
@@ -236,7 +262,7 @@ impl Index {
             Format::Sound(..) => LONGEST,
         };
         let sizes = Sizes::new(samples.need(b"stsz")?, limit)?;
-        let offsets = offsets(&samples)?;
+        let offsets = Offsets::new(&samples)?;
         let chunks = table::<3>(samples.need(b"stsc")?, false)?;
         let mut covered = 0u64;
         for (i, &[first, n, id]) in chunks.iter().enumerate() {
@@ -334,7 +360,7 @@ impl Index {
             return None;
         }
         if c.in_chunk == 0 {
-            self.offsets.get(c.chunk).copied()
+            self.offsets.get(c.chunk)
         } else {
             Some(c.byte)
         }

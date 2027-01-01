@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Read bounded ISO BMFF boxes. Only moov lives in memory. Media
-//! bytes stay in a single sequential range until the next real seek.
+//! Read bounded ISO BMFF boxes. Only moov lives in memory, without the
+//! sample tables of tracks that are not played. Media bytes stay in a
+//! single sequential range until the next real seek.
 use super::{Brand, Step, bad, protected, unsupported};
 use crate::library::{File, PATIENCE};
 use std::io::{BufRead, BufReader, ErrorKind, Read, Result, Seek, SeekFrom};
 use std::ops::Range;
 use std::time::Instant;
 
-// Player has 64 MiB of address space besides a film. The compact tables take at
-// most twice their encoded size while the original metadata still exists.
-// Drop that original before allocating any picture or codec buffers.
-const METADATA: usize = 12 * 1024 * 1024;
+// Player has 64 MiB of address space besides a film. The compact tables take as
+// much as they do in the file, while the original metadata still exists: 36 MiB
+// together. Drop that original before allocating any picture or codec buffers.
+pub(super) const METADATA: usize = 18 * 1024 * 1024;
 const BUFFER: usize = 64 * 1024;
 type Tag = [u8; 4];
 
@@ -101,6 +102,18 @@ impl<'a> Boxes<'a> {
     }
 }
 
+/// Set the size of the box at `at`, whose content is complete and ends the data.
+fn fit(data: &mut [u8], at: usize) {
+    let len = data.len() - at;
+    let head = &mut data[at..];
+    if head[..4] == [0, 0, 0, 1] {
+        head[8..16].copy_from_slice(&(len as u64).to_be_bytes());
+    } else {
+        // Its content only got shorter, and the size fitted before.
+        head[..4].copy_from_slice(&(len as u32).to_be_bytes());
+    }
+}
+
 pub(super) struct Input {
     file: BufReader<Box<dyn File>>,
     at: u64,
@@ -152,8 +165,98 @@ impl Input {
         Ok(data)
     }
 
+    /// The header of the next box goes to `data` as it is. Returns its name and where it ends.
+    fn head(&mut self, end: u64, data: &mut Vec<u8>) -> Result<(Tag, u64)> {
+        let (from, at) = (data.len(), self.at);
+        if end - at < 8 {
+            return Err(bad());
+        }
+        self.copy(at + 8, data)?;
+        let size = match word(data, from)? {
+            0 => return Err(bad()),
+            1 if end - at < 16 => return Err(bad()),
+            1 => {
+                self.copy(at + 16, data)?;
+                long(data, from + 8)?
+            }
+            n => u64::from(n),
+        };
+        let stop = at
+            .checked_add(size)
+            .filter(|&stop| stop >= self.at && stop <= end)
+            .ok_or_else(bad)?;
+        Ok((bytes(data, from + 4)?, stop))
+    }
+
+    /// `movie` has reserved the room, so this never moves what is there.
+    fn copy(&mut self, end: u64, data: &mut Vec<u8>) -> Result<()> {
+        let from = data.len();
+        let len = usize::try_from(end - self.at)
+            .ok()
+            .and_then(|n| n.checked_add(from))
+            .filter(|&n| n <= METADATA)
+            .ok_or_else(unsupported)?;
+        data.resize(len, 0);
+        self.read(&mut data[from..])
+    }
+
+    /// The whole index up to `end`, except for the sample tables of tracks that `unused` names. A
+    /// film can have several sound tracks, and the tables of a lossless one alone can take 20 MiB.
+    /// `unused` gets the number of the track, its kind and the complete boxes before it. A track
+    /// that tells its kind only behind its tables keeps them.
+    fn movie(
+        &mut self,
+        end: u64,
+        until: Instant,
+        unused: &mut dyn FnMut(usize, &Tag, &[u8]) -> bool,
+    ) -> Result<Vec<u8>> {
+        let mut data = Vec::new();
+        data.try_reserve_exact((end - self.at).min(METADATA as u64) as usize)
+            .map_err(|_| ErrorKind::OutOfMemory)?;
+        let mut number = 0;
+        while self.at < end {
+            let track = data.len();
+            let (tag, track_end) = self.head(end, &mut data)?;
+            if &tag != b"trak" {
+                self.copy(track_end, &mut data)?;
+                continue;
+            }
+            let mut kind: Option<Tag> = None;
+            while self.at < track_end {
+                let media = data.len();
+                let (tag, media_end) = self.head(track_end, &mut data)?;
+                if &tag != b"mdia" {
+                    self.copy(media_end, &mut data)?;
+                    continue;
+                }
+                while self.at < media_end {
+                    // Left out parts need no room, so that alone does not end a made-up file.
+                    if Instant::now() >= until {
+                        return Err(ErrorKind::TimedOut.into());
+                    }
+                    let field = data.len();
+                    let (tag, field_end) = self.head(media_end, &mut data)?;
+                    if &tag == b"minf" && kind.is_some_and(|k| unused(number, &k, &data[..track])) {
+                        data.truncate(field);
+                        self.go(field_end)?;
+                        continue;
+                    }
+                    let content = data.len();
+                    self.copy(field_end, &mut data)?;
+                    if &tag == b"hdlr" {
+                        kind = bytes(&data[content..], 8).ok();
+                    }
+                }
+                fit(&mut data, media);
+            }
+            fit(&mut data, track);
+            number += 1;
+        }
+        Ok(data)
+    }
+
     // A copy of the index is harmless only if both copies describe
-    // the same packets. Do not hold another 12 MiB while comparing.
+    // the same packets. Do not hold another index while comparing.
     fn repeated_index(&mut self, index: &[u8], len: u64, until: Instant) -> Result<()> {
         if len != index.len() as u64 {
             return Err(bad());
@@ -200,8 +303,9 @@ impl Input {
         length: u64,
         brand: Brand,
         step: &mut Step,
+        unused: &mut dyn FnMut(usize, &Tag, &[u8]) -> bool,
     ) -> Result<(Vec<u8>, Range<u64>)> {
-        let mut info: Option<Vec<u8>> = None;
+        let mut info: Option<(Vec<u8>, u64)> = None;
         let mut media = None;
         let mut at = 0;
         let until = Instant::now() + PATIENCE;
@@ -255,13 +359,13 @@ impl Input {
                 }
                 b"moov" => {
                     *step = Step::Movie;
-                    if len > METADATA as u64 {
-                        return Err(unsupported());
-                    }
-                    if let Some(index) = &info {
-                        self.repeated_index(index, len, until)?;
-                    } else {
-                        info = Some(self.take(self.at, len as usize)?);
+                    match &info {
+                        // Parts of the first one were left out, so there is nothing to compare with.
+                        Some((index, whole)) if index.len() as u64 != *whole => {
+                            return Err(unsupported());
+                        }
+                        Some((index, _)) => self.repeated_index(index, len, until)?,
+                        None => info = Some((self.movie(end, until, unused)?, len)),
                     }
                 }
                 b"mdat" if len != 0 => {
@@ -275,7 +379,7 @@ impl Input {
             }
             at = end;
         }
-        if let (Some(info), Some(media)) = (info, media) {
+        if let (Some((info, _)), Some(media)) = (info, media) {
             return Ok((info, media));
         }
         *step = Step::Ending;

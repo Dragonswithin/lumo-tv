@@ -17,6 +17,12 @@ TV from the same script. Not shown: the real number, the four services, the list
 Without a new engine the update is `start/alone.sh root@TV update FOLDER --from INSTALLED/release.tar`, where `INSTALLED` is the folder of `9a8113f3b03d`. The way back to it,
 with the TV on, is `start/alone.sh root@TV update FOLDER/rollback --from FOLDER/release.tar`, and then the folder of the streaming apps that is there now.
 
+**In the source, in no package yet**, since December 31: [Player](../player/README.md#reading-mp4) opens an MP4 from Jellyfin directly when only the tables of sound
+tracks that it does not play made the index too large. Before, Jellyfin repacked such a film while it played, without a loss. Of 11 converted films 10 open on a computer,
+each in less than 48 MiB of addresses, and 16,000 packets of a film of three hours with a lossless third sound track are the ones that ffprobe finds. The eleventh has its
+first sound 2.004 s ahead of the picture, which is over the limit of 2 s, and stays with Jellyfin. The program for the TV's processor starts. Not shown: such a film in a
+guest and on the TV. Only `lumo-player` changes.
+
 **On the TV and kept** since December 31, 08:15: `9a8113f3b03d`, before it `97cd415e6e64`, with the new Web Engine `c1bcf7017a35`. Built from `de41c9bb`. Only for the
 reference TV, because it has Add a Phone. Seen there:
 

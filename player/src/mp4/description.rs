@@ -352,7 +352,7 @@ pub(super) fn sound_choice(movie: &Boxes<'_>) -> Result<Option<usize>> {
     Ok(first)
 }
 
-fn has_decoder(track: &[u8]) -> Result<bool> {
+pub(super) fn has_decoder(track: &[u8]) -> Result<bool> {
     let media = Boxes::read(Boxes::read(track)?.need(b"mdia")?)?;
     let info = Boxes::read(media.need(b"minf")?)?;
     let samples = Boxes::read(info.need(b"stbl")?)?;

@@ -21,7 +21,7 @@ struct Audio {
 pub(crate) fn open(file: Box<dyn File>, length: u64, from: Duration) -> Result<Song> {
     let mut input = Input::new(file);
     let mut check = Check::default();
-    let (data, media) = input.index(length, Brand::Iso, &mut check.step)?;
+    let (data, media) = input.index(length, Brand::Iso, &mut check.step, &mut |_, _, _| false)?;
     let info = Boxes::read(&data)?;
     info.exclude(&[*b"mvex", *b"cmov"])?;
     let scale = movie_scale(&info)?;
