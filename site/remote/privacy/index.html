@@ -27,11 +27,17 @@
   <p>Pairing sends commands directly between your phone and the device you choose on your local network.
     Your phone stores paired-device addresses, models, serial numbers, certificate fingerprints, TV
     authorization tokens, preferences, and cached app listings and artwork in app-private storage. Lumo uses
-    the serial number and certificate to recognize a SmartCast device when its local address changes. For a
-    Samsung TV, Lumo saves the hardware address if the TV provides one. It uses that address with the
-    certificate to recognize the TV and can use the address to wake it. Android backup is disabled for this
-    data. Remove a device in Paired devices to delete its saved pairing. Clearing app storage deletes all
-    local data. The TV may retain its own authorized-device entry, which you can remove in its settings.</p>
+    the serial number and certificate to recognize a SmartCast device when its local address changes.
+    Android backup is disabled for this data. Remove a device in Paired devices to delete its saved pairing.
+    Clearing app storage deletes all local data. The TV may retain its own authorized-device entry, which
+    you can remove in its settings.</p>
+
+  <p>For a Samsung TV, Lumo saves the hardware address the TV provides. It uses that address with the
+    certificate to recognize the TV and can use the address to wake it. If the TV provides no usable
+    address, you can enter its MAC address in <strong>Power options</strong>. Lumo saves the address you
+    enter privately on this phone and uses it only to send wake-up packets on your home network. It stays
+    out of settings backups. Choose <strong>Forget wake address</strong> or remove the pairing to delete
+    it.</p>
 
   <p>If you turn on <strong>Control without Wi-Fi</strong> for a paired TV running Lumo TV, the app saves
     that TV’s Bluetooth address and channel number in app-private storage. It gets them from the TV over
