@@ -38,6 +38,17 @@
     </ul>
   </div>
 
+  <p>Look for <strong>Lumo TV Labs</strong> on Google Play and <strong>app.lumoremote</strong>
+    in <strong>Settings → About Lumo Remote</strong>. The Play app and the APK from
+    <strong>Dragonswithin/lumo-remote</strong> use the
+    <a href="https://github.com/Dragonswithin/lumo-remote#build-and-verify">same signing certificate</a>.</p>
+
+  <h2>Before joining</h2>
+  <p>Group owners and managers can see your membership and email address.
+    <a href="https://support.google.com/googleplay/answer/7003180?hl=en">Google shares some device,
+    usage and event information</a> with the developer during testing. Lumo contains no analytics
+    or tracking SDK. The Play installer may need a connection after a long time offline.</p>
+
   <h2>1. Join the testers group</h2>
   <p><strong><a href="https://groups.google.com/g/lumo-remote-testers">Open the testers group →</a></strong></p>
   <p>Sign in with the Google account you use in Google Play and choose <strong>Join group</strong>.
@@ -56,23 +67,28 @@
   <h2>4. Stay in the test for 14 days</h2>
   <p>Use Lumo as your remote and don’t leave the test. If you leave and come back, your 14 days start over.</p>
 
-  <h2>What to try in 1.11.0</h2>
-  <p>Connect your phone and TV to the same home network. If the update hasn’t reached your
+  <h2>What to try in 1.12.0</h2>
+  <p>Use a trusted home network and get the TV owner’s permission. If the update hasn’t reached your
     phone yet, check Google Play again later. You can check the version in
     <strong>Settings → About Lumo Remote</strong>.</p>
   <ul>
+    <li><strong>Updating?</strong> Install over your existing copy. Check that your saved remotes
+      still work after closing and reopening Lumo. The new version encrypts the saved remote file
+      with Android Keystore. Keep the app installed if you need to retry.</li>
     <li><strong>Samsung preview.</strong> Turn on the TV and have its remote ready.
       Choose <strong>Add a TV</strong>, select the TV or enter its address, then choose
       <strong>Allow</strong> on the TV. Try the arrows, volume and Source. Reopen Lumo
       and check whether the TV remembers you. We’ve tested this with simulated TVs on
       Android 10 through 17 emulators. Your <a href="/remote/compatibility/#samsung">model and firmware</a>
       can affect pairing, typing, apps and waking the TV.</li>
-    <li><strong>Samsung power and apps.</strong> Launch an app, then tap <strong>Power</strong>.
-      If Lumo asks what to do, choose <strong>Turn off</strong> only while the screen is on.
-      Once the TV is in standby, try turning it on again. If you see <strong>Set up wake</strong>,
-      you can <a href="https://github.com/Dragonswithin/lumo-remote/blob/main/docs/settings.md#samsung-power-and-network-wake">add the TV’s MAC address</a>
-      on your phone. Keep that address out of your report.</li>
-    <li><strong>SmartCast or Lumo TV.</strong> Enter the four digits shown on the TV when pairing.
+    <li><strong>Samsung power and apps.</strong> Try opening an app. If the TV leaves out its
+      power status, choose <strong>Turn off</strong> only when the screen is on.
+      <a href="https://github.com/Dragonswithin/lumo-remote/blob/main/docs/settings.md#samsung-power-and-network-wake">Network wake</a>
+      is optional and starts off, even after an update. Hold <strong>Power</strong> to allow it.
+      Other devices on your home network can read the TV’s MAC address in each wake packet.</li>
+    <li><strong>SmartCast or Lumo TV.</strong> Requesting a PIN sends the app’s name and random
+      installation ID to your TV. Leave <strong>Pair only</strong> selected to keep the TV’s settings.
+      Entering the fourth digit sends the PIN. Lumo sends the pairing token only to the TV that issued it.
       Try the controls you use most, including input switching, shortcuts and soundbar volume.
       If you have more than one remote, check that each keeps its own buttons.</li>
   </ul>
@@ -80,7 +96,7 @@
     <strong>? → Give feedback</strong>. Choose <strong>TV report</strong> and check the full model code.
     Say whether you could pair, reconnect, use the buttons and wake the TV. If you couldn’t pair, open Feedback
     during setup. Use <strong>General feedback</strong> for soundbars. Leave out serial numbers,
-    PINs and network details. Review the report before sending it.</p>
+    PINs, network details, private links and settings backups. Review the report before sending it.</p>
 
   <h2>Good to know</h2>
   <ul>
@@ -91,10 +107,10 @@
       same signing key, so it can update the app and keep your pairings.</li>
     <li><strong>Feedback</strong> goes to <a href="mailto:support@lumotv.org">support@lumotv.org</a>.
       The group doesn’t accept messages.</li>
-    <li><strong>Your email address</strong> is visible to the group’s managers, but not to other testers.</li>
-    <li><strong>Your data.</strong> Google says it collects some data about how testers use the app and shares
-      it with the developer. Lumo Remote itself
-      <a href="/remote/privacy/">collects no personal information automatically</a>.</li>
+    <li><strong>Casting with sound?</strong> Other apps in your profile can send eligible media and game
+      sound too. Choose picture only for the simplest test.</li>
+    <li>To stop testing, leave on the <a href="https://play.google.com/apps/testing/app.lumoremote">Play test page</a>.
+      You can leave the <a href="https://groups.google.com/g/lumo-remote-testers">Google Group</a> separately.</li>
   </ul>
 
   <p class="links">

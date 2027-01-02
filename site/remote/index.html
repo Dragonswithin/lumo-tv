@@ -21,18 +21,24 @@
   <p class="tagline">Full control. No ads, no trackers, open source.</p>
 
   <p>Use your phone to control Vizio SmartCast TVs, TVs running Lumo TV and compatible soundbars.
-    Version 1.11.0 expands the <a href="/remote/compatibility/#samsung">Samsung TV preview</a>.
+    You can also try the <a href="/remote/compatibility/#samsung">Samsung TV preview</a>.
     Remote buttons work over your home network, even when the internet is down.</p>
+
+  <p>Look for <strong>Lumo TV Labs</strong> on Google Play and <strong>app.lumoremote</strong>
+    in <strong>Settings → About Lumo Remote</strong>. The Play app and the APK from
+    <strong>Dragonswithin/lumo-remote</strong> use the
+    <a href="https://github.com/Dragonswithin/lumo-remote#build-and-verify">same signing certificate</a>.</p>
 
   <div class="status">
     <strong><a href="/remote/test/">Join the Google Play test</a></strong><br>
     Help Lumo Remote open to everyone on Google Play. You need Android 10 or newer and a Google Play
-    account in the United States.
+    account in the United States. Google Play’s installer check may need internet access
+    after a long time offline. The GitHub download skips that check and Play enrollment.
   </div>
 
   <div class="status">
     <strong><a href="https://github.com/Dragonswithin/lumo-remote/releases/latest/download/Lumo-Remote.apk">Download Lumo Remote from GitHub</a></strong><br>
-    Version 1.11.0 · Android 10 or newer. Open the downloaded APK on your phone to install it.
+    Version 1.12.0 · Android 10 or newer. Open the downloaded APK on your phone to install it.
     If you installed an earlier version from GitHub, choose <strong>Update</strong> to keep your pairings and saved settings.
     <p class="links">
       <a href="https://github.com/Dragonswithin/lumo-remote/releases/latest">Release notes and checksum</a>
@@ -44,7 +50,25 @@
     The Vizio M60-D1 and V555-H1 are confirmed. A tester reported partial support on the M75Q6-L4.
     For Samsung, we’re looking for the first reports from physical TVs.</p>
 
-  <h2>New in version 1.11.0</h2>
+  <h2>New in version 1.12.0</h2>
+  <ul>
+    <li><strong>Keep your TV settings.</strong> SmartCast setup starts with <strong>Pair only</strong>.
+      If you want Lumo to try Quick Start and adjust TV privacy, choose <strong>Pair and adjust</strong>
+      before typing the PIN. Quick Start can increase standby power. Digit four submits the PIN.</li>
+    <li><strong>Check your Samsung model.</strong> The <a href="/remote/compatibility/#samsung">guide</a>
+      includes 21 more simulated results. Of those, 16 paired and five stopped at discovery.
+      We still need the first results from physical Samsung TVs.</li>
+    <li><strong>Choose which Samsung TVs can wake.</strong> Network wake starts off for every TV,
+      including ones you already paired. Hold <strong>Power</strong> to review the choice.
+      Other devices on your home network can read the TV’s MAC address when Lumo wakes it.</li>
+    <li><strong>Keep your pairings.</strong> Update in place. Lumo encrypts your saved remotes and
+      Jellyfin keys with Android Keystore. It checks the encrypted copy before replacing the original.
+      Older versions can’t open that file. <a href="https://github.com/Dragonswithin/lumo-remote/blob/main/docs/setup.md#updating-a-phone-with-saved-remotes">Help with the update</a>.</li>
+    <li><strong>Keep exports private.</strong> A settings file can contain readable shortcut links,
+      input names and server addresses. Never attach it to feedback.</li>
+  </ul>
+
+  <h2>Samsung preview in version 1.11.0</h2>
   <ul>
     <li><strong>Try more Samsung TVs.</strong> The <a href="/remote/compatibility/#samsung">model guide</a>
       now includes 2017 MU, Q7F, Q8C, Q9F and Frame LS003 examples. The TV must approve
@@ -97,7 +121,8 @@
   <h2>SmartCast and Lumo TV changes in 1.9.0</h2>
   <ul>
     <li><strong>Shortcuts</strong> lists the apps the TV reports. SmartCast TVs may report only some of them.</li>
-    <li><strong>Cast an app</strong> can send sound with the picture. This needs Android 17.</li>
+    <li><strong>Cast an app</strong> needs Android 17. If you include sound, the TV can also play
+      eligible media and game audio from other apps in your profile. You can share just the picture.</li>
     <li>Casting lowers and raises the picture quality to suit your phone and network.</li>
     <li>If the TV stops answering while you type, the unsent part of your text stays on the phone.</li>
   </ul>
@@ -172,7 +197,8 @@
     <strong>Didn’t work</strong>. Your report helps us review the model guide.</p>
   <p>For an unconfirmed SmartCast model, Lumo can ask once after three days of use. You can dismiss
     the question. Diagnostics are optional. Review your report, then copy it or open a draft
-    in your email app. Sending an email shares your sender address with support.</p>
+    in your email app. Sending an email shares your sender address with support.
+    See <a href="/remote/privacy/#delete">how to delete your data</a>.</p>
 
   <h2>SmartCast and Lumo TV features</h2>
   <ul>
@@ -183,7 +209,8 @@
     <li>Control power and volume for a group of devices.</li>
     <li>Back up and restore TV and soundbar settings.</li>
     <li>Optional playback control for your own Jellyfin server.</li>
-    <li>During setup, Lumo asks supported TVs to turn off viewing-data collection and limit ad tracking.
+    <li>With <strong>Pair and adjust</strong>, Lumo asks supported TVs to turn off Viewing Data
+      and Ad Replacement and turn on Limit Ad Tracking.
       Check what the TV confirmed in <strong>Settings → TV privacy</strong>.
       Google’s privacy opt-in is a separate choice.</li>
   </ul>
